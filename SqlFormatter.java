@@ -218,6 +218,28 @@ public class SqlFormatter {
             }
         }
 
+        int markEnd = -1;     // 마지막 표식이 끝난 위치
+        char beforeMark;      // 연속 표식 바로 앞 글자
+
+        /**
+         * iBatis 태그 자리 표식(폭 0): 글자는 넣지만 열 위치는 움직이지 않는다.
+         * 정렬 결과의 배치가 표식이 없을 때와 같아지도록 해서, 나중에 표식을 태그 줄로 바꿔도 열이 맞는다.
+         */
+        void mark(String s) {
+            ensure();
+            if (sb.length() != markEnd) {
+                beforeMark = sb.length() == 0 ? '\n' : sb.charAt(sb.length() - 1);
+            }
+            sb.append(s);
+            markEnd = sb.length();
+            protect = sb.length();
+        }
+
+        /** 표식을 건너뛴 마지막 글자 */
+        char lastChar() {
+            return sb.length() == markEnd ? beforeMark : sb.charAt(sb.length() - 1);
+        }
+
         /** 토큰 텍스트 출력 (보호 영역으로 표시) */
         void tok(String s) {
             ensure();
@@ -230,7 +252,7 @@ public class SqlFormatter {
             if (needNl || sb.length() == 0) {
                 return;
             }
-            char c = sb.charAt(sb.length() - 1);
+            char c = lastChar();
             if (c != ' ' && c != '\n') {
                 raw(" ");
             }
@@ -378,12 +400,23 @@ public class SqlFormatter {
     // 토큰 출력
     // =====================================================================
 
+    /** iBatis 문장 정렬용 자리 표식 주석 (예: 슬래시-별표-물결 T12< 별표-슬래시) */
+    static boolean isMarker(String text) {
+        return text != null && text.startsWith("/*~") && MARKER.matcher(text).matches();
+    }
+
+    static final java.util.regex.Pattern MARKER = java.util.regex.Pattern.compile("/\\*~[TDC]\\d+[<>{}\\[\\]]\\*/");
+
     private void writeToken(Out o, SqlTokenizer.Token t, boolean space) {
         if (t == null) {
             return;
         }
         if (t.leadingComments != null) {
             for (SqlTokenizer.Token c : t.leadingComments) {
+                if (isMarker(c.text)) {
+                    o.mark(c.text);
+                    continue;
+                }
                 if (space) {
                     o.sp();
                 }
@@ -401,6 +434,10 @@ public class SqlFormatter {
         o.tok(t.display());
         if (t.trailingComments != null) {
             for (SqlTokenizer.Token c : t.trailingComments) {
+                if (isMarker(c.text)) {
+                    o.mark(c.text);
+                    continue;
+                }
                 o.sp();
                 o.tok(c.text);
                 o.lineHasComment = true;
@@ -444,6 +481,10 @@ public class SqlFormatter {
             writeToken(o, st.semicolon, false);
         }
         for (SqlTokenizer.Token c : st.tailComments) {
+            if (isMarker(c.text)) {
+                o.mark(c.text);
+                continue;
+            }
             if (o.sb.length() > 0) {
                 o.nl(b);
             }

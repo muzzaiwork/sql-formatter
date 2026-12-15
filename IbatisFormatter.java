@@ -554,6 +554,8 @@ public class IbatisFormatter {
             r.output = text;
             return r;
         }
+        sqlDefs = new HashMap<String, XNode>();
+        collectSql(root, sqlDefs);
         StringBuilder sb = new StringBuilder();
         List<String> annos = new ArrayList<String>();
         for (XNode c : root.children) {
@@ -646,7 +648,12 @@ public class IbatisFormatter {
             case DECL:
                 sb.append(ind).append(n.text.trim()).append('\n');
                 break;
-            case ELEMENT:
+            case ELEMENT: {
+                String whole = renderWhole(n, depth, annos);
+                if (whole != null) {
+                    sb.append(whole);
+                    break;
+                }
                 sb.append(ind).append(n.openTagText);
                 if (n.selfClosing) {
                     sb.append('\n');
@@ -667,6 +674,7 @@ public class IbatisFormatter {
                     sb.append(ind).append("</").append(n.name).append(">\n");
                 }
                 break;
+            }
             case TEXT:
                 sb.append(formatSql(n.text, depth * INDENT, annos)).append('\n');
                 break;
@@ -743,6 +751,409 @@ public class IbatisFormatter {
             }
             String body = l.substring(Math.min(min, l.length()));
             sb.append(spaces(base)).append(trimEnd(body));
+        }
+        return sb.toString();
+    }
+
+    // =====================================================================
+    // 문장 단위 정렬: 태그를 자리 표식으로 바꿔 문장 전체를 한 번에 정렬한 뒤 태그로 되돌린다.
+    //  - 동적 태그 사이에서 잘린 SQL(WITH 안, WHERE 중간, 서브쿼리 안)도 문장 전체 문맥으로 정렬된다.
+    //  - prepend/open/close 와 include 내용은 해석용으로만 넣었다가 결과에서 지운다.
+    //  - 결과를 다시 읽어 태그·속성·SQL 토큰·주석이 원본과 같을 때만 쓰고, 아니면 조각별 정렬로 돌아간다.
+    // =====================================================================
+
+    private static final Set<String> WHOLE_TAGS = new HashSet<String>(Arrays.asList(
+            "select", "insert", "update", "delete", "statement"));
+
+    private Map<String, XNode> sqlDefs = new HashMap<String, XNode>();
+
+    /** 표식을 넣은 SQL 만들기 */
+    private final class Emitter {
+        final StringBuilder sb = new StringBuilder();
+        final Map<Integer, XNode> tags = new HashMap<Integer, XNode>();
+        int next = 1;
+        boolean fail;
+        int guard;
+
+        void children(XNode parent) {
+            String prepend = attr(parent, "prepend");
+            boolean dyn = parent.name != null && parent.name.equals("dynamic") && prepend != null;
+            boolean firstDone = false;
+            for (XNode c : parent.children) {
+                boolean skip = dyn && !firstDone && c.kind == Kind.ELEMENT && attr(c, "prepend") != null;
+                if (c.kind == Kind.ELEMENT && attr(c, "prepend") != null) {
+                    firstDone = true;
+                }
+                emit(c, skip);
+            }
+        }
+
+        void del(String text) {
+            int id = next++;
+            sb.append("\n/*~D").append(id).append("{*/ ").append(text).append("\n/*~D").append(id).append("}*/ ");
+        }
+
+        void emit(XNode c, boolean skipPrepend) {
+            if (fail || ++guard > 5000) {
+                fail = true;
+                return;
+            }
+            switch (c.kind) {
+                case TEXT:
+                    sb.append(c.text).append('\n');
+                    return;
+                case CDATA: {
+                    int id = next++;
+                    sb.append("\n/*~C").append(id).append("[*/ ").append(c.text).append("\n/*~C").append(id).append("]*/ ");
+                    return;
+                }
+                case COMMENT: {
+                    int id = next++;
+                    tags.put(id, c);
+                    sb.append("\n/*~T").append(id).append("<*/ \n/*~T").append(id).append(">*/ ");
+                    return;
+                }
+                case ELEMENT:
+                    break;
+                default:
+                    fail = true;
+                    return;
+            }
+            if (c.name.equals("selectKey") || STATEMENT_TAGS.contains(c.name)) {
+                fail = true;
+                return;
+            }
+            int id = next++;
+            tags.put(id, c);
+            sb.append("\n/*~T").append(id).append("<*/ ");
+            if (c.name.equals("include")) {
+                XNode def = findSqlDef(attr(c, "refid"));
+                if (def == null) {
+                    fail = true;
+                    return;
+                }
+                int d = next++;
+                sb.append("\n/*~D").append(d).append("{*/ ");
+                children(def);
+                sb.append("\n/*~D").append(d).append("}*/ ");
+            } else {
+                String prepend = attr(c, "prepend");
+                if (prepend != null && !skipPrepend && !prepend.trim().isEmpty()) {
+                    del(prepend);
+                }
+                String open = attr(c, "open");
+                if (open != null && !open.trim().isEmpty()) {
+                    del(open);
+                }
+                children(c);
+                String close = attr(c, "close");
+                if (close != null && !close.trim().isEmpty()) {
+                    del(close);
+                }
+            }
+            sb.append("\n/*~T").append(id).append(">*/ ");
+        }
+    }
+
+    private XNode findSqlDef(String refid) {
+        if (refid == null) {
+            return null;
+        }
+        XNode d = sqlDefs.get(refid);
+        if (d == null && refid.indexOf('.') >= 0) {
+            d = sqlDefs.get(refid.substring(refid.lastIndexOf('.') + 1));
+        }
+        return d;
+    }
+
+    /** 문장 태그 하나를 통째로 정렬. 할 수 없으면 null (조각별 정렬로 대체) */
+    private String renderWhole(XNode n, int depth, List<String> annos) {
+        if (n.selfClosing || !n.closed || !WHOLE_TAGS.contains(n.name)) {
+            return null;
+        }
+        // 태그·CDATA 가 섞여 있을 때만 (순수 텍스트는 조각별 정렬과 같다)
+        List<XNode> kids = new ArrayList<XNode>(n.children);
+        XNode keyFirst = null, keyLast = null;
+        int a = firstSignificant(kids, true), b = firstSignificant(kids, false);
+        if (a >= 0 && isSelectKey(kids.get(a))) {
+            keyFirst = kids.remove(a);
+        } else if (b >= 0 && isSelectKey(kids.get(b))) {
+            keyLast = kids.remove(b);
+        }
+        boolean mixed = false;
+        for (XNode c : kids) {
+            if (c.kind == Kind.ELEMENT || c.kind == Kind.CDATA) {
+                mixed = true;
+            }
+        }
+        if (!mixed) {
+            return null;
+        }
+        Emitter em = new Emitter();
+        for (XNode c : kids) {
+            em.emit(c, false);
+        }
+        if (em.fail) {
+            return null;
+        }
+        String marked = em.sb.toString();
+        SqlTokenizer tz = new SqlTokenizer(marked);
+        List<SqlTokenizer.Token> toks = tz.run();
+        if (!tz.getIssues().isEmpty()) {
+            return null;
+        }
+        SqlParser p = new SqlParser(toks);
+        List<SqlParser.Statement> sts;
+        try {
+            sts = p.parseStatements();
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (p.hasErrors() || sts.size() != 1 || sts.get(0).kind == SqlParser.StmtKind.RAW) {
+            return null;
+        }
+        for (SqlTokenizer.Issue i : p.getIssues()) {
+            if (!i.warning || i.message.indexOf("원문 그대로") >= 0) {
+                return null;
+            }
+        }
+        int base = (depth + 1) * INDENT;
+        List<String> local = new ArrayList<String>();
+        String out;
+        try {
+            out = spaces(base) + formatter.renderStatementText(sts.get(0), base, marked, local);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        String body = restoreTags(out, em.tags, base);
+        if (body == null) {
+            return null;
+        }
+        String ind = spaces(depth * INDENT);
+        StringBuilder sb = new StringBuilder();
+        sb.append(ind).append(n.openTagText).append('\n');
+        if (keyFirst != null) {
+            render(sb, keyFirst, depth + 1, local);
+        }
+        sb.append(body).append('\n');
+        if (keyLast != null) {
+            render(sb, keyLast, depth + 1, local);
+        }
+        sb.append(ind).append("</").append(n.name).append(">\n");
+        String result = sb.toString();
+        // 문장 단위 확인: 다시 읽어 원본과 태그·속성·토큰·주석이 같아야 한다
+        List<String> ca = new ArrayList<String>(), cma = new ArrayList<String>();
+        List<String> cb = new ArrayList<String>(), cmb = new ArrayList<String>();
+        flattenNode(n, ca, cma, null);
+        XNode again = new IbatisFormatter(formatter).parse(result, new ArrayList<SqlTokenizer.Issue>());
+        XNode el = null;
+        for (XNode c : again.children) {
+            if (c.kind == Kind.ELEMENT) {
+                el = c;
+                break;
+            }
+        }
+        if (el == null) {
+            return null;
+        }
+        flattenNode(el, cb, cmb, new ArrayList<String>(local));
+        if (!ca.equals(cb) || !cma.equals(cmb)) {
+            return null;
+        }
+        annos.addAll(local);
+        return result;
+    }
+
+    private static boolean isSelectKey(XNode c) {
+        return c.kind == Kind.ELEMENT && "selectKey".equals(c.name);
+    }
+
+    /** 공백 텍스트를 건너뛴 첫(또는 마지막) 자식 위치 */
+    private static int firstSignificant(List<XNode> kids, boolean fromStart) {
+        for (int k = 0; k < kids.size(); k++) {
+            int i = fromStart ? k : kids.size() - 1 - k;
+            XNode c = kids.get(i);
+            if (c.kind == Kind.TEXT && c.text.trim().isEmpty()) {
+                continue;
+            }
+            return i;
+        }
+        return -1;
+    }
+
+    private static final Pattern ANY_MARK = Pattern.compile("/\\*~([TDC])(\\d+)([<>{}\\[\\]])\\*/");
+
+    /** 정렬 결과의 표식을 태그 줄로 되돌린다. 짝이 안 맞으면 null */
+    private static String restoreTags(String out, Map<Integer, XNode> tags, int base) {
+        // 1) 지울 구간(prepend/open/close/include 내용): 표식은 빼고 글자는 공백으로 (줄바꿈 유지 → 열 보존)
+        StringBuilder s1 = new StringBuilder();
+        java.util.regex.Matcher m = ANY_MARK.matcher(out);
+        int pos = 0;
+        int delDepth = 0;
+        while (true) {
+            boolean found = m.find(pos);
+            int end = found ? m.start() : out.length();
+            for (int i = pos; i < end; i++) {
+                char ch = out.charAt(i);
+                s1.append(delDepth > 0 && ch != '\n' ? ' ' : ch);
+            }
+            if (!found) {
+                break;
+            }
+            String k = m.group(1), op = m.group(3);
+            if (k.equals("D")) {
+                delDepth += op.equals("{") ? 1 : -1;
+                if (delDepth < 0) {
+                    return null;
+                }
+            } else if (delDepth == 0) {
+                s1.append(m.group());
+            }
+            pos = m.end();
+        }
+        if (delDepth != 0) {
+            return null;
+        }
+        // 2) CDATA 표식 → 실제 CDATA 구분자
+        String s2 = s1.toString().replaceAll("/\\*~C\\d+\\[\\*/", "<![CDATA[ ").replaceAll("/\\*~C\\d+\\]\\*/", " ]]>");
+        // 3) 태그 표식 → 태그 줄
+        List<String> lines = new ArrayList<String>();
+        List<int[]> frames = new ArrayList<int[]>(); // {id, tagCol, delta, fixed, childCol}
+        int delta = 0;
+        for (String line : s2.split("\n", -1)) {
+            m = ANY_MARK.matcher(line);
+            int lp = 0;
+            int vis = 0;            // 표식 폭을 뺀 열
+            int lineStart = -1;     // 이 줄 첫 글자 열 (원래 좌표)
+            boolean textBefore = false;
+            boolean afterOpen = false;
+            boolean afterClose = false;
+            int closedCol = 0;
+            boolean closedInclude = false;
+            while (true) {
+                boolean found = m.find(lp);
+                int end = found ? m.start() : line.length();
+                String seg = line.substring(lp, end);
+                if (!seg.trim().isEmpty()) {
+                    int lead = 0;
+                    while (lead < seg.length() && seg.charAt(lead) == ' ') {
+                        lead++;
+                    }
+                    int orig = vis + lead;
+                    if (lineStart < 0) {
+                        lineStart = orig;
+                    }
+                    int[] top = frames.isEmpty() ? null : frames.get(frames.size() - 1);
+                    int col;
+                    if (afterOpen && top != null) {
+                        col = top[1] + INDENT;
+                        if (top[3] == 0) {
+                            top[2] = col - orig;
+                            top[3] = 1;
+                        }
+                    } else if (afterClose && (textBefore || closedInclude)) {
+                        col = closedCol;
+                        if (closedInclude) {
+                            // include 뒤 내용: 이후 줄도 같은 만큼 옮긴다 (페이징 머리말 등)
+                            int d = col - orig;
+                            if (top != null) {
+                                top[2] = d;
+                            } else {
+                                delta = d;
+                            }
+                        }
+                    } else if (top != null && top[4] >= 0 && !textBefore && seg.trim().startsWith(",")) {
+                        // 콤마 앞 목록(SET 등)의 고정 항목: 형제 태그와 같은 열
+                        col = top[4];
+                    } else {
+                        col = orig + (top != null ? top[2] : delta);
+                        if (top != null) {
+                            top[3] = 1;
+                        }
+                    }
+                    lines.add(spaces(Math.max(col, base)) + trimEnd(seg.substring(lead)));
+                    textBefore = true;
+                    afterOpen = false;
+                    afterClose = false;
+                }
+                vis += seg.length();
+                if (!found) {
+                    break;
+                }
+                String k = m.group(1), op = m.group(3);
+                int id = Integer.parseInt(m.group(2));
+                if (!k.equals("T")) {
+                    lp = m.end();
+                    continue;
+                }
+                XNode node = tags.get(id);
+                if (node == null) {
+                    return null;
+                }
+                int[] top = frames.isEmpty() ? null : frames.get(frames.size() - 1);
+                int curDelta = top != null ? top[2] : delta;
+                if (op.equals("<")) {
+                    int tagCol;
+                    if (!textBefore && top != null && top[4] >= 0) {
+                        tagCol = top[4]; // 같은 부모 아래 형제 태그는 같은 열
+                    } else if (!textBefore && afterOpen && top != null) {
+                        tagCol = top[1] + INDENT;
+                    } else if (!textBefore) {
+                        tagCol = vis + curDelta;
+                    } else {
+                        tagCol = lineStart + curDelta + (node.name != null && node.name.equals("include") ? 0 : INDENT);
+                    }
+                    tagCol = Math.max(tagCol, base);
+                    lines.add(spaces(tagCol) + (node.kind == Kind.COMMENT ? node.text.trim() : node.openTagText));
+                    if (!textBefore && top != null && top[4] < 0) {
+                        top[4] = tagCol;
+                    }
+                    frames.add(new int[]{id, tagCol, curDelta + INDENT, 0, -1});
+                    afterOpen = true;
+                    afterClose = false;
+                } else {
+                    if (top == null || top[0] != id) {
+                        return null;
+                    }
+                    frames.remove(frames.size() - 1);
+                    if (node.kind == Kind.ELEMENT && !node.selfClosing && node.closed) {
+                        lines.add(spaces(top[1]) + "</" + node.name + ">");
+                    }
+                    afterOpen = false;
+                    afterClose = true;
+                    closedCol = top[1];
+                    closedInclude = node.kind == Kind.ELEMENT && "include".equals(node.name);
+                }
+                lp = m.end();
+            }
+        }
+        if (!frames.isEmpty()) {
+            return null;
+        }
+        // 4) "]]>" 로 시작하는 줄은 앞 줄 끝으로, 빈 줄 제거
+        List<String> res = new ArrayList<String>();
+        for (String l : lines) {
+            String t = l.trim();
+            if (t.isEmpty()) {
+                continue;
+            }
+            if (t.startsWith("]]>") && !res.isEmpty()) {
+                res.set(res.size() - 1, res.get(res.size() - 1) + " ]]>");
+                t = t.substring(3).trim();
+                if (t.isEmpty()) {
+                    continue;
+                }
+                int at = l.indexOf(" ]]>");
+                l = at >= 0 ? l.substring(0, at) + l.substring(at + 4) : l.replaceFirst("\\]\\]>", "");
+            }
+            res.add(trimEnd(l));
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String l : res) {
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(l);
         }
         return sb.toString();
     }

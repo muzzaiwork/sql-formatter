@@ -19,23 +19,24 @@ public class IbatisTest {
                 + "  <![CDATA[ and a.hire_dt < sysdate ]]>\n"
                 + "  order by a.emp_id\n"
                 + "</select>";
+        // 문장 단위 정렬: 태그로 나뉜 조건도 문장 전체 문맥(WHERE 조건 열)에 맞춰 들여쓴다
         String expected = "<select id=\"getEmpList\" parameterClass=\"map\" resultClass=\"emp\">\n"
                 + "    SELECT A.EMP_ID\n"
                 + "         , A.EMP_NM\n"
                 + "      FROM EMP A\n"
-                + "     WHERE A.USE_YN = 'Y'\n"
-                + "    <dynamic>\n"
-                + "        <isNotEmpty prepend=\"AND\" property=\"empNm\">\n"
-                + "            A.EMP_NM LIKE '%' || #empNm# || '%'\n"
-                + "        </isNotEmpty>\n"
-                + "        <isNotEmpty prepend=\"AND\" property=\"deptIds\">\n"
-                + "            A.DEPT_ID IN\n"
-                + "            <iterate property=\"deptIds\" open=\"(\" close=\")\" conjunction=\",\">\n"
-                + "                #deptIds[]#\n"
-                + "            </iterate>\n"
-                + "        </isNotEmpty>\n"
-                + "    </dynamic>\n"
-                + "    <![CDATA[ AND A.HIRE_DT < SYSDATE ]]>\n"
+                + "     WHERE A.USE_YN  = 'Y'\n"
+                + "       <dynamic>\n"
+                + "           <isNotEmpty prepend=\"AND\" property=\"empNm\">\n"
+                + "               A.EMP_NM  LIKE '%' || #empNm# || '%'\n"
+                + "           </isNotEmpty>\n"
+                + "           <isNotEmpty prepend=\"AND\" property=\"deptIds\">\n"
+                + "               A.DEPT_ID IN\n"
+                + "                   <iterate property=\"deptIds\" open=\"(\" close=\")\" conjunction=\",\">\n"
+                + "                       #deptIds[]#\n"
+                + "                   </iterate>\n"
+                + "           </isNotEmpty>\n"
+                + "       </dynamic>\n"
+                + "       <![CDATA[ AND A.HIRE_DT < SYSDATE ]]>\n"
                 + "     ORDER BY A.EMP_ID\n"
                 + "</select>";
         check("\uD615\uC2DD \uD310\uBCC4", IbatisFormatter.isIbatis(in) && !IbatisFormatter.isIbatis("select a from t where a < b"));
@@ -79,6 +80,29 @@ public class IbatisTest {
         rs = new IbatisFormatter().format("<update id=\"m\">merge into t f using (select #a# a from dual) s on (f.a = s.a)"
                 + " when matched then update set f.b = 1</update>");
         check("MERGE \uc6d0\ubb38 \uc720\uc9c0", !rs.hasErrors && rs.output.contains("merge into t f using"));
+
+        // ---- 문장 단위 정렬: WITH 안·UNION 갈래 중간의 동적 태그, include(페이징), SET 의 prepend
+        String big = "<sqlMap><sql id=\"head\">select * from (</sql><sql id=\"tail\">) where rownum &lt;= 10</sql>"
+                + "<select id=\"q\">\n<include refid=\"head\"/>\nwith b as (select x.a, x.b from tx x where x.d = #d#"
+                + " <isNotEmpty prepend=\"AND\" property=\"c\">x.c = #c#</isNotEmpty>) select b.a from b where b.b > 0"
+                + " <isNotEmpty prepend=\"AND\" property=\"e\">b.a = #e#</isNotEmpty> union all select 1 from dual"
+                + "\n<include refid=\"tail\"/>\n</select>"
+                + "<update id=\"u\">update t <dynamic prepend=\"set\"><isNotNull prepend=\",\" property=\"a\">a = #a#</isNotNull>"
+                + "<isNotNull prepend=\",\" property=\"b\">b = #b#</isNotNull></dynamic> where id = #id#</update></sqlMap>";
+        rs = new IbatisFormatter().format(big);
+        check("\ubb38\uc7a5 \ub2e8\uc704: \uac80\uc99d \ud1b5\uacfc", !rs.hasErrors && rs.verified);
+        check("\ubb38\uc7a5 \ub2e8\uc704: WITH \uc548 \uc815\ub82c", rs.output.contains("             WHERE X.D = #d#\n"
+                + "               <isNotEmpty prepend=\"AND\" property=\"c\">\n"
+                + "                   X.C = #c#\n"));
+        check("\ubb38\uc7a5 \ub2e8\uc704: SET \ud0dc\uadf8 \uc5f4 \ub9de\ucda4", rs.output.contains("        UPDATE T\n"
+                + "           <dynamic prepend=\"set\">\n"
+                + "               <isNotNull prepend=\",\" property=\"a\">\n"
+                + "                   A = #a#\n"
+                + "               </isNotNull>\n"
+                + "               <isNotNull prepend=\",\" property=\"b\">\n"));
+        if (!rs.output.contains("X.C = #c#")) {
+            System.out.println(rs.output + rs.warnings);
+        }
 
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
