@@ -116,6 +116,70 @@ System.out.println(rep.text);      // 요구사항 형식의 전체 출력
 String formatted = rep.formatted;  // 정렬된 쿼리만
 ```
 
+## 테이블 명세를 DB 에서 한 번에 가져오기
+
+명세를 손으로 적을 필요 없이, DB 의 코멘트를 조회해 붙여넣으면 됩니다.
+
+1. SQL Developer·Toad·Orange 등에서 아래 쿼리를 실행합니다. (`BIZSB` 는 실제 스키마로 바꾸세요)
+
+```sql
+-- 컬럼 설명: 명세 편집기 오른쪽(컬럼) 또는 왼쪽(테이블) 아무 곳에나 붙여넣어도 됩니다
+SELECT TABLE_NAME, COLUMN_NAME, COMMENTS
+  FROM ALL_COL_COMMENTS
+ WHERE OWNER = 'BIZSB'
+ ORDER BY TABLE_NAME, COLUMN_NAME;
+
+-- 테이블 설명: 명세 편집기 왼쪽(테이블)에 붙여넣습니다
+SELECT TABLE_NAME, COMMENTS
+  FROM ALL_TAB_COMMENTS
+ WHERE OWNER = 'BIZSB'
+ ORDER BY TABLE_NAME;
+```
+
+   - 내 계정 소유 테이블이면 `USER_COL_COMMENTS`, `USER_TAB_COMMENTS` 를 쓰고 `WHERE OWNER` 줄을 빼도 됩니다.
+   - 필요한 테이블만 가져오려면 `AND TABLE_NAME IN ('TB_ACCT', 'TB_CUST')` 또는 `AND TABLE_NAME LIKE 'TB_ACCT%'` 를 붙이세요.
+2. 결과 그리드에서 전체 선택(Ctrl+A) 후 복사합니다. 제목줄(TABLE_NAME 등)은 함께 복사돼도, 빠져도 됩니다.
+3. 포매터의 **테이블 명세 편집** → 표를 한 번 클릭 → **Ctrl+V** → 미리보기에서 열 지정(테이블명 1열 · 컬럼명 2열 · 설명 3열)을 확인하고 **적용**(Enter).
+
+알아 둘 점
+- 탭 구분으로 복사되는 것이 보통이며, 쉼표(CSV)로 내보낸 파일도 같은 방식으로 붙여넣거나 **CSV/명세 파일 불러오기** 로 읽을 수 있습니다.
+- 코멘트가 없는 컬럼(빈 칸, `(null)`, `{null}`, `NULL`)은 설명 없이 등록되고, 정렬 결과에는 설명 주석을 달지 않습니다.
+- 같은 컬럼을 다시 붙여넣으면 행이 늘지 않고 설명만 바뀝니다. 빈 설명으로 기존 설명을 지우지는 않습니다.
+- 테이블 2,000개 · 컬럼 50,000개 정도도 1초 안팎에 들어갑니다. 내용은 `~/.sqlformatter-spec.tsv` 에 저장되어 다음 실행에도 유지됩니다.
+
+## 이클립스에서 바로 실행하기 (External Tools)
+
+이클립스 메뉴 **Run → External Tools → External Tools Configurations…** 에서 **Program** 을 선택하고 **New** 로 아래 두 가지를 만들어 두면 툴바의 External Tools 버튼으로 바로 실행할 수 있습니다.
+`C:\tools\sql-formatter` 는 포매터를 빌드한 폴더(그 안에 `classes` 폴더가 있는 곳)로 바꾸세요.
+
+**① 포매터 창 띄우기 (쿼리 하나씩 쓸 때 추천)**
+
+| 항목 | 값 |
+|---|---|
+| Name | SQL Formatter (GUI) |
+| Location | `${system_property:java.home}\bin\javaw.exe` |
+| Working Directory | `C:\tools\sql-formatter` |
+| Arguments | `-Dfile.encoding=UTF-8 -cp classes SqlFormatterGui` |
+
+이클립스 편집기에서 쿼리(또는 `<select>…</select>` 블록, 태그 안쪽만이어도 됨)를 선택해 Ctrl+C → 포매터 입력 칸에 Ctrl+V → Ctrl+Enter.
+`${system_property:java.home}` 은 이클립스를 실행 중인 JDK 입니다. 다른 JDK 를 쓰려면 `C:\Program Files\Java\jdk1.8.0_xxx\bin\javaw.exe` 처럼 직접 적어도 됩니다.
+
+**② 열려 있는 XML/SQL 파일 점검 (콘솔 출력)**
+
+| 항목 | 값 |
+|---|---|
+| Name | SQL Formatter (현재 파일) |
+| Location | `${system_property:java.home}\bin\java.exe` |
+| Working Directory | `C:\tools\sql-formatter` |
+| Arguments | `-Dfile.encoding=UTF-8 -cp classes SqlFormatterMain -encoding UTF-8 "${resource_loc}"` |
+
+- 편집기나 Package Explorer 에서 파일을 선택한 상태로 실행하면 콘솔에 오류 위치와 정렬 결과가 나옵니다.
+- 프로젝트 파일이 MS949(EUC-KR)라면 `-encoding MS949` 로 바꾸세요.
+- 콘솔 한글이 깨지면 같은 설정 창의 **Common** 탭 → **Encoding** 을 `UTF-8` 로 맞춥니다.
+- 컬럼 추적까지 보려면 Arguments 끝에 `-trace ${string_prompt:추적 컬럼}` 을 붙이면 실행할 때마다 컬럼명을 묻습니다.
+- 결과를 파일로 받으려면 `-o "${resource_loc}.formatted.txt"` 를 붙입니다(원본은 바꾸지 않습니다).
+- 포매터 창에서 입력해 둔 테이블 명세를 콘솔에서도 쓰려면 `-spec "${system_property:user.home}\.sqlformatter-spec.tsv"` 를 붙입니다.
+
 ## 테이블 명세 형식
 
 한 줄에 하나씩 쓰고, 빈 줄과 `#` 으로 시작하는 줄은 무시합니다. 첫 줄이 `TABLE,COLUMN,...` 같은 헤더면 건너뜁니다.

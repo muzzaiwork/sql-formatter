@@ -67,6 +67,9 @@ public class TableSpec {
                 continue;
             }
             String[] f = splitLine(t);
+            if (f == null && line.indexOf('\t') >= 0) {
+                continue; // 설명이 빈 탭 구분 줄(명세 편집기에 등록만 해 둔 항목): 주석으로 쓸 내용이 없으므로 건너뜀
+            }
             if (f == null) {
                 warnings.add("\uBA85\uC138 " + no + "\uBC88\uC9F8 \uC904\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: " + t);
                 continue;

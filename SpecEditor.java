@@ -116,13 +116,22 @@ public class SpecEditor {
     // 데이터
     // =====================================================================
 
+    /** 이름(대문자) → 테이블 색인. 목록이 바뀌면 다시 만든다(수만 건 붙여넣기 대비) */
+    private final Map<String, Tbl> index = new HashMap<String, Tbl>();
+    private int indexedSize = -1;
+
     Tbl findTable(String name) {
-        for (Tbl t : tables) {
-            if (t.name.equalsIgnoreCase(name)) {
-                return t;
-            }
+        String key = name.toUpperCase(Locale.ROOT);
+        Tbl t = index.get(key);
+        if (t != null && indexedSize == tables.size() && t.name.equalsIgnoreCase(name)) {
+            return t;
         }
-        return null;
+        index.clear();
+        for (Tbl x : tables) {
+            index.put(x.name.toUpperCase(Locale.ROOT), x);
+        }
+        indexedSize = tables.size();
+        return index.get(key);
     }
 
     Tbl getOrAddTable(String name) {
@@ -131,6 +140,8 @@ public class SpecEditor {
         if (t == null) {
             t = new Tbl(n);
             tables.add(t);
+            index.put(n.toUpperCase(Locale.ROOT), t);
+            indexedSize = tables.size();
         }
         return t;
     }
@@ -379,7 +390,9 @@ public class SpecEditor {
 
     private static final Set<String> HEADER_WORDS = new HashSet<String>(Arrays.asList(
             "TABLE", "TABLE_NAME", "TABLE_ID", "TAB_NAME", "COLUMN", "COLUMN_NAME", "COLUMN_ID", "COL", "COL_NAME",
-            "COL_ID", "NAME", "ID", "COMMENTS", "COMMENT", "DESCRIPTION", "DESC", "NO", "SEQ", "TYPE", "DATA_TYPE"));
+            "COL_ID", "NAME", "ID", "COMMENTS", "COMMENT", "DESCRIPTION", "DESC", "NO", "SEQ", "TYPE", "DATA_TYPE",
+            "OWNER", "TABLE_TYPE", "DATA_LENGTH", "DATA_PRECISION", "DATA_SCALE", "NULLABLE", "COLUMN_ID", "DATA_DEFAULT",
+            "TABLESPACE_NAME", "NUM_ROWS", "ORIGIN_CON_ID", "SCHEMA", "SCHEMA_NAME"));
 
     /** 추측 결과 */
     static final class Guess {
@@ -435,6 +448,18 @@ public class SpecEditor {
                 distinct.get(j).add(v.toUpperCase(Locale.ROOT));
             }
         }
+        // 같은 값이 이어지는 묶음 수(테이블명 열은 정렬돼 있어 값이 드물게 바뀐다)
+        int[] changes = new int[width];
+        for (int j = 0; j < width; j++) {
+            String prev = null;
+            for (String[] r : body) {
+                String v = j < r.length ? r[j].toUpperCase(Locale.ROOT) : "";
+                if (prev == null || !prev.equals(v)) {
+                    changes[j]++;
+                }
+                prev = v;
+            }
+        }
         List<Integer> identCols = new ArrayList<Integer>();
         for (int j = 0; j < width; j++) {
             if (nonEmpty[j] > 0 && ident[j] * 10 >= nonEmpty[j] * 8) {
@@ -444,8 +469,8 @@ public class SpecEditor {
         if (identCols.isEmpty()) {
             g.col = 0;
         } else if (!tableMode && identCols.size() >= 2 && body.size() >= 2
-                && distinct.get(identCols.get(0)).size() < distinct.get(identCols.get(1)).size()
-                && distinct.get(identCols.get(0)).size() * 2 <= body.size()) {
+                && changes[identCols.get(0)] < changes[identCols.get(1)]
+                && changes[identCols.get(0)] < body.size()) {
             // 앞 열 값이 반복되면 테이블명, 그다음 열이 컬럼명
             g.table = identCols.get(0);
             g.col = identCols.get(1);
@@ -481,7 +506,46 @@ public class SpecEditor {
             }
         }
         g.desc = best;
+        // 제목줄이 DB 조회 결과처럼 TABLE_NAME / COLUMN_NAME / COMMENTS 이면 그대로 따른다
+        if (g.header) {
+            int ht = -1, hc = -1, hd = -1;
+            for (int j = 0; j < r0.length; j++) {
+                String h = r0[j].trim().toUpperCase(Locale.ROOT).replace(" ", "");
+                if (ht < 0 && (h.equals("TABLE_NAME") || h.equals("TABLE") || h.equals("TAB_NAME") || h.equals("TABLE_ID")
+                        || h.equals("\ud14c\uc774\ube14") || h.equals("\ud14c\uc774\ube14\uba85") || h.equals("\ud14c\uc774\ube14ID") || h.equals("\ud14c\uc774\ube14\uc601\ubb38\uba85"))) {
+                    ht = j;
+                } else if (hc < 0 && (h.equals("COLUMN_NAME") || h.equals("COLUMN") || h.equals("COL_NAME") || h.equals("COLUMN_ID")
+                        || h.equals("\uceec\ub7fcID") || h.equals("\uceec\ub7fc\uc601\ubb38\uba85") || h.equals("\ubb3c\ub9ac\uba85"))) {
+                    hc = j;
+                } else if (hd < 0 && (h.equals("COMMENTS") || h.equals("COMMENT") || h.equals("DESCRIPTION") || h.equals("\uc124\uba85")
+                        || h.equals("\uceec\ub7fc\ud55c\uae00\uba85") || h.equals("\ud55c\uae00\uba85") || h.equals("\ub17c\ub9ac\uba85") || h.equals("\ud14c\uc774\ube14\ud55c\uae00\uba85"))) {
+                    hd = j;
+                }
+            }
+            if (tableMode) {
+                if (ht >= 0) {
+                    g.col = ht;
+                }
+            } else {
+                if (hc >= 0) {
+                    g.col = hc;
+                    g.table = ht;
+                } else if (ht >= 0 && ht != g.col) {
+                    g.table = ht;
+                }
+            }
+            if (hd >= 0) {
+                g.desc = hd;
+            }
+        }
         return g;
+    }
+
+    /** DB 도구가 NULL 을 글자로 복사한 경우: (null), {null}, NULL → 빈 값 */
+    static String nullToEmpty(String v) {
+        String t = v == null ? "" : v.trim();
+        String u = t.toUpperCase(Locale.ROOT);
+        return u.equals("NULL") || u.equals("(NULL)") || u.equals("{NULL}") || u.equals("<NULL>") || u.equals("[NULL]") ? "" : t;
     }
 
     /** 붙여넣기 반영 결과: [추가된 테이블, 추가된 컬럼, 갱신된 항목] */
@@ -490,7 +554,7 @@ public class SpecEditor {
         for (int i = g.header ? 1 : 0; i < rows.size(); i++) {
             String[] r = rows.get(i);
             String name = g.col >= 0 && g.col < r.length ? r[g.col] : "";
-            String desc = g.desc >= 0 && g.desc < r.length ? r[g.desc] : "";
+            String desc = g.desc >= 0 && g.desc < r.length ? nullToEmpty(r[g.desc]) : "";
             if (name.isEmpty()) {
                 continue;
             }
@@ -804,6 +868,7 @@ public class SpecEditor {
                     return;
                 }
                 t.name = n;
+                indexedSize = -1;
             } else {
                 t.desc = s;
             }
@@ -1203,8 +1268,17 @@ public class SpecEditor {
 
     // ---- 붙여넣기 미리보기 창 ----
 
-    private void openPaste(final boolean tableMode, String initial) {
+    private void openPaste(boolean tableMode0, String initial) {
         stopEdits();
+        // 테이블 목록에 TABLE_NAME / COLUMN_NAME / COMMENTS 결과를 붙여넣으면 컬럼 명세 붙여넣기로 바꿔 받는다
+        boolean tm = tableMode0;
+        if (tm && initial != null) {
+            List<String[]> pre = splitCells(initial);
+            if (!pre.isEmpty() && guess(pre, false).table >= 0) {
+                tm = false;
+            }
+        }
+        final boolean tableMode = tm;
         final Tbl target = selectedTable();
         final JDialog pd = new JDialog(dlg, tableMode ? "\ud14c\uc774\ube14 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30" : "\uceec\ub7fc \uba85\uc138 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30",
                 java.awt.Dialog.ModalityType.APPLICATION_MODAL);

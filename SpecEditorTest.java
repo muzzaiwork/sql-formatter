@@ -63,6 +63,28 @@ public class SpecEditorTest {
         h = SpecEditor.harvest("update emp set sal = 1 where emp_id = 'A'");
         check("\uac00\uc838\uc624\uae30: UPDATE", h.get("EMP") != null && h.get("EMP").contains("SAL") && h.get("EMP").contains("EMP_ID"));
 
+        // ---- DB 조회 결과 붙여넣기 (SQL Developer/Toad: 탭 구분, 제목줄, NULL 표기)
+        StringBuilder db = new StringBuilder("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\n");
+        for (int t = 0; t < 300; t++) {
+            for (int k = 0; k < 20; k++) {
+                db.append("TB_X").append(t).append('\t').append("C").append(k).append('\t').append(k == 0 ? "{null}" : "\uc124\uba85" + k).append('\n');
+            }
+        }
+        rows = SpecEditor.splitCells(db.toString());
+        g = SpecEditor.guess(rows, false);
+        SpecEditor ed3 = new SpecEditor(null, null);
+        c = ed3.apply(rows, g, false, null);
+        check("DB \uacb0\uacfc: \uc5f4\u00b7\uc81c\ubaa9\uc904 \uc778\uc2dd", g.table == 0 && g.col == 1 && g.desc == 2 && g.header);
+        check("DB \uacb0\uacfc: \ud14c\uc774\ube14 300 \u00b7 \uceec\ub7fc 6000", c[0] == 300 && c[1] == 6000);
+        check("DB \uacb0\uacfc: {null} \uc740 \ube48 \uc124\uba85", ed3.findTable("TB_X5").findCol("C0")[1].isEmpty()
+                && "\uc124\uba853".equals(ed3.findTable("TB_X5").findCol("C3")[1]));
+        rows = SpecEditor.splitCells("TB_A\tC1\t\uc124\uba851\nTB_A\tC2\t\uc124\uba852\nTB_B\tC1\t\uc124\uba853\n");
+        g = SpecEditor.guess(rows, false);
+        check("DB \uacb0\uacfc: \uc81c\ubaa9\uc904 \uc5c6\uc774 3\uc5f4", g.table == 0 && g.col == 1 && g.desc == 2 && !g.header);
+        rows = SpecEditor.splitCells("TABLE_NAME\tTABLE_TYPE\tCOMMENTS\nTB_A\tTABLE\t\uacc4\uc88c \uc6d0\uc7a5\n");
+        g = SpecEditor.guess(rows, true);
+        check("DB \uacb0\uacfc: \ud14c\uc774\ube14 \uc124\uba85(all_tab_comments)", g.col == 0 && g.desc == 2 && g.header);
+
         // ---- 저장 → 다시 읽기 (설명 없는 등록도 유지), buildSpec 은 설명 있는 것만
         ed.getOrAddTable("EMPTY_TBL");
         File f = File.createTempFile("spec", ".tsv");
