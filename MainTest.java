@@ -76,6 +76,11 @@ public class MainTest {
         rep = SqlFormatterMain.process("select a.x from tb_acct a", sspec, null, false);
         check("\uc2a4\ud0a4\ub9c8 \ub044\uba74 \uadf8\ub300\ub85c", rep.formatted.contains("FROM TB_ACCT A"));
 
+        // 스키마를 붙여도 경고 위치는 사용자가 넣은 원문 기준
+        rep = SqlFormatterMain.process("select a.x\nfrom tb_acct a, tb_etc e", sspec, null, true);
+        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc778 \ub4a4 \uacbd\uace0 \uc704\uce58\ub294 \uc6d0\ubb38 \uae30\uc900", rep.verified && rep.formatted.contains("BIZSB.TB_ACCT")
+                && rep.log.contains("Line 2, Column 17") && !rep.log.contains("bizsb.tb_acct"));
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

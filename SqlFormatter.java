@@ -207,6 +207,8 @@ public class SqlFormatter {
     // =====================================================================
 
     static final char ANNO_MARK = '\u0001';
+    /** 줄 끝의 iBatis 태그 표식들 (IbatisFormatter 가 넣는 주석 모양 표식) */
+    static final java.util.regex.Pattern TRAIL_MARKS = java.util.regex.Pattern.compile("(\\s*/\\*~[TDC]\\d+[<>{}\\[\\]]\\*/)+\\s*$");
 
     /** 열 위치를 추적하며 문자열을 쌓는 버퍼. 공백 정리는 직접 넣은 패딩에만 적용된다. */
     static final class Out {
@@ -219,7 +221,10 @@ public class SqlFormatter {
         String pendingAnno;   // 이 줄 끝에 붙일 명세 설명
         final List<String> annos = new ArrayList<String>();
 
+        final int startCol;   // 첫 줄이 시작하는 열 (첫 줄 앞 공백은 호출한 쪽이 붙인다)
+
         Out(int startCol) {
+            this.startCol = startCol;
             col = startCol;
             cont = startCol;
         }
@@ -403,8 +408,18 @@ public class SqlFormatter {
                     continue;
                 }
                 int j = i, max = 0;
-                while (j < lines.length && lines[j].indexOf(ANNO_MARK) >= 0) {
-                    int w = visualLen(lines[j].substring(0, lines[j].indexOf(ANNO_MARK)));
+                while (j < lines.length) {
+                    if (lines[j].indexOf(ANNO_MARK) < 0) {
+                        // 원래 주석이 달린 줄(/* 기존 */) 하나는 건너뛰고 앞뒤 설명 주석을 같은 열로 맞춘다
+                        if (j + 1 < lines.length && lines[j + 1].indexOf(ANNO_MARK) >= 0
+                                && (lines[j].contains("/*") || lines[j].contains("--"))) {
+                            j++;
+                            continue;
+                        }
+                        break;
+                    }
+                    int w = visualLen(TRAIL_MARKS.matcher(lines[j].substring(0, lines[j].indexOf(ANNO_MARK))).replaceFirst(""))
+                            + (j == 0 ? startCol : 0);
                     if (w <= 100) {
                         max = Math.max(max, w);
                     }
@@ -412,13 +427,28 @@ public class SqlFormatter {
                 }
                 for (int k = i; k < j; k++) {
                     int m = lines[k].indexOf(ANNO_MARK);
-                    StringBuilder b = new StringBuilder(lines[k].substring(0, m));
-                    int vm = visualLen(b.toString());
+                    if (m < 0) {
+                        continue;
+                    }
+                    // iBatis 표식(/*~T3>*/ 등)이 줄 끝에 붙어 있으면 설명 주석을 그 앞에 둔다.
+                    // 그래야 </isNotEmpty> 를 다음 줄로 되돌릴 때 설명이 태그 밖 빈 줄로 밀려나지 않는다.
+                    String head = lines[k].substring(0, m);
+                    String tail = "";
+                    java.util.regex.Matcher tm = TRAIL_MARKS.matcher(head);
+                    if (tm.find() && tm.start() > 0 && !head.substring(0, tm.start()).trim().isEmpty()) {
+                        tail = " " + head.substring(tm.start()).trim();
+                        head = head.substring(0, tm.start());
+                        while (head.endsWith(" ")) {
+                            head = head.substring(0, head.length() - 1);
+                        }
+                    }
+                    StringBuilder b = new StringBuilder(head);
+                    int vm = visualLen(b.toString()) + (k == 0 ? startCol : 0);
                     int target = vm <= 100 ? max : vm;
                     for (int pad = vm; pad < target; pad++) {
                         b.append(' ');
                     }
-                    b.append("  -- ").append(lines[k].substring(m + 1));
+                    b.append("  -- ").append(lines[k].substring(m + 1)).append(tail);
                     lines[k] = b.toString();
                 }
                 i = j;

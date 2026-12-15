@@ -49,6 +49,7 @@
 |---|---|
 | **[iBatis 정렬 예시](docs/IBATIS_FORMAT_EXAMPLES.md)** | dynamic/iterate, include + 페이징 + CDATA, WITH 안 동적 조건, UNION ALL, INSERT + selectKey, UPDATE 동적 SET, MERGE, 주석이 섞인 EXISTS (8가지) |
 | **[컬럼 추적 예시](docs/TRACE_EXAMPLES.md)** | WITH 집계, ROWNUM 페이징 + `SELECT *`, UNION ALL, 스칼라 서브쿼리, 중첩 인라인 뷰, `T.*`, GROUP BY + HAVING, DISTINCT, INSERT … SELECT 등 (13가지 + 경계 케이스) |
+| **[테이블 명세 적용 예시](docs/SPEC_EXAMPLES.md)** | 명세 전·후 비교 화면, 설명을 붙이는 곳과 안 붙이는 곳, iBatis 태그 안 조건, 스키마 붙이기 (3가지 + 규칙표) |
 | [구조·조인 분석](docs/GUI_GUIDE.md#6-구조조인-분석) | 블록 트리·조인 요약표·조인 위험 감지 규칙과 화면 |
 
 짧은 맛보기
@@ -110,7 +111,21 @@ SELECT A.BAL_AMT
 2. 결과 그리드에서 전체 선택(Ctrl+A) 후 복사합니다. 제목줄은 함께 복사돼도 됩니다.
 3. 포매터의 **테이블 명세 편집** → 표를 한 번 클릭 → **Ctrl+V** → 미리보기에서 열(테이블명 1열 · 컬럼명 2열 · 설명 3열)을 확인하고 **적용**(Enter).
 
+적용 결과 (명세 등록 + **테이블명에 스키마 붙이기** 켬, 전체 예시와 화면은 **[명세 적용 예시](docs/SPEC_EXAMPLES.md)**)
+```sql
+-- 명세 없이                     -- 명세 적용 후
+SELECT A.ACCT_NO                 SELECT A.ACCT_NO              -- 계좌번호
+     , C.CUST_NM                      , C.CUST_NM              -- 고객명
+  FROM TB_ACCT A                   FROM BIZSB.TB_ACCT A        -- 계좌 원장
+  JOIN TB_CUST C                   JOIN BIZSB.TB_CUST C        -- 고객 기본
+    ON C.CUST_NO = A.CUST_NO         ON C.CUST_NO = A.CUST_NO  -- 고객번호
+ WHERE A.BR_CD = :brCd            WHERE A.BR_CD = :brCd        -- 지점코드
+```
+
+![명세 적용 후 화면](docs/images/10_spec_after.png)
+
 알아 둘 점
+- 설명은 컬럼이 하나인 항목·조건 왼쪽 컬럼에만 붙입니다. `A.BAL - A.HOLD_AMT` 처럼 컬럼이 둘인 식과 명세에 없는 테이블·컬럼에는 붙이지 않고, 없는 것은 로그에 `[경고]` 로 알려 줍니다.
 - 엑셀·명세서에서 여러 줄을 복사해 붙여넣어도 됩니다. 탭·쉼표·공백 구분과 제목줄을 알아서 추측하고, 틀리면 미리보기에서 열만 바꾸면 됩니다.
 - **쿼리에서 가져오기** 는 입력 칸의 쿼리에 쓰인 테이블·컬럼을 설명이 빈 채로 미리 등록합니다. 설명 칸만 채우면 됩니다.
 - 같은 컬럼을 다시 넣으면 설명만 바뀌고, 빈 설명으로 기존 설명을 지우지는 않습니다. 설명이 빈 항목은 주석에 쓰지 않습니다.

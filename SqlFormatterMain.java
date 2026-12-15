@@ -44,6 +44,7 @@ public class SqlFormatterMain {
         public final List<String> traceExtracts = new ArrayList<String>(); // 축약 쿼리(영향 요소만 남긴 쿼리)만 — GUI 결과 창용
         public String text;   // 전체(로그 + 포매팅 결과 + 추적) 합본 — 콘솔/CLI 용
         public String log;     // 로그 부분만(입력 유형, 오류/경고, 검증 상태) — GUI 가 결과 쿼리와 분리해 표시
+        String issueLog = "";   // 로그 중 오류·경고 목록 부분 (스키마를 붙여 정렬할 때 원문 기준 목록으로 바꿔 넣는다)
         /** 구조·조인 분석 (오류가 없을 때만). 행 번호는 일반 SQL 에서만 채운다 */
         public SqlAnalyzer.Result analysis;
     }
@@ -123,6 +124,14 @@ public class SqlFormatterMain {
             note = "- [\uACBD\uACE0] \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC774\uBA74 \uD574\uC11D\u00B7\uAC80\uC99D\uC5D0 \uC2E4\uD328\uD574 \uC6D0\uBCF8 \uADF8\uB300\uB85C \uC815\uB82C\uD588\uC2B5\uB2C8\uB2E4.\n";
         } else {
             note = "\uC2A4\uD0A4\uB9C8 \uBD99\uC784(\uBA85\uC138 \uAE30\uC900): " + summarize(changes) + "\n";
+            // 경고 위치(Line, Column)와 입력 칸 표시는 사용자가 넣은 원문 기준이어야 하므로 원문 결과의 목록을 쓴다
+            if (!r.issueLog.isEmpty()) {
+                r.log = r.log.replace(r.issueLog, base.issueLog);
+                r.text = r.text.replace(r.issueLog, base.issueLog);
+            }
+            r.issues.clear();
+            r.issues.addAll(base.issues);
+            r.issueLog = base.issueLog;
         }
         r.log = insertAfterFirstLine(r.log, note);
         r.text = insertAfterFirstLine(r.text, note);
@@ -394,6 +403,7 @@ public class SqlFormatterMain {
         // GUI 는 rep.log 를 로그 창에, 결과 쿼리를 결과 창에 나눠 띄운다.
         StringBuilder log = new StringBuilder();
         log.append("\uC785\uB825 \uCFFC\uB9AC \uC720\uD615: ").append(rep.ibatis ? "iBatis" : "Oracle SQL").append('\n');
+        int issueStart = log.length();
         log.append("\uC624\uB958 \uAC10\uC9C0 \uACB0\uACFC:\n");
         boolean anyError = false;
         for (SqlTokenizer.Issue i : rep.issues) {
@@ -412,6 +422,7 @@ public class SqlFormatterMain {
                 appendLocation(log, input, i.line, i.col);
             }
         }
+        rep.issueLog = log.substring(issueStart);
         // 6. 동일성 검증 실패 경고 (성공하면 따로 표시하지 않는다)
         for (String w : rep.warnings) {
             log.append("- [\uACBD\uACE0] ").append(w).append('\n');

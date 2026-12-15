@@ -140,6 +140,16 @@ public class IbatisTest {
                 + " <isNotEmpty prepend=\"and\" property=\"p\">a.y = #p#</isNotEmpty></select>");
         check("\uC8FC\uC11D \uB2E4\uC74C \uD0DC\uADF8 \uC5F4", r.verified && r.output.contains("       /* memo */\n       <isNotEmpty"));
 
+        // 명세 설명 주석: 태그 안 마지막 조건의 설명이 닫는 태그 밖 빈 줄로 밀려나지 않는다
+        SqlFormatter.Options so = new SqlFormatter.Options();
+        so.spec = TableSpec.fromString("TB_ACCT,BR_CD,\uc9c0\uc810\ucf54\ub4dc\nTB_ACCT,CUST_NO,\uace0\uac1d\ubc88\ud638\n");
+        r = new IbatisFormatter(new SqlFormatter(so)).format("<select id=\"s\">select a.acct_no from tb_acct a where a.cust_no = #c#"
+                + " <isNotEmpty prepend=\"AND\" property=\"brCd\"> a.br_cd = #brCd# </isNotEmpty></select>");
+        check("\uba85\uc138 \uc124\uba85\uc740 \ud0dc\uadf8 \uc548 \uc870\uac74 \uc904 \ub05d\uc5d0", r.verified && r.output.contains("#brCd#  -- \uc9c0\uc810\ucf54\ub4dc\n       </isNotEmpty>"));
+        if (!r.output.contains("#brCd#  -- \uc9c0\uc810\ucf54\ub4dc\n")) {
+            System.out.println(r.output);
+        }
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
