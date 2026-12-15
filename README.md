@@ -49,7 +49,7 @@
 |---|---|
 | **[iBatis 정렬 예시](docs/IBATIS_FORMAT_EXAMPLES.md)** | dynamic/iterate, include + 페이징 + CDATA, WITH 안 동적 조건, UNION ALL, INSERT + selectKey, UPDATE 동적 SET, MERGE, 주석이 섞인 EXISTS (8가지) |
 | **[컬럼 추적 예시](docs/TRACE_EXAMPLES.md)** | WITH 집계, ROWNUM 페이징 + `SELECT *`, UNION ALL, 스칼라 서브쿼리, 중첩 인라인 뷰, `T.*`, GROUP BY + HAVING, DISTINCT, INSERT … SELECT 등 (13가지 + 경계 케이스) |
-| **[테이블 명세 적용 예시](docs/SPEC_EXAMPLES.md)** | 명세 전·후 비교 화면, 설명을 붙이는 곳과 안 붙이는 곳, iBatis 태그 안 조건, 스키마 붙이기 (3가지 + 규칙표) |
+| **[테이블 명세 등록·적용 예시](docs/SPEC_EXAMPLES.md)** | 등록 순서 6단계 캡처, 명세 전·후 비교 화면, 설명을 붙이는 곳과 안 붙이는 곳, iBatis 태그 안 조건, 스키마 붙이기 (3가지 + 규칙표) |
 | [구조·조인 분석](docs/GUI_GUIDE.md#6-구조조인-분석) | 블록 트리·조인 요약표·조인 위험 감지 규칙과 화면 |
 
 짧은 맛보기
@@ -93,6 +93,8 @@ SELECT A.BAL_AMT
 
 명세를 손으로 적을 필요 없이, DB 의 코멘트를 조회해 붙여넣으면 됩니다.
 
+화면 캡처로 한 단계씩 따라 하려면 **[명세 등록·적용 따라 하기](docs/SPEC_EXAMPLES.md#따라-하기-명세-등록부터-적용까지)** 를 보세요.
+
 1. SQL Developer·Toad·Orange 등에서 아래 쿼리를 실행합니다. (`BIZSB` 는 실제 스키마로 바꾸세요) 테이블 설명과 컬럼 설명을 한 번에 가져옵니다.
    ```sql
    SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, NULL AS COLUMN_NAME, COMMENTS   -- 테이블 설명
@@ -111,7 +113,7 @@ SELECT A.BAL_AMT
 2. 결과 그리드에서 전체 선택(Ctrl+A) 후 복사합니다. 제목줄은 함께 복사돼도 됩니다.
 3. 포매터의 **테이블 명세 편집** → 표를 한 번 클릭 → **Ctrl+V** → 미리보기에서 열(테이블명 1열 · 컬럼명 2열 · 설명 3열)을 확인하고 **적용**(Enter).
 
-적용 결과 (명세 등록 + **테이블명에 스키마 붙이기** 켬, 전체 예시와 화면은 **[명세 적용 예시](docs/SPEC_EXAMPLES.md)**)
+적용 결과 (명세 등록 + **테이블명에 스키마 붙이기** 켬, 전체 예시와 화면은 **[명세 등록·적용 예시](docs/SPEC_EXAMPLES.md)**)
 ```sql
 -- 명세 없이                     -- 명세 적용 후
 SELECT A.ACCT_NO                 SELECT A.ACCT_NO              -- 계좌번호
