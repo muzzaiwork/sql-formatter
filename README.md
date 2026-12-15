@@ -100,7 +100,7 @@ SELECT A.BAL_AMT
     ORDER BY TABLE_NAME, COLUMN_NAME;
    ```
    - 테이블 설명도 넣으려면 `ALL_TAB_COMMENTS` 에서 `TABLE_NAME, COMMENTS` 를 조회해 왼쪽(테이블) 표에 붙여넣습니다.
-   - 내 계정 소유 테이블이면 `USER_COL_COMMENTS` 를 쓰고 `WHERE OWNER` 줄을 빼도 됩니다. 일부만 가져오려면 `AND TABLE_NAME LIKE 'TB_ACCT%'` 를 붙이세요.
+   - 내 계정 소유 테이블이면 `SELECT TABLE_NAME, COLUMN_NAME, COMMENTS FROM USER_COL_COMMENTS` 로 조회해도 됩니다(이때는 스키마 없이 들어갑니다). 일부만 가져오려면 `AND TABLE_NAME LIKE 'TB_ACCT%'` 를 붙이세요.
 2. 결과 그리드에서 전체 선택(Ctrl+A) 후 복사합니다. 제목줄은 함께 복사돼도 됩니다.
 3. 포매터의 **테이블 명세 편집** → 표를 한 번 클릭 → **Ctrl+V** → 미리보기에서 열(테이블명 1열 · 컬럼명 2열 · 설명 3열)을 확인하고 **적용**(Enter).
 
