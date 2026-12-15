@@ -277,9 +277,13 @@ public class SqlLineage {
         }
         if (!matches.isEmpty()) {
             r.executable = executableSlice(st, matches.get(0), want, r.executableNotes);
-            if (r.executable == null) {
-                r.executableNotes.clear();
-            }
+        } else if (branches.size() == 1 && r.traces.size() == 1 && first.items.size() == 1 && isBareStar(first.items.get(0))
+                && want.matches("[A-Z_][A-Z0-9_$#]*") && !unresolved(r.traces.get(0))) {
+            // 최종 SELECT * (페이징 바깥 쿼리 등): * 대신 추적 컬럼 이름만 꺼내 실행 가능한 축약을 만든다
+            r.executable = executableSlice(st, -1, want, r.executableNotes);
+        }
+        if (r.executable == null) {
+            r.executableNotes.clear();
         }
         return r;
     }
@@ -312,6 +316,14 @@ public class SqlLineage {
      * 만들 수 없거나 재검증에 실패하면 null.
      */
     private String executableSlice(SqlParser.Statement st, int idx, String col, List<String> notes) {
+        try {
+            return executableSliceInner(st, idx, col, notes);
+        } catch (RuntimeException e) {
+            return null; // 축약을 만들지 못하면 블록별 발췌로 대신한다 (내부 오류가 추적 전체를 막지 않게)
+        }
+    }
+
+    private String executableSliceInner(SqlParser.Statement st, int idx, String col, List<String> notes) {
         if (st == null || st.query == null) {
             return null;
         }
@@ -320,6 +332,19 @@ public class SqlLineage {
         notes.add("\uacb0\uacfc \uceec\ub7fc " + col + " \uc5d0 \uc601\ud5a5\uc774 \uc5c6\ub294 \uceec\ub7fc\uc740 \ube90\uc2b5\ub2c8\ub2e4. \ud589(\uac74\uc218)\uc744 \uc815\ud558\ub294 FROM/JOIN/WHERE/GROUP BY \ub294 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.");
         if (st.kind != SqlParser.StmtKind.QUERY) {
             notes.add("INSERT \ubb38\uc740 SELECT \ubd80\ubd84\ub9cc \ub0a8\uacbc\uc2b5\ub2c8\ub2e4(\uc2e4\ud589\ud574\ub3c4 \ub370\uc774\ud130\uac00 \ubc14\ub00c\uc9c0 \uc54a\uc2b5\ub2c8\ub2e4).");
+        }
+        if (idx < 0) {
+            SqlParser.SelectBlock top = q.firstBlock();
+            if (top == null || q.branches.size() != 1 || top.items.size() != 1) {
+                return null;
+            }
+            SqlParser.Item it = new SqlParser.Item();
+            it.expr = new SqlParser.Expr();
+            it.expr.parts.add(new SqlParser.TokNode(new SqlTokenizer.Token(SqlTokenizer.Type.WORD, col, 0, 0)));
+            top.items.clear();
+            top.items.add(it);
+            idx = 0;
+            notes.add("\ucd5c\uc885 SELECT * \ub294 \ucd94\uc801 \uceec\ub7fc " + col + " \ub9cc \uaebc\ub0b4\ub3c4\ub85d \ubc14\uafe8\uc2b5\ub2c8\ub2e4.");
         }
         pruneTop(q, idx, notes);
         for (int round = 0; round < 100; round++) {
@@ -351,13 +376,44 @@ public class SqlLineage {
         if (p.hasErrors() || sts.size() != 1 || sts.get(0).query == null) {
             return null;
         }
-        return convertBinds(text, notes);
+        return convertBinds(convertEntities(text), notes);
     }
 
     /**
      * iBatis 바인드를 실행 도구용으로 바꾼다: #empNm# → :empNm, #list[].acctNo# → :list_acctNo
      * (SQL Developer·Toad 에서 실행하면 값을 묻는다). $치환$ 은 바꿀 수 없어 안내만 한다.
      */
+    /** iBatis XML 에서 온 &lt; &gt; &amp; 연산자를 실행할 수 있게 < > & 로 바꾼다 (문자열·주석 안은 그대로) */
+    static String convertEntities(String text) {
+        if (text.indexOf('&') < 0) {
+            return text;
+        }
+        List<SqlTokenizer.Token> toks = new SqlTokenizer(text).run();
+        StringBuilder sb = new StringBuilder(text);
+        for (int i = toks.size() - 1; i >= 0; i--) {
+            SqlTokenizer.Token t = toks.get(i);
+            if (t.type != SqlTokenizer.Type.OPERATOR || !t.text.startsWith("&") || t.start < 0 || t.end > sb.length()
+                    || !sb.substring(t.start, t.end).equals(t.text)) {
+                continue;
+            }
+            sb.replace(t.start, t.end, t.text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"));
+        }
+        return sb.toString();
+    }
+
+    /** 바인드 변수 이름으로 쓸 수 없는 Oracle 예약어 (ORA-01745) */
+    private static final Set<String> BIND_RESERVED = new HashSet<String>(Arrays.asList(
+            "ACCESS", "ADD", "ALL", "ALTER", "AND", "ANY", "AS", "ASC", "AUDIT", "BETWEEN", "BY", "CHAR", "CHECK",
+            "CLUSTER", "COLUMN", "COMMENT", "COMPRESS", "CONNECT", "CREATE", "CURRENT", "DATE", "DECIMAL", "DEFAULT",
+            "DELETE", "DESC", "DISTINCT", "DROP", "ELSE", "END", "EXCLUSIVE", "EXISTS", "FILE", "FLOAT", "FOR", "FROM",
+            "GRANT", "GROUP", "HAVING", "IDENTIFIED", "IMMEDIATE", "IN", "INCREMENT", "INDEX", "INITIAL", "INSERT",
+            "INTEGER", "INTERSECT", "INTO", "IS", "LEVEL", "LIKE", "LOCK", "LONG", "MAXEXTENTS", "MINUS", "MLSLABEL",
+            "MODE", "MODIFY", "NOAUDIT", "NOCOMPRESS", "NOT", "NOWAIT", "NULL", "NUMBER", "OF", "OFFLINE", "ON",
+            "ONLINE", "OPTION", "OR", "ORDER", "PCTFREE", "PRIOR", "PRIVILEGES", "PUBLIC", "RAW", "RENAME", "RESOURCE",
+            "REVOKE", "ROW", "ROWID", "ROWNUM", "ROWS", "SELECT", "SESSION", "SET", "SHARE", "SIZE", "SMALLINT",
+            "START", "SUCCESSFUL", "SYNONYM", "SYSDATE", "TABLE", "THEN", "TO", "TRIGGER", "UID", "UNION", "UNIQUE",
+            "UPDATE", "USER", "VALIDATE", "VALUES", "VARCHAR", "VARCHAR2", "VIEW", "WHENEVER", "WHERE", "WITH"));
+
     static String convertBinds(String text, List<String> notes) {
         if (text.indexOf('#') < 0 && text.indexOf('$') < 0) {
             return text;
@@ -406,6 +462,8 @@ public class SqlLineage {
             name = name.substring(0, cut).replace("[]", "").replaceAll("[^A-Za-z0-9_]", "_").replaceAll("^_+|_+$", "");
             if (name.isEmpty() || Character.isDigit(name.charAt(0))) {
                 name = "P" + name;
+            } else if (BIND_RESERVED.contains(name.toUpperCase())) {
+                name = "P_" + name; // :start, :end 등 예약어 바인드 이름은 ORA-01745 가 나므로 피한다
             }
             sb.replace(off, off + t.text.length(), ":" + name);
             conv = true;
@@ -419,9 +477,35 @@ public class SqlLineage {
         return sb.toString();
     }
 
+    private static boolean isBareStar(SqlParser.Item it) {
+        return it.alias == null && it.expr.parts.size() == 1 && it.expr.parts.get(0) instanceof SqlParser.TokNode
+                && ((SqlParser.TokNode) it.expr.parts.get(0)).tok.text.equals("*");
+    }
+
+    private static boolean unresolved(Trace t) {
+        for (String o : t.origins) {
+            if (o.startsWith("\uD655\uC778 \uBD88\uAC00")) {
+                return true;
+            }
+        }
+        return t.origins.isEmpty();
+    }
+
+    /** 집합 연산의 각 갈래가 모두 괄호 없는 SELECT 블록인지 (괄호로 묶인 갈래가 있으면 축약하지 않는다) */
+    private static boolean plainBlocks(SqlParser.QueryNode q) {
+        for (Object b : q.branches) {
+            if (!(b instanceof SqlParser.SelectBlock)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void pruneTop(SqlParser.QueryNode q, int idx, List<String> notes) {
         String why = null;
-        if (!allUnionAll(q)) {
+        if (!plainBlocks(q)) {
+            why = "\ucd5c\uc885 SELECT \uac00 \uad04\ud638\ub85c \ubb36\uc778 \uc9d1\ud569 \uc5f0\uc0b0\uc774\ub77c \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
+        } else if (!allUnionAll(q)) {
             why = "\ucd5c\uc885 SELECT \uac00 UNION/MINUS/INTERSECT(\uc911\ubcf5 \uc81c\uac70)\ub77c \uceec\ub7fc\uc744 \uc904\uc774\uba74 \uacb0\uacfc\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
         }
         for (Object b : q.branches) {
@@ -448,6 +532,9 @@ public class SqlLineage {
         boolean droppedInto = false;
         boolean droppedLock = false;
         for (Object b : q.branches) {
+            if (!(b instanceof SqlParser.SelectBlock)) {
+                continue;
+            }
             SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
             if (why == null) {
                 SqlParser.Item keep = blk.items.get(idx);
@@ -563,6 +650,7 @@ public class SqlLineage {
                 n.name = e.name;
                 n.columns = e.columns;
                 n.asTok = e.asTok;
+                n.tail = e.tail;
                 n.body = e.body == null ? null : copyGroup(e.body);
                 w.ctes.add(n);
             }
@@ -710,7 +798,7 @@ public class SqlLineage {
             return false;
         }
         SqlParser.QueryNode q = r.q;
-        if (q.branches.isEmpty() || !allUnionAll(q)) {
+        if (q.branches.isEmpty() || !plainBlocks(q) || !allUnionAll(q)) {
             return false;
         }
         int n = -1;

@@ -352,6 +352,14 @@ public class SqlTokenizer {
             if (ch == mark) {
                 break;
             }
+            if (ch == ',' && p > pos + 1) {
+                // iBatis 인라인 파라미터 #b,jdbcType=NUMERIC# : 쉼표 뒤 공백도 허용
+                p++;
+                while (p < src.length() && (src.charAt(p) == ' ' || src.charAt(p) == '\t')) {
+                    p++;
+                }
+                continue;
+            }
             if (Character.isWhitespace(ch) || ch == '\'' || ch == '(' || ch == ')' || ch == ',') {
                 p = -1;
                 break;
@@ -362,6 +370,11 @@ public class SqlTokenizer {
             advance(p + 1 - pos);
             add(Type.BIND, start, sl, sc);
         } else {
+            char nx = pos + 1 < src.length() ? src.charAt(pos + 1) : ' ';
+            if (Character.isLetter(nx) || nx == '_') {
+                issues.add(new Issue(sl, sc, "\uBC14\uC778\uB4DC \uBCC0\uC218 '" + mark + "...' \uC758 \uB2EB\uB294 " + mark
+                        + " \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. (\uC608: " + mark + "name" + mark + ")", false));
+            }
             advance(1);
             add(Type.OTHER, start, sl, sc);
         }
@@ -419,6 +432,12 @@ public class SqlTokenizer {
                 return;
             }
         }
+        if (c == '/' && !NO_SLASH_SEPARATOR.get() && aloneOnLine(pos)) {
+            // SQL*Plus 문장 구분자: 줄에 '/' 하나만 있으면 ';' 와 같은 문장 끝으로 본다
+            advance(1);
+            add(Type.SEMICOLON, start, sl, sc);
+            return;
+        }
         advance(1);
         Type t;
         switch (c) {
@@ -437,6 +456,29 @@ public class SqlTokenizer {
     }
 
     // ------------------------------------------------------------------ 보조
+
+    /** iBatis 처리 중에는 줄에 홀로 있는 '/' 도 나눗셈으로 본다 (태그 사이 조각이 '/' 하나일 수 있으므로) */
+    static final ThreadLocal<Boolean> NO_SLASH_SEPARATOR = new ThreadLocal<Boolean>() {
+        @Override
+        protected Boolean initialValue() {
+            return Boolean.FALSE;
+        }
+    };
+
+    /** i 위치의 글자가 (앞뒤 공백을 빼면) 그 줄의 유일한 글자인지 */
+    private boolean aloneOnLine(int i) {
+        for (int k = i - 1; k >= 0 && src.charAt(k) != '\n' && src.charAt(k) != '\r'; k--) {
+            if (!Character.isWhitespace(src.charAt(k))) {
+                return false;
+            }
+        }
+        for (int k = i + 1; k < src.length() && src.charAt(k) != '\n' && src.charAt(k) != '\r'; k++) {
+            if (!Character.isWhitespace(src.charAt(k))) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     private static boolean isIdentStart(char c) {
         return Character.isLetter(c) || c == '_';

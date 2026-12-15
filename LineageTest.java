@@ -129,6 +129,20 @@ public class LineageTest {
                 .equals("SELECT A\n  FROM T\n WHERE B = :b\n   AND C IN (:list_id)") && bn.size() == 1);
 
         System.out.println(trace(sql, "sal_grade", null).toText());
+        // ---- 괄호로 묶인 집합 연산: 예외 없이 결과 컬럼 유지
+        r = trace("(select a from t1 union all select a from t2) minus (select a from t3)", "a", null);
+        check("\uAD04\uD638 \uC9D1\uD569 \uC5F0\uC0B0", r.message == null);
+        r = trace("select v.a from (select a, b from t1 union all (select a, b from t2)) v", "a", null);
+        check("\uAD04\uD638 \uAC08\uB798 \uC778\uB77C\uC778 \uBDF0", r.message == null && r.executable != null && reparseOk(r.executable));
+        // ---- 최종 SELECT * (페이징) 도 실행 가능한 축약 + 예약어 바인드 이름 회피
+        r = trace("select * from (select rownum rn, a.* from (select id, nm from t where nm like #nm# || '%' order by id) a"
+                + " where rownum <= #end#) where rn > #start#", "nm", null);
+        check("SELECT * \uCD95\uC57D", r.executable != null && r.executable.startsWith("SELECT NM\n")
+                && r.executable.contains(":P_end") && r.executable.contains(":P_start") && reparseOk(r.executable));
+        // ---- XML 엔티티 연산자는 실행용으로 바꾼다
+        r = trace("select id from t where a &lt; 1 and b &gt;= 2", "id", null);
+        check("\uC5D4\uD2F0\uD2F0 \uBCC0\uD658", r.executable != null && r.executable.contains("A < 1") && r.executable.contains("B >= 2"));
+
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

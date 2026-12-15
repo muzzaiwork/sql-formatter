@@ -114,10 +114,28 @@ public class FormatterTest {
         r = new SqlFormatter().format("select a,, b from t");
         check("\uC624\uB958 \uC2DC \uD3EC\uB9E4\uD305 \uC548 \uD568", r.hasErrors && r.output.equals("select a,, b from t"));
 
-        // ---- 해석 불가 구문(MERGE)은 원문 그대로 + 경고
+        // ---- MERGE 정렬
         String merge = "merge into t using s on (t.id = s.id) when matched then update set t.v = s.v";
         r = new SqlFormatter().format(merge);
-        check("MERGE \uC6D0\uBB38 \uC720\uC9C0", r.output.equals(merge) && !r.issues.isEmpty() && r.issues.get(0).warning);
+        check("MERGE \uC815\uB82C", r.verified && r.issues.isEmpty() && r.output.equals(
+                "MERGE INTO T\nUSING S\n   ON (T.ID = S.ID)\n WHEN MATCHED THEN\n      UPDATE\n         SET T.V = S.V"));
+        // ---- 해석 불가 구문(PL/SQL 블록)은 원문 그대로 + 경고
+        String plsql = "begin update t set a = 1; end;";
+        r = new SqlFormatter().format(plsql);
+        check("PL/SQL \uC6D0\uBB38 \uC720\uC9C0", r.output.equals(plsql) && !r.issues.isEmpty() && r.issues.get(0).warning);
+        // ---- INSERT ALL
+        r = new SqlFormatter().format("insert all into t1 (a) values (x) into t2 (b) values (y) select x, y from s");
+        check("INSERT ALL \uC815\uB82C", r.verified && r.output.equals(
+                "INSERT ALL\n  INTO T1 (A) VALUES (X)\n  INTO T2 (B) VALUES (Y)\nSELECT X\n     , Y\n  FROM S"));
+        // ---- SQL*Plus '/' 구분자
+        r = new SqlFormatter().format("select 1 from dual\n/\nselect 2 from dual\n/");
+        check("'/' \uAD6C\uBD84\uC790", !r.hasErrors && r.verified && r.output.equals("SELECT 1\n  FROM DUAL\n/\n\nSELECT 2\n  FROM DUAL\n/"));
+        // ---- 재귀 WITH 의 SEARCH/CYCLE, GROUPING SETS
+        r = new SqlFormatter().format("with r (id, pid) as (select id, pid from t union all select t.id, t.pid from t, r where t.pid = r.id)"
+                + " search depth first by id set ord cycle id set c to 'Y' default 'N' select * from r");
+        check("SEARCH/CYCLE", !r.hasErrors && r.verified);
+        r = new SqlFormatter().format("select a, b, count(*) from t group by grouping sets ((a), (b), ())");
+        check("GROUPING SETS", !r.hasErrors && r.verified);
 
         // ---- 동일성 검증: 토큰이 바뀌면 감지
         check("\uB3D9\uC77C\uC131 \uAC80\uC99D \uAC10\uC9C0", SqlFormatter.verify(SqlTokenizer.tokenize("select a from t where x = 'Y'"),

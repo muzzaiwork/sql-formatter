@@ -1,0 +1,806 @@
+# 안정성 테스트 케이스 (StressTest 가 읽는다)
+# 형식: "@@@ 이름 기대값 [추적컬럼]" 줄 다음부터 다음 @@@ 전까지가 입력 하나.
+#   기대값 ok  : 오류가 없어야 하고, 동일성 검증 통과 + 다시 정렬해도 같은 결과 + 축약 쿼리가 다시 해석되어야 한다
+#   기대값 err : 오류로 잡아야 한다
+#   추적컬럼   : iBatis 입력에서 추적할 컬럼 (일반 SQL 은 첫 SELECT 의 모든 결과 컬럼을 추적)
+# 문제가 된 쿼리를 여기에 추가해 두면 이후 수정에서 다시 깨지지 않는지 확인할 수 있다.
+@@@ basic ok
+select a.emp_id,a.emp_nm,b.dept_nm from emp a,dept b where a.dept_id=b.dept_id and a.use_yn='Y'
+@@@ ansi_joins ok
+select e.id, d.nm, l.city, c.cnt
+from emp e inner join dept d on e.dept_id = d.dept_id
+left outer join loc l on l.loc_id = d.loc_id and l.use_yn = 'Y'
+right join cnt c on c.id = e.id
+full outer join x on x.id = e.id
+cross join dual
+@@@ natural_using ok
+select dept_id, e.nm from emp e natural join dept join loc using (loc_id) left join t2 using (a, b)
+@@@ oracle_outer ok
+select a.x, b.y from t1 a, t2 b, t3 c where a.id = b.id(+) and b.k(+) = 'A' and c.id (+) = a.id
+@@@ scalar_sub ok
+select a.id, (select max(b.amt) from b where b.id = a.id) as max_amt, (select nm from c where c.id=a.id and rownum=1) nm from a
+@@@ in_exists ok
+select * from t where id in (select id from u where u.f = 'Y') and exists (select 1 from v where v.id = t.id) and not exists(select 1 from w where w.id=t.id) and t.c not in (1,2,3)
+@@@ nested_inline ok
+select z.* from (select y.*, rownum rn from (select x.a, x.b from (select a, b from t order by a) x where x.b > 0) y where rownum <= 20) z where z.rn > 10
+@@@ with_multi ok
+with a as (select id, amt from t1), b as (select id, sum(amt) s from a group by id), c as (select b.*, rank() over (order by s desc) rk from b) select * from c where rk <= 3
+@@@ with_collist_recursive ok
+with r (id, pid, lvl) as (select id, pid, 1 from t where pid is null union all select t.id, t.pid, r.lvl + 1 from t, r where t.pid = r.id) search depth first by id set ord cycle id set is_cyc to 'Y' default 'N' select * from r order by ord
+@@@ connect_by ok
+select level, lpad(' ', 2*(level-1))||nm as nm, sys_connect_by_path(nm, '/') path, connect_by_root nm root, connect_by_isleaf leaf from org start with pid is null connect by nocycle prior id = pid order siblings by nm
+@@@ connect_by_first ok
+select id from org connect by prior id = pid start with id = 1
+@@@ analytic ok
+select id, row_number() over (partition by dept order by sal desc, id) rn, sum(sal) over (partition by dept order by hiredt rows between unbounded preceding and current row) cum, avg(sal) over () avg_all, lag(sal, 1, 0) over (order by hiredt) prev, ratio_to_report(sal) over (partition by dept) r, first_value(nm ignore nulls) over (order by id range between interval '1' day preceding and current row) fv from emp
+@@@ keep_listagg ok
+select dept, max(sal) keep (dense_rank first order by hiredt) first_sal, listagg(nm, ',') within group (order by nm) nms, percentile_cont(0.5) within group (order by sal) med from emp group by dept
+@@@ rollup_cube ok
+select dept, job, sum(sal), grouping(dept) g1, grouping_id(dept, job) gid from emp group by rollup(dept, job) having sum(sal) > 100
+@@@ cube_sets ok
+select a, b, c, count(*) from t group by cube(a, b), grouping sets ((a), (b, c), ())
+@@@ pivot ok
+select * from (select dept, job, sal from emp) pivot (sum(sal) as s, count(*) c for job in ('CLERK' as clerk, 'MANAGER' mgr)) order by dept
+@@@ unpivot ok
+select * from sales unpivot include nulls (amt for qtr in (q1 as 'Q1', q2 as 'Q2', q3, q4))
+@@@ case_nested ok
+select case when a = 1 then case b when 'X' then 1 when 'Y' then 2 else 3 end when a = 2 then 9 else null end as c1, case x when 1 then 'a' end c2 from t
+@@@ decode_nvl ok
+select decode(a, 1, 'one', 2, 'two', 'other'), nvl(b, 0), nvl2(c, 'y', 'n'), coalesce(d, e, f), nullif(g, 0) from t
+@@@ dates ok
+select to_char(sysdate, 'YYYY-MM-DD HH24:MI:SS'), to_date('20200101', 'YYYYMMDD'), trunc(sysdate, 'MM'), add_months(sysdate, -1), date '2020-01-01', timestamp '2020-01-01 10:00:00', sysdate - interval '1' hour, interval '2-3' year to month, extract(year from sysdate) from dual
+@@@ qquote ok
+select q'[it's]', q'{a'b}', Q'<x>', n'유니코드', 'a''b', 'multi
+line' from dual
+@@@ hint ok
+select /*+ index(a idx_a) use_nl(a b) leading(a) */ a.x from a, b where a.id = b.id
+@@@ hint_dml ok
+insert /*+ append */ into t select * from s
+@@@ operators ok
+select * from t where a != 1 and b <> 2 and c ^= 3 and d >= 4 and e <= 5 and f like 'a\_%' escape '\' and g between 1 and 10 and h is not null and i not like '%x' and j = any (1,2) and k > all (select v from u) and l < some (select v from u) and m || n = 'xy'
+@@@ seq_dual ok
+select seq_a.nextval, seq_a.currval, user, sysdate, systimestamp, rownum from dual
+@@@ fetch_first ok
+select * from t order by a offset 10 rows fetch next 5 rows only
+@@@ fetch_first2 ok
+select * from t order by a fetch first 10 percent rows with ties
+@@@ for_update ok
+select * from t where id = :id for update of t.a, t.b nowait
+@@@ for_update2 ok
+select * from t for update skip locked
+@@@ for_update3 ok
+select * from t for update wait 5
+@@@ setops ok
+select a from t1 union select a from t2 union all select a from t3 minus select a from t4 intersect select a from t5 order by 1
+@@@ setops_paren ok
+(select a from t1 union all select a from t2) minus (select a from t3)
+@@@ setops_inview ok
+select * from (select a, 1 k from t1 union all select a, 2 from t2) where k = 1
+@@@ insert_values ok
+insert into t (a, b, c) values (1, 'x', sysdate)
+@@@ insert_select ok
+insert into t (a, b) select x, y from s where z = 1
+@@@ insert_all ok
+insert all into t1 (a) values (x) into t2 (b) values (y) select x, y from s
+@@@ insert_first ok
+insert first when x > 10 then into t1 values (x) when x > 5 then into t2 values (x) else into t3 values (x) select x from s
+@@@ update_simple ok
+update t set a = 1, b = 'x', c = c + 1 where id = 3
+@@@ update_subq ok
+update t set (a, b) = (select x, y from s where s.id = t.id) where exists (select 1 from s where s.id = t.id)
+@@@ update_alias ok
+update emp e set e.sal = (select avg(sal) from emp x where x.dept = e.dept) where e.dept = 10
+@@@ delete ok
+delete from t where id in (select id from u)
+@@@ delete_nofrom ok
+delete t where id = 1
+@@@ merge ok
+merge into t a using (select id, v from s) b on (a.id = b.id) when matched then update set a.v = b.v where a.v <> b.v delete where a.v is null when not matched then insert (id, v) values (b.id, b.v) where b.v is not null
+@@@ merge_dual ok
+merge into t using dual on (t.id = :id) when not matched then insert (id) values (:id)
+@@@ ctas ok
+create table t2 as select * from t1 where 1 = 0
+@@@ create_view ok
+create or replace view v_emp as select e.id, d.nm from emp e join dept d on d.id = e.dept_id
+@@@ ddl_misc ok
+alter table t add (c varchar2(10))
+@@@ plsql ok
+begin
+  update t set a = 1;
+  commit;
+end;
+@@@ multi_stmt ok
+select 1 from dual;
+select 2 from dual;
+update t set a = 1;
+@@@ slash_sep ok
+select 1 from dual
+/
+select 2 from dual
+/
+@@@ quoted_ident ok
+select "Col Name", t."lower" as "Alias X" from "My Table" t
+@@@ dblink_schema ok
+select a.x from scott.emp@remote a, hr.dept b where a.d = b.d
+@@@ table_func ok
+select * from table(f_split('a,b', ',')) t, table(cast(multiset(select 1 from dual) as num_tab)) u
+@@@ xml ok
+select rtrim(xmlagg(xmlelement(e, nm || ',')).extract('//text()'), ',') nms from emp
+@@@ xml2 ok
+select xmlagg(xmlelement(e, nm, ',') order by nm).getclobval() from emp
+@@@ regexp ok
+select regexp_substr(a, '[^,]+', 1, level) from dual connect by regexp_substr(a, '[^,]+', 1, level) is not null
+@@@ object_access ok
+select t.addr.city.nm, treat(value(p) as emp_t).sal from tab t, people p
+@@@ lateral ok
+select * from t, lateral (select * from u where u.id = t.id) v
+@@@ cross_apply ok
+select * from t cross apply (select * from u where u.id = t.id) v outer apply (select max(x) m from w where w.id = t.id) z
+@@@ flashback ok
+select * from t as of timestamp systimestamp - interval '10' minute where id = 1
+@@@ sample_partition ok
+select * from t sample (10) where 1 = 1
+@@@ partition_ext ok
+select * from t partition (p202001) a
+@@@ binds ok
+select * from t where a = :1 and b = :name and c = ? and d = &sub and e = &&sub2
+@@@ comments_everywhere ok
+select /* c1 */ a -- c2
+, b /* c3 */ from /* c4 */ t -- c5
+where /* c6 */ a = 1 -- trailing
+@@@ comment_no_newline ok
+select a from t -- end
+@@@ comment_in_args ok
+select nvl(a /* first */, -- second
+ 0) from t
+@@@ crlf ok
+select a,
+	b
+from t
+where c = 1
+@@@ empty ok
+
+@@@ only_comment ok
+-- just a comment
+@@@ mixed_case ok
+SeLeCt A.Id FrOm Tab A WhErE A.Id=1
+@@@ hangul_ident ok
+select "한글컬럼" as "이름", a.금액 from 테이블 a
+@@@ long_in ok
+select * from t where id in (1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60)
+@@@ deep_paren ok
+select ((((((((((a + 1)))))))))) * (((b))) from t where ((((c = 1) and (d = 2)) or (e = 3)))
+@@@ deep_func ok
+select nvl(decode(substr(trim(upper(nvl(a, 'x'))), 1, 1), 'A', to_char(round(nvl(b, 0) / nullif(c, 0) * 100, 2)), '-'), ' ') from t
+@@@ long_line ok
+select aaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbbb + cccccccccccccccccccccccccccccc + dddddddddddddddddddddddddddd + eeeeeeeeeeeeeeeeeeeeeeeeeeee + ffffffffffffffff as s from t
+@@@ distinct_unique ok
+select distinct a, b from t where exists (select unique c from u)
+@@@ all_quant ok
+select all a from t
+@@@ count_distinct ok
+select count(distinct a), count(*), count(1), sum(distinct b) from t
+@@@ star_variants ok
+select t.*, u.a, t.* from t, u
+@@@ negative ok
+select -1, - a, +b, -(c), a - -1, 1e10, .5, 5., 1.5e-3, 10d, 2f from dual
+@@@ cast ok
+select cast(a as varchar2(10 char)), cast(b as number(10, 2)), cast(c as timestamp with time zone) from t
+@@@ trim_variants ok
+select trim(leading '0' from a), trim(both ' ' from b), trim(c) from t
+@@@ case_in_where ok
+select * from t where case when a = 1 then b else c end = 'X' and (case d when 1 then 'Y' end) is not null
+@@@ group_having_order ok
+select dept, count(*) cnt from emp where sal > 0 group by dept having count(*) > 1 order by cnt desc nulls last, dept asc nulls first
+@@@ exists_corr ok
+select a.* from a where not exists (select 1 from b where b.id = a.id and b.dt between a.st and a.ed)
+@@@ union_order_alias ok
+select a x from t1 union all select b from t2 order by x
+@@@ with_in_subq ok
+select * from (with q as (select 1 a from dual) select a from q) z
+@@@ with_func_plsql ok
+with function f(x number) return number is begin return x * 2; end; select f(1) from dual
+@@@ select_into ok
+select a, b into v_a, v_b from t where id = 1
+@@@ returning ok
+update t set a = 1 where id = 2 returning a into :x
+@@@ model_clause ok
+select * from t model dimension by (id) measures (v) rules (v[1] = 10)
+@@@ json ok
+select json_value(doc, '$.a.b') v, j.* from t, json_table(t.doc, '$.items[*]' columns (nm varchar2(10) path '$.nm', qty number path '$.qty')) j
+@@@ listagg_overflow ok
+select listagg(nm, ',' on overflow truncate '...' with count) within group (order by nm) from t
+@@@ nulls_order ok
+select * from t order by a desc nulls last
+@@@ in_tuple ok
+select * from t where (a, b) in (select x, y from u) and (c, d) in ((1, 2), (3, 4))
+@@@ subq_factoring_union ok
+with a as (select 1 x from dual union all select 2 from dual) select x from a
+@@@ empty_parens_func ok
+select sysdate, sys_guid(), dbms_random.value(), f() from dual
+@@@ package_func ok
+select pkg_a.fn_b(a, b => 1, c => 'x') from t
+@@@ escaped_quotes ok
+select 'it''s', '''', '' from dual
+@@@ semicolon_end ok
+select 1 from dual;
+@@@ trailing_spaces ok
+   select   a   from   t   
+@@@ tabs ok
+select	a,	b	from	t	where	a=1
+@@@ alias_keywords ok
+select a.date_col "DATE", b.level_cd lvl, c.comment_txt, size1 from t a, u b, v c
+@@@ keyword_as_col ok
+select type, name, value, status, level, user_id, comment from t
+@@@ rowid ok
+select rowid, ora_rowscn from t where rowid = chartorowid(:r)
+@@@ outer_join_plus_complex ok
+select * from a, b where a.id = b.id (+) and nvl(b.flag (+), 'N') = 'N' and b.dt(+) >= sysdate
+@@@ exists_with_union ok
+select * from t where exists (select 1 from a where a.id = t.id union all select 1 from b where b.id = t.id)
+@@@ not_between ok
+select * from t where a not between 1 and 2 and not (b = 1) and c is not null
+@@@ prior_in_select ok
+select prior nm, nm from org connect by prior id = pid
+@@@ group_by_expr ok
+select to_char(dt, 'YYYYMM') ym, sum(a) from t group by to_char(dt, 'YYYYMM') order by 1
+@@@ window_named ok
+select sum(a) over (partition by b order by c range between 1 preceding and 1 following) from t
+@@@ string_concat_newlines ok
+select 'a' ||
+       'b' ||
+       c from t
+@@@ chained_sub ok
+select * from t where a = (select max(a) from (select a from u where u.b = (select min(b) from v)))
+@@@ in_empty_sub ok
+select * from t where a in (select b from u where 1 = 2)
+@@@ update_join_view ok
+update (select a.x, b.y from a, b where a.id = b.id) set x = y
+@@@ insert_with ok
+insert into t with q as (select 1 a from dual) select a from q
+@@@ comment_before_select ok
+/* header comment */
+-- another
+select a from t
+@@@ hint_only_comment ok
+select /*+ parallel(4) */ * from t
+@@@ dangling_comma err
+select a, from t
+@@@ double_comma err
+select a,, b from t
+@@@ missing_comma err
+select a b c from t
+@@@ unclosed_paren err
+select (a + b from t
+@@@ extra_paren err
+select a + b) from t
+@@@ unclosed_quote err
+select 'abc from t
+@@@ unclosed_comment err
+select a /* oops from t
+@@@ keyword_order err
+select a from t group by a where b = 1
+@@@ missing_from_expr err
+select a from where b = 1
+@@@ where_trailing_and err
+select a from t where a = 1 and
+@@@ decode_missing_comma err
+select decode(a, 'Y', 'USE' 'NOT USE') from t
+@@@ join_without_on err
+select * from a join b where a.id = b.id
+@@@ slash_after_semi ok
+select 1 from dual;
+/
+@@@ plsql_slash ok
+begin
+  null;
+end;
+/
+@@@ division_not_sep ok
+select a
+/ b from t
+@@@ with_search_only ok
+with r (id, pid) as (select id, pid from t where pid is null union all select t.id, t.pid from t join r on t.pid = r.id) search breadth first by id, pid set ord, x as (select 1 a from dual) select r.id, x.a from r, x order by ord
+@@@ with_cycle ok
+with r (id, pid) as (select id, pid from t union all select t.id, t.pid from t, r where t.pid = r.id) cycle id set cyc to 1 default 0 select id from r where cyc = 0
+@@@ setops_paren_inview ok
+select * from ((select a from t1 union all select a from t2) union all (select a from t3)) v
+@@@ union_paren_first ok
+select v.a from (select a from t1 union all (select a from t2)) v
+@@@ merge ok
+merge into t a using (select id, v from s) b on (a.id = b.id) when matched then update set a.v = b.v where a.v <> b.v delete where a.v is null when not matched then insert (id, v) values (b.id, b.v) where b.v is not null
+@@@ merge_dual ok
+merge into t using dual on (t.id = :id) when not matched then insert (id) values (:id)
+@@@ merge_hint_table ok
+merge /*+ append */ into tgt t using src s on (t.k = s.k and t.d = s.d) when matched then update set t.a = s.a, t.b = nvl(s.b, t.b), t.c = case when s.c > 0 then s.c else t.c end
+@@@ merge_only_insert ok
+MERGE INTO T_CUST A
+USING (SELECT :id AS ID, :nm AS NM FROM DUAL) B
+ON (A.ID = B.ID)
+WHEN NOT MATCHED THEN INSERT (A.ID, A.NM, A.REG_DT) VALUES (B.ID, B.NM, SYSDATE)
+WHEN MATCHED THEN UPDATE SET A.NM = B.NM, A.UPD_DT = SYSDATE
+@@@ merge_comments ok
+merge into t a -- target
+using s b /* src */ on (a.id = b.id) -- key
+when matched then update set a.v = b.v -- v
+@@@ merge_subq_set ok
+merge into t a using s b on (a.id = b.id) when matched then update set a.v = (select max(x) from u where u.id = b.id)
+@@@ merge_no_on_paren err
+merge into t a using s b on a.id = b.id when matched then update set a.v = b.v
+@@@ merge_no_when err
+merge into t a using s b on (a.id = b.id)
+@@@ merge_multi ok
+merge into t a using s b on (a.id = b.id) when matched then update set a.v = 1;
+select 1 from dual;
+@@@ ib_basic ok cust_id
+<select id="selCust" parameterClass="map" resultClass="hashmap">
+select a.cust_id, a.cust_nm, b.grade from cust a, grade b where a.grade_cd = b.grade_cd
+<dynamic prepend="and">
+<isNotEmpty prepend="and" property="custId">a.cust_id = #custId#</isNotEmpty>
+<isNotEmpty prepend="and" property="custNm">a.cust_nm like '%' || #custNm# || '%'</isNotEmpty>
+</dynamic>
+order by a.cust_id
+</select>
+@@@ ib_dynamic_where ok cust_nm
+<select id="s2" parameterClass="map" resultClass="hashmap">
+select cust_id, cust_nm from cust
+<dynamic prepend="where">
+  <isNotNull prepend="and" property="a">col_a = #a#</isNotNull>
+  <isEqual prepend="and" property="type" compareValue="1">type = '1'</isEqual>
+  <isNotEqual prepend="and" property="type" compareValue="1">type &lt;&gt; '1'</isNotEqual>
+  <isGreaterThan prepend="and" property="amt" compareValue="0">amt &gt; #amt#</isGreaterThan>
+  <isPropertyAvailable property="z" prepend="and">z = #z#</isPropertyAvailable>
+</dynamic>
+</select>
+@@@ ib_iterate ok id
+<select id="s3" parameterClass="map" resultClass="hashmap">
+select id, nm from t where use_yn = 'Y'
+<isNotEmpty property="ids" prepend="and">
+id in <iterate property="ids" open="(" close=")" conjunction=",">#ids[]#</iterate>
+</isNotEmpty>
+</select>
+@@@ ib_iterate_or ok id
+<select id="s4" parameterClass="map" resultClass="hashmap">
+select id from t where 1=1
+<iterate property="list" prepend="and" open="(" close=")" conjunction="or">
+(a = #list[].a# and b = #list[].b#)
+</iterate>
+</select>
+@@@ ib_cdata ok amt
+<select id="s5" parameterClass="map" resultClass="hashmap">
+<![CDATA[
+select id, amt from t where amt < #max# and amt >= #min# and dt <= sysdate
+]]>
+</select>
+@@@ ib_cdata_mixed ok amt
+<select id="s6" parameterClass="map" resultClass="hashmap">
+select id, amt from t where 1 = 1
+<isNotEmpty property="max" prepend="and"><![CDATA[ amt < #max# ]]></isNotEmpty>
+<isNotEmpty property="min" prepend="and"><![CDATA[ amt >= #min# ]]></isNotEmpty>
+</select>
+@@@ ib_include ok id
+<sqlMap namespace="X">
+<sql id="cols">id, nm, amt</sql>
+<sql id="where"><dynamic prepend="where"><isNotEmpty property="id" prepend="and">id = #id#</isNotEmpty></dynamic></sql>
+<select id="s7" parameterClass="map" resultClass="hashmap">
+select <include refid="cols"/> from t <include refid="where"/>
+</select>
+</sqlMap>
+@@@ ib_include_unresolved ok id
+<select id="s8" parameterClass="map" resultClass="hashmap">
+select id, nm from t where 1 = 1 <include refid="Common.where"/>
+</select>
+@@@ ib_paging ok nm
+<select id="s9" parameterClass="map" resultClass="hashmap">
+select * from (select rownum rn, a.* from (
+select id, nm from t
+<dynamic prepend="where"><isNotEmpty property="nm" prepend="and">nm like #nm# || '%'</isNotEmpty></dynamic>
+order by id
+) a where rownum &lt;= #end#) where rn &gt; #start#
+</select>
+@@@ ib_selectkey ok
+<insert id="i1" parameterClass="map">
+<selectKey keyProperty="id" resultClass="long">select seq_t.nextval from dual</selectKey>
+insert into t (id, nm, reg_dt) values (#id#, #nm#, sysdate)
+</insert>
+@@@ ib_selectkey_after ok
+<insert id="i2" parameterClass="map">
+insert into t (id, nm) values (seq_t.nextval, #nm#)
+<selectKey keyProperty="id" resultClass="long" type="post">select seq_t.currval from dual</selectKey>
+</insert>
+@@@ ib_insert_dynamic ok
+<insert id="i3" parameterClass="map">
+insert into t (id
+<isNotEmpty property="nm" prepend=",">nm</isNotEmpty>
+<isNotEmpty property="amt" prepend=",">amt</isNotEmpty>
+) values (#id#
+<isNotEmpty property="nm" prepend=",">#nm#</isNotEmpty>
+<isNotEmpty property="amt" prepend=",">#amt:NUMERIC#</isNotEmpty>
+)
+</insert>
+@@@ ib_update_dynamic_set ok
+<update id="u1" parameterClass="map">
+update t
+<dynamic prepend="set">
+<isNotNull property="nm" prepend=",">nm = #nm#</isNotNull>
+<isNotNull property="amt" prepend=",">amt = #amt#</isNotNull>
+</dynamic>
+, upd_dt = sysdate
+where id = #id#
+</update>
+@@@ ib_delete ok
+<delete id="d1" parameterClass="map">
+delete from t where id = #id# <isNotEmpty property="nm" prepend="and">nm = #nm#</isNotEmpty>
+</delete>
+@@@ ib_procedure ok
+<procedure id="p1" parameterMap="pm">
+{call pkg_a.proc_b(?, ?, ?)}
+</procedure>
+@@@ ib_statement ok
+<statement id="st1" resultClass="hashmap">
+select 1 from dual
+</statement>
+@@@ ib_full_sqlmap ok id
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE sqlMap PUBLIC "-//ibatis.apache.org//DTD SQL Map 2.0//EN" "http://ibatis.apache.org/dtd/sql-map-2.dtd">
+<sqlMap namespace="Cust">
+  <typeAlias alias="cust" type="com.x.Cust"/>
+  <resultMap id="rm" class="cust">
+    <result property="id" column="ID"/>
+    <result property="nm" column="NM"/>
+  </resultMap>
+  <parameterMap id="pm" class="map">
+    <parameter property="a" jdbcType="VARCHAR" mode="IN"/>
+  </parameterMap>
+  <!-- 고객 조회 -->
+  <select id="a" resultMap="rm">
+    select id, nm from cust where id = #id#
+  </select>
+  <update id="b">update cust set nm = #nm# where id = #id#</update>
+  <merge id="c">x</merge>
+</sqlMap>
+@@@ ib_xml_comment_inside ok id
+<select id="s10" resultClass="hashmap">
+select id, -- 아이디
+nm /* 이름 */
+<!-- 동적 조건 -->
+from t
+<isNotEmpty property="a" prepend="where"> <!-- a 조건 --> a = #a# </isNotEmpty>
+</select>
+@@@ ib_dollar ok id
+<select id="s11" resultClass="hashmap">
+select id, $col$ from $tableName$ where 1=1 order by $sortCol$ $sortDir$
+</select>
+@@@ ib_tag_in_func ok v
+<select id="s12" resultClass="hashmap">
+select nvl(<isNotEmpty property="a">#a#</isNotEmpty><isEmpty property="a">'x'</isEmpty>, 'z') v from dual
+</select>
+@@@ ib_tag_in_case ok v
+<select id="s13" resultClass="hashmap">
+select case when a = 1 then 'A'
+<isEqual property="t" compareValue="2">when a = 2 then 'B'</isEqual>
+else 'C' end v from t
+</select>
+@@@ ib_tag_in_with ok amt
+<select id="s14" resultClass="hashmap">
+with base as (
+select id, amt from t where 1 = 1
+<isNotEmpty property="dt" prepend="and">dt = #dt#</isNotEmpty>
+), agg as (select id, sum(amt) amt from base group by id)
+select id, amt from agg
+<isNotEmpty property="minAmt" prepend="where">amt &gt;= #minAmt#</isNotEmpty>
+</select>
+@@@ ib_tag_in_subquery ok id
+<select id="s15" resultClass="hashmap">
+select id from t where exists (select 1 from u where u.id = t.id
+<isNotEmpty property="k" prepend="and">u.k = #k#</isNotEmpty>)
+</select>
+@@@ ib_tag_in_from ok id
+<select id="s16" resultClass="hashmap">
+select a.id from t a
+<isNotEmpty property="b">, u b</isNotEmpty>
+where 1 = 1
+<isNotEmpty property="b" prepend="and">a.id = b.id</isNotEmpty>
+</select>
+@@@ ib_tag_selectlist ok id
+<select id="s17" resultClass="hashmap">
+select id
+<isEqual property="detail" compareValue="Y">, nm, amt</isEqual>
+from t
+</select>
+@@@ ib_tag_orderby ok id
+<select id="s18" resultClass="hashmap">
+select id, nm from t
+<dynamic prepend="order by">
+<isEqual property="sort" compareValue="1" prepend=",">id</isEqual>
+<isEqual property="sort" compareValue="2" prepend=",">nm desc</isEqual>
+</dynamic>
+</select>
+@@@ ib_nested_tags ok id
+<select id="s19" resultClass="hashmap">
+select id from t
+<dynamic prepend="where">
+<isNotEmpty property="a" prepend="and">
+  (a = #a#
+  <isNotEmpty property="b" prepend="or">b = #b#</isNotEmpty>
+  )
+</isNotEmpty>
+<isNotEmpty property="list" prepend="and">
+  <iterate property="list" open="c in (" close=")" conjunction=",">#list[]#</iterate>
+</isNotEmpty>
+</dynamic>
+</select>
+@@@ ib_single_quote_attr ok id
+<select id='s20' resultClass='hashmap'>
+select id from t where a = #a#
+<isNotEmpty property='b' prepend='and'>b = #b#</isNotEmpty>
+</select>
+@@@ ib_union_dynamic ok id
+<select id="s21" resultClass="hashmap">
+select id from t1 where 1=1 <isNotEmpty property="a" prepend="and">a = #a#</isNotEmpty>
+union all
+select id from t2 where 1=1 <isNotEmpty property="a" prepend="and">a = #a#</isNotEmpty>
+</select>
+@@@ ib_lt_operators ok id
+<select id="s22" resultClass="hashmap">
+select id from t where a &lt; 1 and b &lt;= 2 and c &gt; 3 and d &gt;= 4 and e &lt;&gt; 5
+</select>
+@@@ ib_bind_types ok id
+<select id="s23" resultClass="hashmap">
+select id from t where a = #a:VARCHAR# and b = #b,jdbcType=NUMERIC# and c = #list[0].x# and d = #map.key#
+</select>
+@@@ ib_merge ok
+<update id="m1" parameterClass="map">
+merge into t a using (select #id# id from dual) b on (a.id = b.id)
+when matched then update set a.nm = #nm#
+when not matched then insert (id, nm) values (b.id, #nm#)
+</update>
+@@@ ib_body_only ok id
+select id, nm from t
+<dynamic prepend="where">
+<isNotEmpty property="id" prepend="and">id = #id#</isNotEmpty>
+</dynamic>
+@@@ ib_body_fragment_only ok
+<isNotEmpty property="id" prepend="and">id = #id#</isNotEmpty>
+<isNotEmpty property="nm" prepend="and">nm = #nm#</isNotEmpty>
+@@@ ib_empty_select ok
+<select id="e" resultClass="hashmap"></select>
+@@@ ib_tag_selfclose_dynamic ok id
+<select id="s24" resultClass="hashmap">
+select id from t <dynamic/> where 1 = 1
+</select>
+@@@ ib_mybatis_if err
+<select id="mb1" resultType="map">
+select id from t
+<where>
+<if test="a != null and a != ''">and a = #{a}</if>
+<if test="b != null">and b = #{b, jdbcType=VARCHAR}</if>
+<foreach collection="list" item="x" open="and c in (" separator="," close=")">#{x}</foreach>
+</where>
+</select>
+@@@ ib_mybatis_choose err
+<select id="mb2" resultType="map">
+select id from t where 1=1
+<choose>
+<when test="t == 1">and a = 1</when>
+<otherwise>and a = 2</otherwise>
+</choose>
+<trim prefix="and (" suffix=")" prefixOverrides="or">
+<if test="x">or x = ${x}</if>
+</trim>
+</select>
+@@@ ib_mybatis_set ok
+<update id="mb3">
+update t <set><if test="a != null">a = #{a},</if><if test="b != null">b = #{b},</if></set> where id = #{id}
+</update>
+@@@ ib_err_unclosed err
+<select id="x" resultClass="hashmap">
+select id from t <isNotEmpty property="a" prepend="and">a = #a#
+</select>
+@@@ ib_err_mismatch err
+<select id="x" resultClass="hashmap">
+select id from t <isNotEmpty property="a" prepend="and">a = #a#</isEmpty>
+</select>
+@@@ ib_err_sql_paren err
+<select id="x" resultClass="hashmap">
+select id from t where (a = #a#
+</select>
+@@@ ib_err_missing_property err
+<select id="x" resultClass="hashmap">
+select id from t <isNotEmpty prepend="and">a = #a#</isNotEmpty>
+</select>
+@@@ ib_err_unclosed_bind err
+<select id="x" resultClass="hashmap">
+select id from t where a = #a
+</select>
+@@@ ib_crlf ok id
+<select id="c" resultClass="hashmap">
+select id from t
+<isNotEmpty property="a" prepend="where">a = #a#</isNotEmpty>
+</select>
+@@@ ib_hangul_comment_in_tag ok id
+<select id="h" resultClass="hashmap">
+select id /* 아이디 */ from t
+<isNotEmpty property="a" prepend="where">a = #a# -- 조건 a
+</isNotEmpty>
+</select>
+@@@ ib_line_comment_before_tag ok id
+<select id="lc" resultClass="hashmap">
+select id from t where 1 = 1 -- 기본
+<isNotEmpty property="a" prepend="and">a = #a#</isNotEmpty>
+</select>
+@@@ ib_iterate_insert_all ok
+<insert id="ia">
+insert all
+<iterate property="list" conjunction=" ">
+into t (a, b) values (#list[].a#, #list[].b#)
+</iterate>
+select * from dual
+</insert>
+@@@ ib_iterate_union ok
+<insert id="iu">
+insert into t (a, b)
+<iterate property="list" conjunction="union all">
+select #list[].a#, #list[].b# from dual
+</iterate>
+</insert>
+@@@ ib_merge_dyn ok
+<update id="m2" parameterClass="map">
+merge into t a using (select #id# id, #nm# nm from dual) b on (a.id = b.id)
+when matched then update set a.nm = b.nm
+<isNotEmpty property="amt" prepend=",">a.amt = #amt#</isNotEmpty>
+, a.upd_dt = sysdate
+when not matched then insert (id, nm, reg_dt) values (b.id, b.nm, sysdate)
+</update>
+@@@ cmt_between_kw ok
+select a from t group /* x */ by a order -- c
+by a
+@@@ cmt_in_join ok
+select * from a left /* c */ outer join b on a.id = b.id
+@@@ str_with_comment_chars ok
+select '--not comment', '/* nor this */', 'a;b' from dual
+@@@ col_named_date ok
+select t.date, t.level, t.size, t.comment, t.type from t
+@@@ hint_in_subq ok
+select * from (select /*+ index(x ix) */ x.a from x) v where exists (select /*+ hash_sj */ 1 from y where y.a = v.a)
+@@@ many_unions ok
+select 1 a from dual union all select 2 from dual union all select 3 from dual union all select 4 from dual union all select 5 from dual
+@@@ case_in_order_by ok
+select a from t order by case when a = 'X' then 1 when a = 'Y' then 2 else 3 end, b desc
+@@@ analytic_in_where_sub ok
+select * from (select a, row_number() over (partition by b order by c desc) rn from t) where rn = 1
+@@@ keep_in_sub ok
+select (select max(v) keep (dense_rank last order by dt) from h where h.id = t.id) last_v from t
+@@@ nested_case_deep ok
+select case when a = 1 then case when b = 1 then case when c = 1 then 'x' else 'y' end else 'z' end else 'w' end r from t
+@@@ in_with_subq_and_list ok
+select * from t where a in (select a from u) or b in ('1', '2') or c not in (select c from v where v.d = t.d)
+@@@ exists_nested3 ok
+select * from a where exists (select 1 from b where b.id = a.id and exists (select 1 from c where c.id = b.id and not exists (select 1 from d where d.id = c.id)))
+@@@ concat_heavy ok
+select substr(a, 1, 4) || '-' || substr(a, 5, 2) || '-' || substr(a, 7, 2) || ' ' || to_char(b, 'HH24:MI') dt_str from t
+@@@ arith ok
+select (a + b) * c / nullif(d, 0) - mod(e, 3) + power(f, 2) ** 1 from t
+@@@ outer_join_or ok
+select * from a, b where a.id = b.id(+) and (b.x(+) = 1)
+@@@ unicode_alias ok
+select a.amt as "금액 합계", sum(b.qty) "수량" from t a, u b where a.id = b.id group by a.amt
+@@@ korean_comments ok
+-- 고객 조회 쿼리
+select a.cust_id /* 고객ID */
+     , a.cust_nm -- 고객명
+  from cust a /* 고객 */
+ where a.use_yn = 'Y' -- 사용
+@@@ long_select_list ok
+select c01, c02, c03, c04, c05, c06, c07, c08, c09, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30 from t
+@@@ deep_inline_5 ok
+select * from (select * from (select * from (select * from (select * from (select a from t) v1) v2) v3) v4) v5
+@@@ with_ref_with ok
+with a as (select 1 x from dual), b as (select x + 1 y from a), c as (select y * 2 z from b, a where b.y > a.x) select z from c
+@@@ scalar_in_where ok
+select * from t where t.amt > (select avg(amt) from t t2 where t2.grp = t.grp) and t.dt = (select max(dt) from t t3)
+@@@ between_dates ok
+select * from t where dt between to_date(:a, 'YYYYMMDD') and to_date(:b, 'YYYYMMDD') + 0.99999
+@@@ update_multi_set ok
+update t set a = (select max(a) from u where u.id = t.id), b = nvl(b, 0) + 1, c = case when d = 1 then 'Y' else 'N' end where exists (select 1 from u where u.id = t.id)
+@@@ delete_with_alias ok
+delete from t a where a.dt < sysdate - 30 and not exists (select 1 from u b where b.id = a.id)
+@@@ insert_values_func ok
+insert into t (id, nm, amt, dt) values (seq.nextval, upper(:nm), nvl(:amt, 0), to_date(:dt, 'YYYYMMDD'))
+@@@ ib_iterate_in_dynamic_with ok id
+<select id="z1" resultClass="hashmap">
+with base as (
+  select id, grp, amt from t
+  <dynamic prepend="where">
+    <isNotEmpty property="grps" prepend="and">
+      grp in <iterate property="grps" open="(" close=")" conjunction=",">#grps[]#</iterate>
+    </isNotEmpty>
+    <isNotEmpty property="from" prepend="and"><![CDATA[ dt >= #from# ]]></isNotEmpty>
+    <isNotEmpty property="to" prepend="and"><![CDATA[ dt < #to# + 1 ]]></isNotEmpty>
+  </dynamic>
+)
+select id, sum(amt) amt from base group by id
+<isNotEmpty property="min" prepend="having"><![CDATA[ sum(amt) >= #min# ]]></isNotEmpty>
+order by id
+</select>
+@@@ ib_tag_in_in_list ok id
+<select id="z2" resultClass="hashmap">
+select id from t where cd in ('A', 'B'
+<isEqual property="all" compareValue="Y">, 'C', 'D'</isEqual>
+)
+</select>
+@@@ ib_tag_in_func_prepend ok v
+<select id="z3" resultClass="hashmap">
+select coalesce(a
+<isNotEmpty property="b" prepend=",">#b#</isNotEmpty>
+, 0) v from t
+</select>
+@@@ ib_include_in_where ok id
+<sqlMap namespace="Z">
+<sql id="cond"><isNotEmpty property="a" prepend="and">a = #a#</isNotEmpty></sql>
+<select id="z4" resultClass="hashmap">
+select id from t where 1 = 1 <include refid="cond"/> and b = 1
+</select>
+</sqlMap>
+@@@ ib_isnotempty_in_set_first ok
+<update id="z5">
+update t set upd_dt = sysdate
+<isNotEmpty property="a" prepend=",">a = #a#</isNotEmpty>
+<isNotEmpty property="b" prepend=",">b = #b#</isNotEmpty>
+where id = #id#
+</update>
+@@@ ib_count_paging_include ok nm
+<sqlMap namespace="Z">
+<sql id="pre">select * from (select rownum rnum, x.* from (</sql>
+<sql id="post">) x where rownum &lt;= #end#) where rnum &gt;= #start#</sql>
+<select id="z6" resultClass="hashmap">
+<include refid="pre"/>
+select id, nm from t order by id
+<include refid="post"/>
+</select>
+</sqlMap>
+@@@ ib_dynamic_open_close ok id
+<select id="z7" resultClass="hashmap">
+select id from t
+<dynamic prepend="where" open="(" close=")">
+<isNotEmpty property="a" prepend="or">a = #a#</isNotEmpty>
+<isNotEmpty property="b" prepend="or">b = #b#</isNotEmpty>
+</dynamic>
+</select>
+@@@ ib_case_attr_upper ok id
+<select id="z8" resultClass="hashmap">
+SELECT ID FROM T WHERE 1=1
+<isNotEmpty prepend="AND" property="a">A = #a#</isNotEmpty>
+</select>
+@@@ ib_lt_in_cdata_and_entity ok id
+<select id="z9" resultClass="hashmap">
+select id from t where a &lt; #a# <![CDATA[ and b <> #b# ]]> and c &gt;= 0
+</select>
+@@@ ib_comment_only_select ok
+<select id="z10" resultClass="hashmap">
+<!-- TODO -->
+select 1 from dual
+</select>
+@@@ ib_nested_iterate ok
+<insert id="z11">
+insert all
+<iterate property="list">
+into t (a) values (#list[].a#)
+<iterate property="list[].subs">
+into u (a, s) values (#list[].a#, #list[].subs[]#)
+</iterate>
+</iterate>
+select * from dual
+</insert>
+@@@ ib_err_bad_tag err
+<select id="e1" resultClass="hashmap">
+select id from t <isNotEmptyy property="a">a = 1</isNotEmptyy>
+</select>
+@@@ ib_iterate_no_property ok
+<select id="e2" resultClass="hashmap">
+select id from t where a in <iterate open="(" close=")" conjunction=",">#[]#</iterate>
+</select>
+@@@ ib_err_sql_inside_tag err
+<select id="e3" resultClass="hashmap">
+select id from t <isNotEmpty property="a" prepend="and">a = = 1</isNotEmpty>
+</select>

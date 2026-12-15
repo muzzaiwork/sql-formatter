@@ -105,7 +105,15 @@ public class SqlFormatterMain {
                     sb.append("\uB300\uC0C1 \uCEEC\uB7FC: ").append(col.toUpperCase()).append('\n')
                             .append("\uCEEC\uB7FC \uCD94\uC801\uC740 SELECT \uBB38\uC5D0\uC11C\uB9CC \uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.\n");
                 } else {
-                    SqlLineage.Result res = lin.trace(traceTarget, col);
+                    SqlLineage.Result res;
+                    try {
+                        res = lin.trace(traceTarget, col);
+                    } catch (RuntimeException e) {
+                        // 추적 내부 오류가 포매팅 결과까지 막지 않도록 이 컬럼만 '확인 불가'로 둔다
+                        res = new SqlLineage.Result();
+                        res.target = col.toUpperCase();
+                        res.message = "\uCEEC\uB7FC \uCD94\uC801 \uC911 \uB0B4\uBD80 \uC624\uB958\uAC00 \uC788\uC5B4 \uCD94\uC801\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uD655\uC778 \uBD88\uAC00). \uD3EC\uB9E4\uD305 \uACB0\uACFC\uB294 \uC815\uC0C1\uC785\uB2C8\uB2E4. (" + e + ")";
+                    }
                     sb.append(res.toText());
                     String ex = res.extractsOnly();
                     if (ex != null && !ex.trim().isEmpty()) {

@@ -2,6 +2,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -110,6 +111,48 @@ public class IbatisFormatter {
     private static boolean isKnownTag(String name) {
         return STATEMENT_TAGS.contains(name) || UNARY_TAGS.contains(name) || BINARY_TAGS.contains(name)
                 || PARAM_TAGS.contains(name) || OTHER_TAGS.contains(name);
+    }
+
+    /** 철자가 1~2 글자 다른 알려진 태그 (대소문자 무시), 없으면 null */
+    static String nearTag(String name) {
+        List<String> all = new ArrayList<String>();
+        for (Set<String> set : Arrays.asList(STATEMENT_TAGS, UNARY_TAGS, BINARY_TAGS, PARAM_TAGS, OTHER_TAGS)) {
+            all.addAll(set);
+        }
+        String best = null;
+        int bestD = 3;
+        for (String k : all) {
+            if (k.length() < 5) {
+                continue; // if/set/bind 같은 짧은 이름은 우연히 가까울 수 있다
+            }
+            int d = editDistance(name.toLowerCase(), k.toLowerCase());
+            if (d < bestD) {
+                bestD = d;
+                best = k;
+            }
+        }
+        return best;
+    }
+
+    private static int editDistance(String a, String b) {
+        if (Math.abs(a.length() - b.length()) > 2) {
+            return 99;
+        }
+        int[] prev = new int[b.length() + 1], cur = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) {
+            prev[j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int c = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + c);
+            }
+            int[] t = prev;
+            prev = cur;
+            cur = t;
+        }
+        return prev[b.length()];
     }
 
     /** iBatis 형식인지 판별: 알려진 태그가 하나라도 있으면 iBatis */
@@ -376,7 +419,13 @@ public class IbatisFormatter {
         }
         n.name = src.substring(ns, p);
         if (!isKnownTag(n.name)) {
-            warn(start, "\uC54C \uC218 \uC5C6\uB294 \uD0DC\uADF8\uC785\uB2C8\uB2E4: <" + n.name + ">");
+            String near = nearTag(n.name);
+            if (near != null) {
+                // 알려진 태그와 철자가 거의 같으면 오타로 본다 (iBatis 가 읽을 때 오류가 난다)
+                err(start, "\uC54C \uC218 \uC5C6\uB294 \uD0DC\uADF8: <" + n.name + "> (\uD639\uC2DC <" + near + "> \uC758 \uC624\uD0C0\uC778\uAC00\uC694?)");
+            } else {
+                warn(start, "\uC54C \uC218 \uC5C6\uB294 \uD0DC\uADF8\uC785\uB2C8\uB2E4: <" + n.name + ">");
+            }
         }
         Set<String> seen = new HashSet<String>();
         while (true) {
@@ -540,9 +589,21 @@ public class IbatisFormatter {
     }
 
     public Result format(String text) {
+        Boolean save = SqlTokenizer.NO_SLASH_SEPARATOR.get();
+        SqlTokenizer.NO_SLASH_SEPARATOR.set(Boolean.TRUE);
+        try {
+            return formatInner(text);
+        } finally {
+            SqlTokenizer.NO_SLASH_SEPARATOR.set(save);
+        }
+    }
+
+    private Result formatInner(String text) {
         Result r = new Result();
         XNode root = parse(text, r.issues);
         r.root = root;
+        sqlDefs = new HashMap<String, XNode>();
+        collectSql(root, sqlDefs);
         // SQL 조각 검사
         checkSql(root, r.issues);
         for (SqlTokenizer.Issue i : r.issues) {
@@ -554,11 +615,15 @@ public class IbatisFormatter {
             r.output = text;
             return r;
         }
-        sqlDefs = new HashMap<String, XNode>();
-        collectSql(root, sqlDefs);
         StringBuilder sb = new StringBuilder();
         List<String> annos = new ArrayList<String>();
-        String rootWhole = renderRootWhole(root, annos);
+        String rootWhole;
+        try {
+            rootWhole = renderRootWhole(root, annos);
+        } catch (RuntimeException e) {
+            rootWhole = null;
+            annos.clear();
+        }
         if (rootWhole != null) {
             sb.append(rootWhole);
         } else {
@@ -582,7 +647,15 @@ public class IbatisFormatter {
     private void checkSql(XNode root, List<SqlTokenizer.Issue> out) {
         List<XNode> texts = new ArrayList<XNode>();
         List<Object[]> parens = new ArrayList<Object[]>(); // [offset 기반 line, col, '(' or ')']
-        walk(root, texts, parens, out);
+        Map<XNode, List<SqlTokenizer.Issue>> pending = new LinkedHashMap<XNode, List<SqlTokenizer.Issue>>();
+        walk(root, texts, parens, out, null, pending);
+        // 조각 단위 문법 오류는, 태그를 걷어낸 문장 전체(동적 조건 모두 참)가 정상으로 해석되면 오탐으로 보고 버린다.
+        // (예: CASE ... <isEqual>WHEN ...</isEqual> ... END 처럼 SQL 이 태그 사이에서 잘린 경우)
+        for (Map.Entry<XNode, List<SqlTokenizer.Issue>> e : pending.entrySet()) {
+            if (!wholeParses(e.getKey() == null ? root : e.getKey())) {
+                out.addAll(e.getValue());
+            }
+        }
         // 괄호 짝 (태그 경계를 넘어 이어질 수 있으므로 문서 전체 기준)
         List<Object[]> stack = new ArrayList<Object[]>();
         for (Object[] p : parens) {
@@ -600,7 +673,41 @@ public class IbatisFormatter {
         }
     }
 
-    private void walk(XNode n, List<XNode> texts, List<Object[]> parens, List<SqlTokenizer.Issue> out) {
+    /** 문장 태그 내용을 (태그를 걷어내고 동적 조건을 모두 참으로 보아) 하나의 SQL 로 이었을 때 오류 없이 해석되는지 */
+    private boolean wholeParses(XNode stmt) {
+        Emitter em = new Emitter();
+        for (XNode c : stmt.children) {
+            if (isSelectKey(c)) {
+                continue;
+            }
+            em.emit(c, false);
+        }
+        if (em.fail) {
+            return false;
+        }
+        SqlTokenizer tz = new SqlTokenizer(em.sb.toString());
+        List<SqlTokenizer.Token> toks = tz.run();
+        if (!tz.getIssues().isEmpty()) {
+            return false;
+        }
+        try {
+            SqlParser p = new SqlParser(toks);
+            List<SqlParser.Statement> sts = p.parseStatements();
+            if (!p.hasErrors() && sts.size() == 1 && sts.get(0).kind != SqlParser.StmtKind.RAW) {
+                return true;
+            }
+            if (!"sql".equals(stmt.name)) {
+                return false;
+            }
+            SqlParser f = new SqlParser(tz.run(), true);
+            return f.parseFragment() != null && !f.hasErrors();
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private void walk(XNode n, List<XNode> texts, List<Object[]> parens, List<SqlTokenizer.Issue> out,
+                      XNode stmt, Map<XNode, List<SqlTokenizer.Issue>> pending) {
         if (n.kind == Kind.TEXT || n.kind == Kind.CDATA) {
             texts.add(n);
             int line = lineOf(n.start), col = colOf(n.start);
@@ -615,9 +722,14 @@ public class IbatisFormatter {
             if (tz.getIssues().isEmpty()) {
                 SqlParser p = new SqlParser(toks, true);
                 p.parseFragment();
+                List<SqlTokenizer.Issue> dst = pending.get(stmt);
+                if (dst == null) {
+                    dst = new ArrayList<SqlTokenizer.Issue>();
+                    pending.put(stmt, dst);
+                }
                 for (SqlTokenizer.Issue i : p.getIssues()) {
                     if (!i.warning) {
-                        out.add(i);
+                        dst.add(i);
                     }
                 }
             }
@@ -626,8 +738,13 @@ public class IbatisFormatter {
         if (n.kind == Kind.ELEMENT) {
             addAttrParens(n, "open", parens);
         }
+        XNode inner = stmt;
+        if (n.kind == Kind.ELEMENT && n.name != null && STATEMENT_TAGS.contains(n.name) && !n.name.equals("selectKey")
+                && !n.name.equals("procedure")) {
+            inner = n;
+        }
         for (XNode c : n.children) {
-            walk(c, texts, parens, out);
+            walk(c, texts, parens, out, inner, pending);
         }
         if (n.kind == Kind.ELEMENT) {
             addAttrParens(n, "close", parens);
@@ -654,7 +771,12 @@ public class IbatisFormatter {
                 sb.append(ind).append(n.text.trim()).append('\n');
                 break;
             case ELEMENT: {
-                String whole = renderWhole(n, depth, annos);
+                String whole;
+                try {
+                    whole = renderWhole(n, depth, annos);
+                } catch (RuntimeException e) {
+                    whole = null; // 문장 단위 정렬 실패 시 조각 단위 정렬로
+                }
                 if (whole != null) {
                     sb.append(whole);
                     break;

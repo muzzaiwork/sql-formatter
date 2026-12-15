@@ -9,7 +9,7 @@
 
 | 구분 | 한계 | 대안 / 현재 동작 |
 |---|---|---|
-| 파서 범위 | SELECT(WITH, UNION/MINUS 포함), INSERT, UPDATE, DELETE 만 구조를 해석합니다. MERGE, PL/SQL 블록, DDL 은 해석하지 않습니다. | 해당 문장은 **원문 그대로** 두고 `[경고]` 를 출력합니다. |
+| 파서 범위 | SELECT(WITH, UNION/MINUS 포함), INSERT(INSERT ALL/FIRST 포함), UPDATE, DELETE, MERGE 의 구조를 해석합니다. PL/SQL 블록, DDL(CREATE/ALTER 등), WITH 절 안의 PL/SQL 함수 선언은 해석하지 않습니다. | 해당 문장은 **원문 그대로** 두고 `[경고]` 를 출력합니다. |
 | 특수 절 | PIVOT, MODEL, MATCH_RECOGNIZE 등은 구조를 해석하지 않습니다. | 토큰은 그대로 두고 한 줄로 이어 씁니다. 토큰 비교 검증은 통과합니다. |
 | 오류 감지 | Oracle 문법 전체를 검증하는 것이 아니라 규칙 기반 정적 검사입니다. 예를 들어 `SELECT A B FROM T` 의 B 는 별칭으로 보므로 오류가 아닙니다. 쉼표 누락은 "값 두 개가 연산자 없이 나란히 있는 경우"만 잡습니다. | 최종 확인은 개발 DB 에서 `EXPLAIN PLAN` 등으로 하는 것을 권장합니다. |
 | 120자 규칙 | 함수 인자와 괄호 목록(IN 목록 등)에만 적용합니다. 아주 긴 `\|\|` 연결식이나 산술식 하나는 줄바꿈하지 않습니다. | 필요하면 `SqlFormatter.Options.maxWidth` 로 기준을 바꿀 수 있습니다. |
@@ -18,9 +18,9 @@
 | 컬럼 추적 | SELECT `*`, 별칭 없이 쓴 컬럼(테이블이 여럿일 때), ORDER BY 의 별칭 참조, LATERAL, PIVOT/MODEL 결과 컬럼은 추측하지 않습니다. | `확인 불가` 로 표시합니다. 명세를 주면 SELECT `*` 와 소속 불명 컬럼을 명세로 확인합니다. |
 | iBatis 동적 SQL | 추적은 "모든 동적 조건이 참(태그 내용이 모두 포함)"이라고 가정합니다. iterate 내용은 한 번만 넣습니다. | 추적 결과 맨 위에 이 가정을 표시합니다. |
 | iBatis 태그 인식 | 표준 XML 파서를 쓰지 않고, 알려진 iBatis/MyBatis 태그 이름만 태그로 인식합니다. SQL 안에 `a <select` 처럼 태그 이름이 바로 붙은 비교식이 있으면 오인할 수 있습니다. | 비교식은 `&lt;` 나 CDATA 로 쓰는 것을 권장합니다. |
-| iBatis 정렬 | `<select>/<insert>/<update>/<delete>` 문장은 태그를 자리 표식으로 바꿔 **문장 전체를 한 번에** 정렬한 뒤 태그를 되돌립니다(WITH 안·WHERE 중간·서브쿼리 안의 동적 태그도 문맥대로 들여씀). 문장 전체를 해석할 수 없으면(INSERT ALL, MERGE, 문장 중간에서 끝나는 `<sql>` 조각 등) 태그 사이 조각별로 정렬하고, 그래도 안 되면 원문을 두고 들여쓰기만 맞춥니다. | 문장마다, 그리고 문서 전체를 다시 읽어 태그·속성·토큰·주석이 원본과 같은지 검증하고, 다르면 이전 방식으로 돌아갑니다. |
+| iBatis 정렬 | `<select>/<insert>/<update>/<delete>` 문장은 태그를 자리 표식으로 바꿔 **문장 전체를 한 번에** 정렬한 뒤 태그를 되돌립니다(WITH 안·WHERE 중간·서브쿼리 안의 동적 태그도 문맥대로 들여씀). 문장 전체를 해석할 수 없으면(문장 중간에서 끝나는 `<sql>` 조각 등) 태그 사이 조각별로 정렬하고, 그래도 안 되면 원문을 두고 들여쓰기만 맞춥니다. | 문장마다, 그리고 문서 전체를 다시 읽어 태그·속성·토큰·주석이 원본과 같은지 검증하고, 다르면 이전 방식으로 돌아갑니다. |
 | 동일성 검증 | 코드 토큰은 순서까지 같아야 하지만, 주석은 내용과 순서만 비교합니다. 콤마 뒤 주석(`A, -- 설명`)을 콤마 앞 스타일로 바꾸면 주석이 쉼표 앞으로 옮겨지기 때문입니다. | 주석 내용이 바뀌거나 빠지면 원본을 돌려주고 경고합니다. |
-| 기타 | 바인드 변수 `:var` 는 대소문자를 그대로 둡니다. SQL*Plus 의 `/` 구분자는 지원하지 않습니다(`;` 로 문장 구분). FROM 이 없는 SELECT 는 오류로 봅니다(Oracle 23ai 이전 기준). | |
+| 기타 | 바인드 변수 `:var` 는 대소문자를 그대로 둡니다. SQL*Plus 의 `/` 구분자는 줄에 `/` 하나만 있을 때 문장 끝으로 봅니다(iBatis 안에서는 나눗셈). FROM 이 없는 SELECT 는 오류로 봅니다(Oracle 23ai 이전 기준). | |
 
 ## 파일 구성 (단계별로 따로 컴파일·테스트 가능)
 
@@ -33,7 +33,7 @@
 | - | `IbatisFormatter.java` | iBatis 태그 파서, 태그 검증, 태그 안 SQL 정렬 | 1, 2, 3 |
 | - | `SqlFormatterGui.java`, `SpecEditor.java` | 화면(입력·로그·결과 창), 테이블 명세 편집기(테이블 선등록·여러 줄 붙여넣기·쿼리에서 가져오기) | 전부 |
 | - | `SqlFormatterMain.java` | 처리 순서 전체(판별 → 오류 → 정렬 → 주석 → 추적 → 검증) + 명령행 | 전부 |
-| 테스트 | `TokenizerTest`, `ParserTest`, `FormatterTest`, `LineageTest`, `IbatisTest`, `MainTest`, `SpecEditorTest`, `FuzzTest` | JUnit 없이 main 으로 기대값 비교 | 위 표 참고 |
+| 테스트 | `TokenizerTest`, `ParserTest`, `FormatterTest`, `LineageTest`, `IbatisTest`, `MainTest`, `SpecEditorTest`, `FuzzTest`, `StressTest` | JUnit 없이 main 으로 기대값 비교. `StressTest` 는 `sample/stress_cases.txt` 의 여러 유형 쿼리(235건)와 태그를 무작위로 끼운 iBatis 입력을 돌려 오탐·검증 실패·재정렬 불일치를 확인 | 위 표 참고 |
 
 모든 클래스는 기본 패키지(default package)라서 원하는 패키지로 옮길 때 `package` 선언만 추가하면 됩니다.
 
@@ -55,6 +55,8 @@ java -Dfile.encoding=UTF-8 -cp classes FormatterTest
 javac -encoding UTF-8 -d classes SqlTokenizer.java TokenizerTest.java
 java -cp classes TokenizerTest
 ```
+
+실무에서 문제가 된 쿼리는 `sample/stress_cases.txt` 끝에 `@@@ 이름 ok`(또는 `err`) 줄과 함께 붙여 두면, 이후 `StressTest` 가 같은 문제가 다시 생기지 않는지 확인해 줍니다.
 
 소스에 한글 주석이 있으므로 `-encoding UTF-8` 은 꼭 넣어 주세요. (제공한 `build.sh`/`build.bat` 에는 이미 들어 있습니다.)
 

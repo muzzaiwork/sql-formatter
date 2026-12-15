@@ -76,10 +76,22 @@ public class IbatisTest {
         IbatisFormatter.Result rs = new IbatisFormatter().format(
                 "<select id=\"s\">select a, b from t order by $sortCol$ $sortDir$, a</select>");
         check("$\uce58\ud658$ \uc5f0\uc18d \ud5c8\uc6a9", !rs.hasErrors && rs.verified);
-        // ---- MERGE 문은 오류 없이 원문 유지
+        // ---- MERGE 문 정렬 (동적 태그 포함)
         rs = new IbatisFormatter().format("<update id=\"m\">merge into t f using (select #a# a from dual) s on (f.a = s.a)"
-                + " when matched then update set f.b = 1</update>");
-        check("MERGE \uc6d0\ubb38 \uc720\uc9c0", !rs.hasErrors && rs.output.contains("merge into t f using"));
+                + " when matched then update set f.b = 1 <isNotEmpty property=\"c\" prepend=\",\">f.c = #c#</isNotEmpty></update>");
+        check("MERGE \uc815\ub82c", !rs.hasErrors && rs.verified && rs.output.contains("    MERGE INTO T F\n    USING (SELECT #a# A")
+                && rs.output.contains("     WHEN MATCHED THEN\n          UPDATE\n             SET F.B = 1"));
+        // ---- CASE 중간에 태그가 끼어도 오류로 보지 않음 (문장 전체로 판단)
+        rs = new IbatisFormatter().format("<select id=\"c\">select case when a = 1 then 'A' <isEqual property=\"t\" compareValue=\"2\">"
+                + "when a = 2 then 'B'</isEqual> else 'C' end v from t</select>");
+        check("CASE \uc911\uac04 \ud0dc\uadf8", !rs.hasErrors && rs.verified);
+        // ---- SELECT 목록 끝 쉼표 뒤 태그, #b,jdbcType=NUMERIC#
+        rs = new IbatisFormatter().format("<select id=\"d\">select a, <isNotEmpty property=\"b\">b,</isNotEmpty> c from t"
+                + " where x = #x,jdbcType=NUMERIC#</select>");
+        check("\ub05d \uc27c\ud45c\u00b7\uc778\ub77c\uc778 \ud30c\ub77c\ubbf8\ud130", !rs.hasErrors && rs.verified);
+        // ---- 닫히지 않은 #바인드
+        rs = new IbatisFormatter().format("<select id=\"e\">select a from t where x = #x</select>");
+        check("\ub2eb\ud788\uc9c0 \uc54a\uc740 #\ubc14\uc778\ub4dc", rs.hasErrors);
 
         // ---- 문장 단위 정렬: WITH 안·UNION 갈래 중간의 동적 태그, include(페이징), SET 의 prepend
         String big = "<sqlMap><sql id=\"head\">select * from (</sql><sql id=\"tail\">) where rownum &lt;= 10</sql>"

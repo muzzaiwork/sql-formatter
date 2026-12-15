@@ -98,10 +98,13 @@ public class SqlFormatter {
         src = sql;
         Out o = new Out(0);
         for (int i = 0; i < sts.size(); i++) {
-            if (i > 0) {
+            SqlParser.Statement cur = sts.get(i);
+            boolean bareSep = cur.kind == SqlParser.StmtKind.RAW && (cur.rawTokens == null || cur.rawTokens.isEmpty())
+                    && cur.semicolon != null;
+            if (i > 0 && !bareSep) {
                 o.blank(0);
             }
-            renderStatement(o, sts.get(i), 0);
+            renderStatement(o, cur, 0);
         }
         String text = o.finish();
         String diff = verify(toks, text, o.annos);
@@ -488,10 +491,16 @@ public class SqlFormatter {
             case DELETE:
                 renderUpdateDelete(o, st, b);
                 break;
+            case MERGE:
+                renderMerge(o, st, b);
+                break;
             default:
                 renderRaw(o, st);
         }
         if (st.semicolon != null) {
+            if (st.semicolon.text.equals("/")) {
+                o.nl(b);
+            }
             writeToken(o, st.semicolon, false);
         }
         for (SqlTokenizer.Token c : st.tailComments) {
@@ -543,6 +552,10 @@ public class SqlFormatter {
     private void renderInsert(Out o, SqlParser.Statement st, int b) {
         writeToken(o, st.verbTok, false);
         writeToken(o, st.hint, true);
+        if (st.multiTok != null) {
+            renderMultiInsert(o, st, b);
+            return;
+        }
         writeTokens(o, st.targetWords, true);
         renderParts(o, st.target.parts, true);
         String table = tableOf(st.target);
@@ -570,6 +583,66 @@ public class SqlFormatter {
         if (st.block != null) {
             renderClauses(o, st.block, b, true);
         }
+    }
+
+    /**
+     * INSERT ALL
+     *   INTO T1 (A) VALUES (X)
+     * SELECT ...
+     * 조건부(INSERT FIRST/ALL WHEN)는
+     *   WHEN X > 10 THEN
+     *        INTO T1 VALUES (X)
+     */
+    private void renderMultiInsert(Out o, SqlParser.Statement st, int b) {
+        writeToken(o, st.multiTok, true);
+        boolean conditional = false;
+        for (SqlParser.MultiInto m : st.multi) {
+            if (m.whenTok != null || m.elseTok != null) {
+                conditional = true;
+            }
+        }
+        for (SqlParser.MultiInto m : st.multi) {
+            if (m.whenTok != null) {
+                o.nl(b + 2);
+                writeToken(o, m.whenTok, false);
+                o.cont = b + 7;
+                renderParts(o, m.cond.parts, true);
+                writeToken(o, m.thenTok, true);
+            } else if (m.elseTok != null) {
+                o.nl(b + 2);
+                writeToken(o, m.elseTok, false);
+            }
+            int ic = conditional ? b + 7 : b + 2;
+            o.nl(ic);
+            writeToken(o, m.intoTok, false);
+            renderParts(o, m.target.parts, true);
+            String table = tableOf(m.target);
+            if (opt.spec != null && table != null) {
+                o.annotate(opt.spec.tableDesc(table));
+            }
+            if (m.columns != null) {
+                renderGroup(o, m.columns, true);
+            }
+            if (m.valuesTok != null) {
+                // 한 줄에 다 들어가지 않으면 VALUES 를 다음 줄(INTO 대상 열)로 내린다
+                int need = 8 + renderExprText(groupExpr(m.values)).length();
+                if (o.col + need > opt.maxWidth) {
+                    o.nl(ic + 5);
+                    writeToken(o, m.valuesTok, false);
+                } else {
+                    writeToken(o, m.valuesTok, true);
+                }
+                renderGroup(o, m.values, true);
+            }
+        }
+        o.nl(b);
+        renderQuery(o, st.query, b);
+    }
+
+    private static SqlParser.Expr groupExpr(SqlParser.GroupNode g) {
+        SqlParser.Expr e = new SqlParser.Expr();
+        e.parts.add(g);
+        return e;
     }
 
     /** ( A\n , B\n ) 형태의 세로 목록 (INSERT 컬럼/값) */
@@ -614,6 +687,61 @@ public class SqlFormatter {
             }
         }
         return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /**
+     * MERGE INTO T A
+     * USING (...) B
+     *    ON (A.ID = B.ID)
+     *  WHEN MATCHED THEN
+     *       UPDATE
+     *          SET A.V = B.V
+     *  WHEN NOT MATCHED THEN
+     *       INSERT (ID, V)
+     *       VALUES (B.ID, B.V)
+     */
+    private void renderMerge(Out o, SqlParser.Statement st, int b) {
+        writeToken(o, st.verbTok, false);
+        writeToken(o, st.hint, true);
+        writeTokens(o, st.targetWords, true);
+        renderParts(o, st.target.parts, true);
+        String table = tableOf(st.target);
+        if (opt.spec != null && table != null) {
+            o.annotate(opt.spec.tableDesc(table));
+        }
+        o.nl(b);
+        writeToken(o, st.usingTok, false);
+        o.cont = b + 6;
+        renderParts(o, st.source.parts, true);
+        o.nl(b + 3);
+        writeToken(o, st.onTok, false);
+        o.cont = b + 6;
+        renderGroup(o, st.onCond, true);
+        int a = b + 6;
+        for (SqlParser.MergeWhen w : st.merges) {
+            o.nl(b + 1);
+            writeTokens(o, w.head, false);
+            o.nl(a);
+            writeToken(o, w.actionTok, false);
+            if (w.actionTok.is("INSERT")) {
+                if (w.insertColumns != null) {
+                    o.cont = a + 7;
+                    renderGroup(o, w.insertColumns, true);
+                }
+                o.nl(a);
+                writeToken(o, w.valuesTok, false);
+                o.cont = a + 7;
+                renderGroup(o, w.values, true);
+                renderClauses(o, w.block, a, true);
+            } else {
+                renderClauses(o, w.block, a, true);
+                if (w.deleteTok != null) {
+                    o.nl(a);
+                    writeToken(o, w.deleteTok, false);
+                    renderClauses(o, w.deleteBlock, a, true);
+                }
+            }
+        }
     }
 
     private void renderUpdateDelete(Out o, SqlParser.Statement st, int b) {
@@ -690,6 +818,10 @@ public class SqlFormatter {
                 writeToken(o, c.body.close, false);
             } else {
                 renderGroup(o, c.body, true);
+            }
+            if (c.tail != null && !c.tail.isEmpty()) {
+                o.nl(b + 2);
+                renderParts(o, c.tail.parts, false);
             }
         }
         o.blank(b);

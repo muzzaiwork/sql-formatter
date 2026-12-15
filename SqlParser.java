@@ -217,6 +217,8 @@ public class SqlParser {
         public GroupNode columns;
         public SqlTokenizer.Token asTok;
         public GroupNode body;
+        /** 재귀 WITH 의 SEARCH ... SET / CYCLE ... SET ... TO ... DEFAULT ... 절 (없으면 null) */
+        public Expr tail;
     }
 
     public static class WithClause {
@@ -243,7 +245,32 @@ public class SqlParser {
         }
     }
 
-    public enum StmtKind { QUERY, INSERT, UPDATE, DELETE, FRAGMENT, RAW }
+    public enum StmtKind { QUERY, INSERT, UPDATE, DELETE, MERGE, FRAGMENT, RAW }
+
+    /** MERGE 의 WHEN [NOT] MATCHED THEN UPDATE/INSERT 절 하나 */
+    public static class MergeWhen {
+        public final List<SqlTokenizer.Token> head = new ArrayList<SqlTokenizer.Token>(); // WHEN [NOT] MATCHED THEN
+        public SqlTokenizer.Token actionTok;  // UPDATE / INSERT
+        public SelectBlock block;             // UPDATE: SET + WHERE, INSERT: WHERE
+        public GroupNode insertColumns;
+        public SqlTokenizer.Token valuesTok;
+        public GroupNode values;
+        public SqlTokenizer.Token deleteTok;  // UPDATE ... DELETE WHERE
+        public SelectBlock deleteBlock;
+    }
+
+    /** INSERT ALL/FIRST 의 [WHEN 조건 THEN | ELSE] INTO 대상 [(컬럼)] [VALUES (값)] 하나 */
+    public static class MultiInto {
+        public SqlTokenizer.Token whenTok;
+        public Expr cond;
+        public SqlTokenizer.Token thenTok;
+        public SqlTokenizer.Token elseTok;
+        public SqlTokenizer.Token intoTok;
+        public Expr target;
+        public GroupNode columns;
+        public SqlTokenizer.Token valuesTok;
+        public GroupNode values;
+    }
 
     public static class Statement {
         public StmtKind kind;
@@ -257,6 +284,15 @@ public class SqlParser {
         public GroupNode insertColumns;
         public SqlTokenizer.Token valuesTok;
         public GroupNode values;
+        // INSERT ALL / FIRST
+        public SqlTokenizer.Token multiTok;
+        public final List<MultiInto> multi = new ArrayList<MultiInto>();
+        // MERGE
+        public SqlTokenizer.Token usingTok;
+        public Expr source;              // USING 뒤 원천 (테이블 또는 (서브쿼리) + 별칭)
+        public SqlTokenizer.Token onTok;
+        public GroupNode onCond;
+        public final List<MergeWhen> merges = new ArrayList<MergeWhen>();
         // RAW
         public List<SqlTokenizer.Token> rawTokens;
         public SqlTokenizer.Token semicolon;
@@ -513,6 +549,15 @@ public class SqlParser {
         while (p < toks.size()) {
             int start = p;
             Statement st;
+            if (curType(SqlTokenizer.Type.SEMICOLON)) {
+                // 빈 문장 (';' 뒤의 SQL*Plus '/' 등): 구분자만 그대로 둔다
+                st = new Statement();
+                st.kind = StmtKind.RAW;
+                st.rawTokens = new ArrayList<SqlTokenizer.Token>();
+                st.semicolon = take();
+                list.add(st);
+                continue;
+            }
             try {
                 st = parseStatement();
             } catch (ParseFail f) {
@@ -555,10 +600,10 @@ public class SqlParser {
         try {
             Statement st;
             SqlTokenizer.Token f = cur();
-            if (f.is("MERGE") || f.is("CALL") || f.is("BEGIN") || f.is("DECLARE")) {
+            if (f.is("CALL") || f.is("BEGIN") || f.is("DECLARE")) {
                 return null; // 지원하지 않는 문장: 호출 측에서 원문 그대로 둔다
             }
-            if (f.is("SELECT") || f.is("WITH") || f.is("INSERT") || f.is("UPDATE") || f.is("DELETE")
+            if (f.is("SELECT") || f.is("WITH") || f.is("INSERT") || f.is("UPDATE") || f.is("DELETE") || f.is("MERGE")
                     || (f.type == SqlTokenizer.Type.LPAREN && looksLikeQuery(p))) {
                 st = parseStatement();
             } else {
@@ -577,6 +622,7 @@ public class SqlParser {
                     Clause c = new Clause();
                     c.kind = ClauseKind.COND_FRAGMENT;
                     c.cond = parseExpr(STOP_CLAUSE);
+                    checkFragmentOperators(c.cond);
                     st.block.clauses.add(c);
                     parseClauses(st.block, true);
                 }
@@ -595,7 +641,15 @@ public class SqlParser {
     }
 
     private Statement rawStatement(int start, String msg, SqlTokenizer.Token at) {
-        warn(at == null ? at(start) : at, msg);
+        boolean already = false;
+        for (SqlTokenizer.Issue i : issues) {
+            if (!i.warning && i.message.equals(msg)) {
+                already = true; // 같은 내용을 이미 오류로 알렸으면 경고를 겹쳐 내지 않는다
+            }
+        }
+        if (!already) {
+            warn(at == null ? at(start) : at, msg);
+        }
         // 다음 ; 까지(또는 끝까지)를 원문으로 둔다.
         p = start;
         Statement st = new Statement();
@@ -633,6 +687,9 @@ public class SqlParser {
         if (f.is("DELETE")) {
             return parseDelete(st);
         }
+        if (f.is("MERGE")) {
+            return parseMerge(st);
+        }
         throw new ParseFail("\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uBB38\uC7A5 \uC720\uD615\uC774\uB77C \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4: " + f.display(), f);
     }
 
@@ -645,6 +702,9 @@ public class SqlParser {
         st.verbTok = take();
         if (curType(SqlTokenizer.Type.HINT)) {
             st.hint = take();
+        }
+        if ((curIs("ALL") || curIs("FIRST")) && (isWord(p + 1, "INTO") || isWord(p + 1, "WHEN"))) {
+            return parseMultiInsert(st);
         }
         if (!curIs("INTO")) {
             throw new ParseFail("INSERT ALL/FIRST \uB4F1\uC740 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC544 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.", cur());
@@ -687,6 +747,52 @@ public class SqlParser {
         return st;
     }
 
+    private Statement parseMultiInsert(Statement st) {
+        st.multiTok = take();
+        while (curIs("WHEN") || curIs("ELSE") || curIs("INTO")) {
+            MultiInto m = new MultiInto();
+            if (curIs("WHEN")) {
+                m.whenTok = take();
+                m.cond = parseExpr(STOP_CASE | STOP_CLAUSE);
+                if (!curIs("THEN")) {
+                    mergeFail("INSERT " + st.multiTok.display() + " \uC758 WHEN \uB4A4\uC5D0 THEN \uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                }
+                m.thenTok = take();
+            } else if (curIs("ELSE")) {
+                m.elseTok = take();
+            }
+            if (!curIs("INTO")) {
+                mergeFail("INSERT " + st.multiTok.display() + " \uC5D0\uC11C INTO \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+            }
+            m.intoTok = take();
+            m.target = new Expr();
+            while (cur() != null && !curType(SqlTokenizer.Type.LPAREN) && !curIs("VALUES") && !curIs("INTO")
+                    && !curIs("WHEN") && !curIs("ELSE") && !curIs("SELECT") && !curIs("WITH")
+                    && !curType(SqlTokenizer.Type.SEMICOLON)) {
+                m.target.parts.add(new TokNode(take()));
+            }
+            if (m.target.isEmpty()) {
+                mergeFail("INTO \uB4A4\uC5D0 \uD14C\uC774\uBE14 \uC774\uB984\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+            }
+            if (curType(SqlTokenizer.Type.LPAREN) && !looksLikeQuery(p)) {
+                m.columns = parseGroup();
+            }
+            if (curIs("VALUES")) {
+                m.valuesTok = take();
+                if (!curType(SqlTokenizer.Type.LPAREN)) {
+                    mergeFail("VALUES \uB4A4\uC5D0 \uAD04\uD638 '('\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                }
+                m.values = parseGroup();
+            }
+            st.multi.add(m);
+        }
+        if (st.multi.isEmpty() || !(curIs("SELECT") || curIs("WITH") || curType(SqlTokenizer.Type.LPAREN))) {
+            mergeFail("INSERT " + st.multiTok.display() + " \uB4A4\uC5D0 INTO ... \uC640 SELECT \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+        }
+        st.query = parseQuery();
+        return st;
+    }
+
     private Statement parseUpdate(Statement st) {
         st.kind = StmtKind.UPDATE;
         st.verbTok = take();
@@ -707,6 +813,99 @@ public class SqlParser {
         parseClauses(st.block, true);
         return st;
     }
+
+    private Statement parseMerge(Statement st) {
+        st.kind = StmtKind.MERGE;
+        st.verbTok = take();
+        if (curType(SqlTokenizer.Type.HINT)) {
+            st.hint = take();
+        }
+        if (curIs("INTO")) {
+            st.targetWords.add(take());
+        }
+        st.target = parseExpr(STOP_CLAUSE | STOP_JOIN);
+        if (st.target.isEmpty() || !curIs("USING")) {
+            mergeFail("MERGE INTO \uB300\uC0C1 \uB4A4\uC5D0 USING \uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+        }
+        st.usingTok = take();
+        st.source = parseExpr(STOP_CLAUSE | STOP_JOIN);
+        if (st.source.isEmpty() || !curIs("ON")) {
+            mergeFail("MERGE \uC758 USING \uB4A4\uC5D0 ON (\uC870\uAC74) \uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+        }
+        st.onTok = take();
+        if (!curType(SqlTokenizer.Type.LPAREN)) {
+            mergeFail("MERGE \uC758 ON \uC870\uAC74\uC740 \uAD04\uD638\uB85C \uAC10\uC2F8\uC57C \uD569\uB2C8\uB2E4.");
+        }
+        st.onCond = parseGroup();
+        Set<String> save = extraStops;
+        extraStops = MERGE_STOPS;
+        try {
+            while (curIs("WHEN")) {
+                MergeWhen w = new MergeWhen();
+                w.head.add(take());
+                if (curIs("NOT")) {
+                    w.head.add(take());
+                }
+                if (!curIs("MATCHED")) {
+                    mergeFail("WHEN \uB4A4\uC5D0 MATCHED \uB610\uB294 NOT MATCHED \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                }
+                w.head.add(take());
+                if (!curIs("THEN")) {
+                    mergeFail("WHEN MATCHED \uB4A4\uC5D0 THEN \uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                }
+                w.head.add(take());
+                if (curIs("UPDATE")) {
+                    w.actionTok = take();
+                    w.block = new SelectBlock();
+                    if (!curIs("SET")) {
+                        mergeFail("MERGE \uC758 UPDATE \uB4A4\uC5D0 SET \uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                    }
+                    parseClauses(w.block, true);
+                    if (curIs("DELETE") && isWord(p + 1, "WHERE")) {
+                        w.deleteTok = take();
+                        w.deleteBlock = new SelectBlock();
+                        parseClauses(w.deleteBlock, true);
+                    }
+                } else if (curIs("INSERT")) {
+                    w.actionTok = take();
+                    if (curType(SqlTokenizer.Type.LPAREN)) {
+                        w.insertColumns = parseGroup();
+                    }
+                    if (!curIs("VALUES")) {
+                        mergeFail("MERGE \uC758 INSERT \uB4A4\uC5D0 VALUES \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                    }
+                    w.valuesTok = take();
+                    if (!curType(SqlTokenizer.Type.LPAREN)) {
+                        mergeFail("VALUES \uB4A4\uC5D0 \uAD04\uD638\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                    }
+                    w.values = parseGroup();
+                    w.block = new SelectBlock();
+                    parseClauses(w.block, true);
+                } else {
+                    mergeFail("WHEN ... THEN \uB4A4\uC5D0 UPDATE \uB610\uB294 INSERT \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                }
+                st.merges.add(w);
+            }
+        } finally {
+            extraStops = save;
+        }
+        if (st.merges.isEmpty()) {
+            mergeFail("MERGE \uC5D0 WHEN MATCHED / WHEN NOT MATCHED \uC808\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+        }
+        return st;
+    }
+
+    /** MERGE 해석 실패: 일반 SQL 이면 오류로 알리고, iBatis 조각이면 조용히 원문으로 둔다 */
+    private void mergeFail(String msg) {
+        if (!fragmentMode) {
+            error(cur(), msg);
+        }
+        throw new ParseFail(msg, cur());
+    }
+
+    private static final Set<String> MERGE_STOPS = new HashSet<String>(Arrays.asList("WHEN", "DELETE"));
+    /** 식 파싱을 멈출 추가 키워드 (MERGE 의 WHEN/DELETE 등). 괄호 안에서는 적용하지 않는다 */
+    private Set<String> extraStops;
 
     private Statement parseDelete(Statement st) {
         st.kind = StmtKind.DELETE;
@@ -764,6 +963,11 @@ public class SqlParser {
     private WithClause parseWith() {
         WithClause w = new WithClause();
         w.withTok = take();
+        if ((curIs("FUNCTION") || curIs("PROCEDURE")) && at(p + 1) != null && at(p + 1).type == SqlTokenizer.Type.WORD
+                && !isWord(p + 1, "AS")) {
+            // Oracle 12c WITH 절 안 PL/SQL 함수 선언: 지원하지 않으므로 오류 없이 원문 그대로 둔다
+            throw new ParseFail("WITH FUNCTION \uC120\uC5B8\uC740 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC544 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.", cur());
+        }
         do {
             Cte c = new Cte();
             if (curType(SqlTokenizer.Type.COMMA)) {
@@ -790,6 +994,9 @@ public class SqlParser {
             if (c.body.query == null) {
                 error(c.body.open, "WITH \uBE14\uB85D '" + c.name.display() + "' \uC548\uC5D0 SELECT \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
             }
+            if (curIs("SEARCH") || curIs("CYCLE")) {
+                c.tail = parseCteTail();
+            }
             w.ctes.add(c);
         } while (curType(SqlTokenizer.Type.COMMA));
         if (!curIs("SELECT") && !curType(SqlTokenizer.Type.LPAREN)) {
@@ -797,6 +1004,28 @@ public class SqlParser {
             throw new ParseFail("WITH \uB4A4 SELECT", cur());
         }
         return w;
+    }
+
+    /** SEARCH/CYCLE 절: 다음 WITH 블록(', 이름 [(...)] AS (') 이나 본문 SELECT 앞까지 모은다 */
+    private Expr parseCteTail() {
+        Expr e = new Expr();
+        while (cur() != null && !curIs("SELECT") && !curIs("WITH") && cur().type != SqlTokenizer.Type.RPAREN
+                && cur().type != SqlTokenizer.Type.SEMICOLON) {
+            if (curType(SqlTokenizer.Type.COMMA) && at(p + 1) != null
+                    && (at(p + 1).type == SqlTokenizer.Type.WORD || at(p + 1).type == SqlTokenizer.Type.QUOTED_IDENT)
+                    && (isWord(p + 2, "AS") || (at(p + 2) != null && at(p + 2).type == SqlTokenizer.Type.LPAREN))) {
+                break;
+            }
+            if (curType(SqlTokenizer.Type.LPAREN)) {
+                if (looksLikeQuery(p + 1)) {
+                    break;
+                }
+                e.parts.add(parseGroup());
+            } else {
+                e.parts.add(new TokNode(take()));
+            }
+        }
+        return e;
     }
 
     private SelectBlock parseSelectBlock() {
@@ -809,7 +1038,10 @@ public class SqlParser {
             b.quantifier.add(take());
         }
         if (isClauseStart(p) || cur() == null || curType(SqlTokenizer.Type.RPAREN)) {
-            error(cur() == null ? b.selectTok : cur(), "SELECT \uBAA9\uB85D\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
+            // iBatis 조각 'SELECT <include .../>' 처럼 목록이 태그로 이어지는 경우는 오류가 아니다
+            if (!(fragmentMode && cur() == null)) {
+                error(cur() == null ? b.selectTok : cur(), "SELECT \uBAA9\uB85D\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
+            }
         } else {
             parseItemList(b.items, true, false);
         }
@@ -942,6 +1174,11 @@ public class SqlParser {
             it.expr = parseExpr(STOP_COMMA | STOP_CLAUSE);
             if (it.expr.isEmpty()) {
                 SqlTokenizer.Token t = cur();
+                if (fragmentMode && t == null && comma != null) {
+                    // iBatis 조각 끝의 쉼표 ('SELECT A, <isNotEmpty>B</isNotEmpty>'): 다음 항목은 태그 안에 있다
+                    items.add(it);
+                    break;
+                }
                 error(t == null ? lastTok() : t, "\uD56D\uBAA9\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
                 if (t == null || !curType(SqlTokenizer.Type.COMMA)) {
                     throw new ParseFail("\uBE48 \uD56D\uBAA9", t);
@@ -1050,7 +1287,8 @@ public class SqlParser {
             if (n instanceof TokNode) {
                 SqlTokenizer.Token t = ((TokNode) n).tok;
                 if (t.type == SqlTokenizer.Type.DOT || t.type == SqlTokenizer.Type.OUTER_JOIN
-                        || t.isSym("@") || (prevTok != null && (prevTok.type == SqlTokenizer.Type.DOT || prevTok.isSym("@")))) {
+                        || t.isSym("@") || (prevTok != null && (prevTok.type == SqlTokenizer.Type.DOT || prevTok.isSym("@")))
+                        || (t.is("SETS") && prevTok != null && prevTok.is("GROUPING"))) {
                     continuesPrev = true;
                     operand = true;
                 } else if (t.type == SqlTokenizer.Type.WORD) {
@@ -1121,6 +1359,7 @@ public class SqlParser {
                 throw new ParseFail("\uD14C\uC774\uBE14 \uC5C6\uC74C", cur());
             }
             fi.body = parseExpr(STOP_COMMA | STOP_CLAUSE | STOP_JOIN);
+            checkFromBody(fi.body);
             analyzeFromItem(fi);
             if (fi.isJoin()) {
                 if (curIs("ON")) {
@@ -1154,6 +1393,26 @@ public class SqlParser {
                 comma = null;
             } else {
                 break;
+            }
+        }
+    }
+
+    /** FROM 항목 안에 조건(AND/OR/비교 연산자)이 있으면 WHERE/ON 누락으로 본다 (VERSIONS BETWEEN ... AND 는 예외) */
+    private void checkFromBody(Expr body) {
+        boolean versions = false;
+        for (Node n : body.parts) {
+            if (!(n instanceof TokNode)) {
+                continue;
+            }
+            SqlTokenizer.Token t = ((TokNode) n).tok;
+            if (t.is("VERSIONS") || t.is("PERIOD")) {
+                versions = true;
+            }
+            if (!versions && (t.is("AND") || t.is("OR")
+                    || (t.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(t.text)))) {
+                error(t, "FROM \uD56D\uBAA9 \uC548\uC5D0 \uC870\uAC74 '" + t.display()
+                        + "' \uC774 \uC788\uC2B5\uB2C8\uB2E4. WHERE \uB098 ON \uC774 \uBE60\uC84C\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694.");
+                return;
             }
         }
     }
@@ -1317,6 +1576,9 @@ public class SqlParser {
         if ((stop & STOP_SET) != 0 && t.is("SET")) {
             return true;
         }
+        if (extraStops != null && t.type == SqlTokenizer.Type.WORD && extraStops.contains(t.upper())) {
+            return true;
+        }
         return false;
     }
 
@@ -1328,6 +1590,26 @@ public class SqlParser {
         }
         checkCondition(e, kw);
         return e;
+    }
+
+    /** iBatis 조건 조각: 비교 연산자 연속('= =')과 AND/OR 연속만 확인한다 (조각은 목록일 수도 있어 쉼표는 보지 않는다) */
+    private void checkFragmentOperators(Expr e) {
+        List<Node> ps = e.parts;
+        for (int i = 0; i + 1 < ps.size(); i++) {
+            if (!(ps.get(i) instanceof TokNode) || !(ps.get(i + 1) instanceof TokNode)) {
+                continue;
+            }
+            SqlTokenizer.Token t = ((TokNode) ps.get(i)).tok, n = ((TokNode) ps.get(i + 1)).tok;
+            if (t.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(t.text)
+                    && n.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(n.text)) {
+                error(t, "\uBE44\uAD50 \uC5F0\uC0B0\uC790 '" + t.text + "' \uB4A4\uC5D0 \uAC12\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+                return;
+            }
+            if ((t.is("AND") || t.is("OR")) && (n.is("AND") || n.is("OR"))) {
+                error(n, "AND/OR \uAC00 \uC5F0\uC18D\uC73C\uB85C \uB098\uC654\uC2B5\uB2C8\uB2E4.");
+                return;
+            }
+        }
     }
 
     private void checkCondition(Expr e, SqlTokenizer.Token kw) {
@@ -1416,6 +1698,16 @@ public class SqlParser {
     }
 
     private GroupNode parseGroup() {
+        Set<String> save = extraStops;
+        extraStops = null;
+        try {
+            return parseGroupInner();
+        } finally {
+            extraStops = save;
+        }
+    }
+
+    private GroupNode parseGroupInner() {
         GroupNode g = new GroupNode();
         g.open = take();
         if (looksLikeQuery(p)) {
@@ -1657,7 +1949,54 @@ public class SqlParser {
                     out.add(st.hint);
                 }
                 out.addAll(st.targetWords);
-                collectTokens(st.target, out);
+                if (st.multiTok != null) {
+                    out.add(st.multiTok);
+                    for (MultiInto m : st.multi) {
+                        for (SqlTokenizer.Token t : new SqlTokenizer.Token[]{m.whenTok, m.elseTok}) {
+                            if (t != null) {
+                                out.add(t);
+                            }
+                        }
+                        if (m.cond != null) {
+                            collectTokens(m.cond, out);
+                            out.add(m.thenTok);
+                        }
+                        out.add(m.intoTok);
+                        collectTokens(m.target, out);
+                        if (m.columns != null) {
+                            collectTokens(m.columns, out);
+                        }
+                        if (m.valuesTok != null) {
+                            out.add(m.valuesTok);
+                            collectTokens(m.values, out);
+                        }
+                    }
+                }
+                if (st.target != null) {
+                    collectTokens(st.target, out);
+                }
+                if (st.kind == StmtKind.MERGE) {
+                    out.add(st.usingTok);
+                    collectTokens(st.source, out);
+                    out.add(st.onTok);
+                    collectTokens(st.onCond, out);
+                    for (MergeWhen w : st.merges) {
+                        out.addAll(w.head);
+                        out.add(w.actionTok);
+                        if (w.insertColumns != null) {
+                            collectTokens(w.insertColumns, out);
+                        }
+                        if (w.valuesTok != null) {
+                            out.add(w.valuesTok);
+                            collectTokens(w.values, out);
+                        }
+                        collectBlockTokens(w.block, out);
+                        if (w.deleteTok != null) {
+                            out.add(w.deleteTok);
+                            collectBlockTokens(w.deleteBlock, out);
+                        }
+                    }
+                }
                 if (st.insertColumns != null) {
                     collectTokens(st.insertColumns, out);
                 }
