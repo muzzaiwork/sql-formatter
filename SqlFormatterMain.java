@@ -8,9 +8,11 @@ import java.io.OutputStreamWriter;
 import java.io.PrintStream;
 import java.io.Writer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 전체 처리 순서 (요구사항의 "처리 순서")
@@ -91,6 +93,205 @@ public class SqlFormatterMain {
     }
 
     public static Report process(String input, TableSpec spec, List<String> traceColumns) {
+        return process(input, spec, traceColumns, false);
+    }
+
+    /**
+     * addSchema=true 이고 명세에 SCHEMA.TABLE 로 적힌 테이블이 있으면, 쿼리의 테이블명 앞에 스키마를 붙여 정렬한다.
+     * (WITH 이름, 이미 스키마가 붙은 이름, 함수 인자 안의 FROM 은 건드리지 않는다)
+     * 원본에 오류가 있거나, 붙인 결과가 해석·검증에 실패하면 원본 그대로 정렬한다.
+     */
+    public static Report process(String input, TableSpec spec, List<String> traceColumns, boolean addSchema) {
+        Report base = processCore(input, spec, traceColumns);
+        if (!addSchema || spec == null || !spec.hasSchemas() || base.hasErrors) {
+            return base;
+        }
+        List<String> changes = new ArrayList<String>();
+        String withSchema;
+        try {
+            withSchema = addSchemas(input, base.ibatis, spec, changes);
+        } catch (RuntimeException e) {
+            return base;
+        }
+        if (changes.isEmpty() || withSchema.equals(input)) {
+            return base;
+        }
+        Report r = processCore(withSchema, spec, traceColumns);
+        String note;
+        if (r.hasErrors || !r.verified) {
+            r = base;
+            note = "- [\uACBD\uACE0] \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC774\uBA74 \uD574\uC11D\u00B7\uAC80\uC99D\uC5D0 \uC2E4\uD328\uD574 \uC6D0\uBCF8 \uADF8\uB300\uB85C \uC815\uB82C\uD588\uC2B5\uB2C8\uB2E4.\n";
+        } else {
+            note = "\uC2A4\uD0A4\uB9C8 \uBD99\uC784(\uBA85\uC138 \uAE30\uC900): " + summarize(changes) + "\n";
+        }
+        r.log = insertAfterFirstLine(r.log, note);
+        r.text = insertAfterFirstLine(r.text, note);
+        return r;
+    }
+
+    private static String insertAfterFirstLine(String s, String line) {
+        if (s == null) {
+            return line;
+        }
+        int nl = s.indexOf('\n');
+        return nl < 0 ? s + "\n" + line : s.substring(0, nl + 1) + line + s.substring(nl + 1);
+    }
+
+    /** "TB_ACCT \u2192 BIZSB.TB_ACCT (2\uacf3), ..." */
+    private static String summarize(List<String> changes) {
+        java.util.Map<String, Integer> cnt = new java.util.LinkedHashMap<String, Integer>();
+        for (String c : changes) {
+            cnt.put(c, cnt.containsKey(c) ? cnt.get(c) + 1 : 1);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> e : cnt.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append(", ");
+            }
+            sb.append(e.getKey());
+            if (e.getValue() > 1) {
+                sb.append(" (").append(e.getValue()).append("\uACF3)");
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 테이블 자리를 정하는 상태 (괄호마다 하나) */
+    private static final class SchemaFrame {
+        boolean query;   // SELECT 서브쿼리 괄호(또는 맨 바깥)인지. 함수 괄호(EXTRACT(x FROM y) 등)는 false
+        boolean inFrom;  // FROM 목록 안(쉼표 다음도 테이블)
+    }
+
+    private static final java.util.Set<String> FROM_END = new java.util.HashSet<String>(Arrays.asList(
+            "WHERE", "GROUP", "ORDER", "CONNECT", "START", "HAVING", "UNION", "MINUS", "INTERSECT", "EXCEPT", "SELECT",
+            "SET", "VALUES", "MODEL", "PIVOT", "UNPIVOT", "WINDOW", "FETCH", "OFFSET", "FOR", "RETURNING", "WHEN"));
+
+    /**
+     * 명세의 스키마를 테이블명 앞에 붙인 입력을 만든다. changes 에 "TB \u2192 SCH.TB" 를 담는다.
+     * 일반 SQL 은 전체를, iBatis 는 태그 사이 SQL(텍스트·CDATA)만 순서대로 이어 읽어 원문 위치에 끼워 넣는다.
+     */
+    static String addSchemas(String input, boolean ibatis, TableSpec spec, List<String> changes) {
+        List<SqlTokenizer.Token> toks = new ArrayList<SqlTokenizer.Token>();
+        List<Integer> base = new ArrayList<Integer>();
+        if (ibatis) {
+            IbatisFormatter.XNode root = new IbatisFormatter().parse(input, new ArrayList<SqlTokenizer.Issue>());
+            collectSqlTokens(root, input, toks, base);
+        } else {
+            for (SqlTokenizer.Token t : new SqlTokenizer(input).run()) {
+                toks.add(t);
+                base.add(0);
+            }
+        }
+        // 의미 있는 토큰만 (주석 제외)
+        List<SqlTokenizer.Token> sig = new ArrayList<SqlTokenizer.Token>();
+        List<Integer> off = new ArrayList<Integer>();
+        for (int i = 0; i < toks.size(); i++) {
+            SqlTokenizer.Token t = toks.get(i);
+            if (t.isComment() || t.type == SqlTokenizer.Type.HINT || t.start < 0) {
+                continue;
+            }
+            sig.add(t);
+            off.add(base.get(i) + t.start);
+        }
+        // WITH 이름(name AS ( ... ) 은 테이블이 아니다
+        java.util.Set<String> ctes = new java.util.HashSet<String>();
+        for (int i = 0; i + 2 < sig.size(); i++) {
+            if (sig.get(i).type == SqlTokenizer.Type.WORD && sig.get(i + 1).is("AS") && sig.get(i + 2).type == SqlTokenizer.Type.LPAREN) {
+                ctes.add(sig.get(i).text.toUpperCase(Locale.ROOT));
+            }
+        }
+        List<int[]> ins = new ArrayList<int[]>(); // {offset, sig index}
+        List<SchemaFrame> stack = new ArrayList<SchemaFrame>();
+        SchemaFrame top = new SchemaFrame();
+        top.query = true;
+        stack.add(top);
+        boolean expect = false;
+        for (int i = 0; i < sig.size(); i++) {
+            SqlTokenizer.Token t = sig.get(i);
+            SqlTokenizer.Token prev = i > 0 ? sig.get(i - 1) : null;
+            SqlTokenizer.Token next = i + 1 < sig.size() ? sig.get(i + 1) : null;
+            SchemaFrame f = stack.get(stack.size() - 1);
+            if (t.type == SqlTokenizer.Type.LPAREN) {
+                SchemaFrame nf = new SchemaFrame();
+                nf.query = next != null && (next.is("SELECT") || next.is("WITH"));
+                stack.add(nf);
+                expect = false;
+                continue;
+            }
+            if (t.type == SqlTokenizer.Type.RPAREN) {
+                if (stack.size() > 1) {
+                    stack.remove(stack.size() - 1);
+                }
+                expect = false;
+                continue;
+            }
+            if (t.type == SqlTokenizer.Type.SEMICOLON) {
+                stack.clear();
+                stack.add(top);
+                top.inFrom = false;
+                expect = false;
+                continue;
+            }
+            if (expect) {
+                expect = false;
+                if (t.type == SqlTokenizer.Type.WORD && t.text.indexOf('.') < 0
+                        && (prev == null || prev.type != SqlTokenizer.Type.DOT)
+                        && (next == null || next.type != SqlTokenizer.Type.DOT)) {
+                    String name = t.text.toUpperCase(Locale.ROOT);
+                    String sch = spec.schemaOf(name);
+                    if (sch != null && !ctes.contains(name)) {
+                        ins.add(new int[]{off.get(i), i});
+                        changes.add(name + " \u2192 " + sch + "." + name);
+                    }
+                    continue;
+                }
+            }
+            if (t.type == SqlTokenizer.Type.COMMA) {
+                expect = f.inFrom;
+                continue;
+            }
+            if (t.type != SqlTokenizer.Type.WORD) {
+                continue;
+            }
+            String w = t.text.toUpperCase(Locale.ROOT);
+            if (w.equals("FROM")) {
+                if (f.query) {
+                    f.inFrom = true;
+                    expect = true;
+                }
+            } else if (w.equals("JOIN") || w.equals("INTO") || w.equals("UPDATE") || w.equals("USING")) {
+                expect = f.query;
+            } else if (FROM_END.contains(w)) {
+                f.inFrom = false;
+            }
+        }
+        StringBuilder sb = new StringBuilder(input);
+        for (int k = ins.size() - 1; k >= 0; k--) {
+            int[] x = ins.get(k);
+            String name = sig.get(x[1]).text;
+            String sch = spec.schemaOf(name);
+            boolean lower = name.equals(name.toLowerCase(Locale.ROOT));
+            sb.insert(x[0], (lower ? sch.toLowerCase(Locale.ROOT) : sch) + ".");
+        }
+        return sb.toString();
+    }
+
+    /** iBatis 문서에서 태그 사이 SQL 토큰을 문서 순서대로 모은다 (base: 토큰 위치를 원문 위치로 옮길 값) */
+    private static void collectSqlTokens(IbatisFormatter.XNode n, String src, List<SqlTokenizer.Token> toks, List<Integer> base) {
+        if ((n.kind == IbatisFormatter.Kind.TEXT || n.kind == IbatisFormatter.Kind.CDATA) && n.text != null
+                && n.start >= 0 && src.startsWith(n.text, n.start)) {
+            for (SqlTokenizer.Token t : new SqlTokenizer(n.text).run()) {
+                toks.add(t);
+                base.add(n.start);
+            }
+            return;
+        }
+        for (IbatisFormatter.XNode c : n.children) {
+            collectSqlTokens(c, src, toks, base);
+        }
+    }
+
+    static Report processCore(String input, TableSpec spec, List<String> traceColumns) {
         Report rep = new Report();
         SqlFormatter.Options opt = new SqlFormatter.Options();
         opt.spec = spec;
@@ -301,10 +502,13 @@ public class SqlFormatterMain {
         String specFile = null, outFile = null, inFile = null, enc = "UTF-8";
         List<String> traces = new ArrayList<String>();
         boolean analyze = false;
+        boolean schema = false;
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
             if (a.equals("-analyze")) {
                 analyze = true;
+            } else if (a.equals("-schema")) {
+                schema = true;
             } else if (a.equals("-spec") && i + 1 < args.length) {
                 specFile = args[++i];
             } else if (a.equals("-trace") && i + 1 < args.length) {
@@ -322,7 +526,7 @@ public class SqlFormatterMain {
         }
         String input = inFile == null ? readAll(System.in, enc) : readAll(new FileInputStream(inFile), enc);
         TableSpec spec = specFile == null ? null : TableSpec.fromFile(new File(specFile), enc);
-        Report rep = process(input, spec, traces);
+        Report rep = process(input, spec, traces, schema);
         if (analyze && rep.analysis != null) {
             rep.text = rep.text + "\n[\uAD6C\uC870\u00B7\uC870\uC778 \uBD84\uC11D]\n" + rep.analysis.toText();
         }
@@ -345,8 +549,9 @@ public class SqlFormatterMain {
     }
 
     private static void usage() {
-        System.out.println("\uC0AC\uC6A9\uBC95: java SqlFormatterMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-analyze] [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
+        System.out.println("\uC0AC\uC6A9\uBC95: java SqlFormatterMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-analyze] [-schema] [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
         System.out.println("  -analyze : \uAD6C\uC870 \uAC1C\uC694\u00B7\uC870\uC778 \uC694\uC57D\u00B7\uC870\uC778 \uC704\uD5D8\uC744 \uB4A4\uC5D0 \uBD99\uC785\uB2C8\uB2E4.");
+        System.out.println("  -schema  : \uBA85\uC138\uC5D0 SCHEMA.TABLE \uB85C \uC801\uD78C \uD14C\uC774\uBE14\uC740 \uCFFC\uB9AC\uC758 \uD14C\uC774\uBE14\uBA85 \uC55E\uC5D0 \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC785\uB2C8\uB2E4.");
         System.out.println("  SQL \uD30C\uC77C\uC744 \uC8FC\uC9C0 \uC54A\uC73C\uBA74 \uD45C\uC900 \uC785\uB825\uC5D0\uC11C \uC77D\uC2B5\uB2C8\uB2E4.");
         System.out.println("  \uBA85\uC138 \uD615\uC2DD: \uD14C\uC774\uBE14,\uCEEC\uB7FC,\uC124\uBA85 (CSV/TSV/\uACF5\uBC31). \uD14C\uC774\uBE14 \uC124\uBA85\uC740 \uCEEC\uB7FC\uC744 \uBE44\uC6C1\uB2C8\uB2E4: EMP,,\uC0AC\uC6D0");
     }

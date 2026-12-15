@@ -110,6 +110,7 @@ EMP,,사원            ← 컬럼을 비우면 테이블 설명
 EMP,EMP_ID,사원ID
 EMP.EMP_NM 사원명    ← 점 표기 + 공백 구분도 가능
 SALARY	SAL	급여     ← 탭 구분도 가능
+BIZSB.TB_ACCT,ACCT_NO,계좌번호  ← 스키마.테이블 로 적으면 스키마도 기억(-schema / GUI 체크박스로 정렬 시 붙임)
 ```
 
 명세가 있으면 다음을 합니다.

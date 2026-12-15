@@ -67,11 +67,17 @@ public class SpecEditor {
     /** 테이블 하나: 이름(대문자), 설명, 컬럼 목록 [컬럼명, 설명] */
     static final class Tbl {
         String name;
+        String schema = ""; // 스키마(OWNER). 비어 있으면 모름 → 정렬할 때 붙이지 않는다
         String desc = "";
         final List<String[]> cols = new ArrayList<String[]>();
 
         Tbl(String name) {
             this.name = name;
+        }
+
+        /** 저장·명세용 이름: 스키마가 있으면 SCHEMA.TABLE */
+        String fullName() {
+            return schema.isEmpty() ? name : schema + "." + name;
         }
 
         String[] findCol(String c) {
@@ -122,6 +128,10 @@ public class SpecEditor {
 
     Tbl findTable(String name) {
         String key = name.toUpperCase(Locale.ROOT);
+        if (!key.startsWith("\"") && key.lastIndexOf('.') > 0) {
+            key = key.substring(key.lastIndexOf('.') + 1); // SCHEMA.TABLE 로 찾아도 테이블로 찾는다
+            name = name.substring(name.lastIndexOf('.') + 1);
+        }
         Tbl t = index.get(key);
         if (t != null && indexedSize == tables.size() && t.name.equalsIgnoreCase(name)) {
             return t;
@@ -135,6 +145,22 @@ public class SpecEditor {
     }
 
     Tbl getOrAddTable(String name) {
+        // SCHEMA.TABLE 로 들어오면 스키마를 따로 기억하고 테이블은 이름으로만 찾는다
+        String raw = name == null ? "" : name.trim();
+        String sch = "";
+        int dot = raw.startsWith("\"") ? -1 : raw.lastIndexOf('.');
+        if (dot > 0) {
+            sch = normName(raw.substring(0, dot));
+            raw = raw.substring(dot + 1);
+        }
+        Tbl t = getOrAddBare(raw);
+        if (!sch.isEmpty()) {
+            t.schema = sch;
+        }
+        return t;
+    }
+
+    private Tbl getOrAddBare(String name) {
         String n = normName(name);
         Tbl t = findTable(n);
         if (t == null) {
@@ -189,12 +215,13 @@ public class SpecEditor {
     public TableSpec buildSpec() {
         StringBuilder tsv = new StringBuilder();
         for (Tbl t : tables) {
-            if (!t.desc.isEmpty()) {
-                tsv.append(t.name).append("\t\t").append(clean(t.desc)).append('\n');
+            String n = t.fullName();
+            if (!t.desc.isEmpty() || !t.schema.isEmpty()) {
+                tsv.append(n).append("\t\t").append(clean(t.desc)).append('\n'); // 설명이 없어도 스키마는 넘긴다
             }
             for (String[] c : t.cols) {
                 if (!c[1].isEmpty()) {
-                    tsv.append(t.name).append('\t').append(c[0]).append('\t').append(clean(c[1])).append('\n');
+                    tsv.append(n).append('\t').append(c[0]).append('\t').append(clean(c[1])).append('\n');
                 }
             }
         }
@@ -271,9 +298,10 @@ public class SpecEditor {
         BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f), "UTF-8"));
         try {
             for (Tbl t : tables) {
-                bw.write(t.name + "\t\t" + clean(t.desc) + "\n");
+                String n = t.fullName();
+                bw.write(n + "\t\t" + clean(t.desc) + "\n");
                 for (String[] c : t.cols) {
-                    bw.write(t.name + "\t" + c[0] + "\t" + clean(c[1]) + "\n");
+                    bw.write(n + "\t" + c[0] + "\t" + clean(c[1]) + "\n");
                 }
             }
         } finally {
@@ -831,14 +859,14 @@ public class SpecEditor {
     }
 
     private final class TblModel extends AbstractTableModel {
-        private final String[] names = {"\ud14c\uc774\ube14", "\ud14c\uc774\ube14 \uc124\uba85", "\uceec\ub7fc \uc218"};
+        private final String[] names = {"\ud14c\uc774\ube14", "\uc2a4\ud0a4\ub9c8", "\ud14c\uc774\ube14 \uc124\uba85", "\uceec\ub7fc \uc218"};
 
         public int getRowCount() {
             return tables.size();
         }
 
         public int getColumnCount() {
-            return 3;
+            return 4;
         }
 
         public String getColumnName(int c) {
@@ -847,11 +875,11 @@ public class SpecEditor {
 
         public Object getValueAt(int r, int c) {
             Tbl t = tables.get(r);
-            return c == 0 ? t.name : c == 1 ? t.desc : String.valueOf(t.cols.size());
+            return c == 0 ? t.name : c == 1 ? t.schema : c == 2 ? t.desc : String.valueOf(t.cols.size());
         }
 
         public boolean isCellEditable(int r, int c) {
-            return c < 2;
+            return c < 3;
         }
 
         public void setValueAt(Object v, int r, int c) {
@@ -869,6 +897,8 @@ public class SpecEditor {
                 }
                 t.name = n;
                 indexedSize = -1;
+            } else if (c == 1) {
+                t.schema = s.isEmpty() ? "" : normName(s);
             } else {
                 t.desc = s;
             }
@@ -987,9 +1017,10 @@ public class SpecEditor {
         tblTable = new JTable(tblModel);
         tblTable.setRowHeight(22);
         tblTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        tblTable.getColumnModel().getColumn(0).setPreferredWidth(150);
-        tblTable.getColumnModel().getColumn(1).setPreferredWidth(150);
-        tblTable.getColumnModel().getColumn(2).setPreferredWidth(50);
+        tblTable.getColumnModel().getColumn(0).setPreferredWidth(140);
+        tblTable.getColumnModel().getColumn(1).setPreferredWidth(70);
+        tblTable.getColumnModel().getColumn(2).setPreferredWidth(130);
+        tblTable.getColumnModel().getColumn(3).setPreferredWidth(45);
         tblTable.getSelectionModel().setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         tblTable.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
             public void valueChanged(ListSelectionEvent e) {
@@ -1273,10 +1304,12 @@ public class SpecEditor {
         String own = schema == null ? "" : schema.trim().toUpperCase(Locale.ROOT).replace("'", "");
         boolean all = !own.isEmpty();
         StringBuilder sb = new StringBuilder();
+        // 스키마를 적으면 OWNER.TABLE_NAME 으로 꺼내 명세에 스키마까지 함께 들어가게 한다
+        String tn = all ? "OWNER || '.' || TABLE_NAME AS TABLE_NAME" : "TABLE_NAME";
         if (tableMode) {
-            sb.append("SELECT TABLE_NAME, COMMENTS\n  FROM ").append(all ? "ALL_TAB_COMMENTS" : "USER_TAB_COMMENTS").append('\n');
+            sb.append("SELECT ").append(tn).append(", COMMENTS\n  FROM ").append(all ? "ALL_TAB_COMMENTS" : "USER_TAB_COMMENTS").append('\n');
         } else {
-            sb.append("SELECT TABLE_NAME, COLUMN_NAME, COMMENTS\n  FROM ").append(all ? "ALL_COL_COMMENTS" : "USER_COL_COMMENTS").append('\n');
+            sb.append("SELECT ").append(tn).append(", COLUMN_NAME, COMMENTS\n  FROM ").append(all ? "ALL_COL_COMMENTS" : "USER_COL_COMMENTS").append('\n');
         }
         sb.append(all ? " WHERE OWNER = '" + own + "'\n" : " WHERE 1 = 1\n");
         sb.append("-- AND TABLE_NAME LIKE 'TB_%'   -- \ud544\uc694\ud55c \ud14c\uc774\ube14\ub9cc \uac00\uc838\uc624\ub824\uba74 \uc8fc\uc11d\uc744 \ud480\uace0 \uace0\uce58\uc138\uc694\n");
@@ -1289,7 +1322,7 @@ public class SpecEditor {
         JPanel g = new JPanel(new BorderLayout(4, 4));
         g.setBorder(BorderFactory.createTitledBorder("DB \uc5d0\uc11c \ud55c \ubc88\uc5d0 \uac00\uc838\uc624\uae30 (\ucd94\ucc9c)"));
         g.add(new JLabel("<html>1) \uc624\ub978\ucabd <b>[\ucffc\ub9ac \ubcf5\uc0ac]</b> \ubc84\ud2bc\uc73c\ub85c \uc544\ub798 \ucffc\ub9ac\ub97c \ubcf5\uc0ac\ud574 SQL Developer\u00b7Toad\u00b7Orange \uc5d0\uc11c \uc2e4\ud589\ud569\ub2c8\ub2e4. "
-                + "\ub2e4\ub978 \uc2a4\ud0a4\ub9c8 \ud14c\uc774\ube14\uc774\uba74 \uc2a4\ud0a4\ub9c8\ub97c \uc801\uc73c\uc138\uc694(\ube44\uc6b0\uba74 \ub0b4 \uacc4\uc815 \ud14c\uc774\ube14).<br>"
+                + "\uc2a4\ud0a4\ub9c8\ub97c \uc801\uc73c\uba74 \uadf8 \uc2a4\ud0a4\ub9c8 \ud14c\uc774\ube14\uc744 <b>\uc2a4\ud0a4\ub9c8.\ud14c\uc774\ube14</b> \ub85c \uac00\uc838\uc640, \uc815\ub82c\ud560 \ub54c \ud14c\uc774\ube14\uba85 \uc55e\uc5d0 \uc2a4\ud0a4\ub9c8\ub97c \ubd99\uc77c \uc218 \uc788\uc2b5\ub2c8\ub2e4(\ube44\uc6b0\uba74 \ub0b4 \uacc4\uc815 \ud14c\uc774\ube14, \uc2a4\ud0a4\ub9c8 \uc5c6\uc774).<br>"
                 + "2) \uacb0\uacfc \uadf8\ub9ac\ub4dc\ub97c \ud55c \ubc88 \ud074\ub9ad \u2192 <b>Ctrl+A</b>(\uc804\uccb4 \uc120\ud0dd) \u2192 <b>Ctrl+C</b>. \uc81c\ubaa9\uc904\uc740 \ud568\uaed8 \ubcf5\uc0ac\ub3fc\ub3c4 \ub429\ub2c8\ub2e4. "
                 + (tableMode ? "" : "TABLE_NAME \uc5f4\uc774 \uc788\uc73c\uba74 \ud14c\uc774\ube14\ub3c4 \uc790\ub3d9\uc73c\ub85c \ub4f1\ub85d\ub429\ub2c8\ub2e4(\ud558\ub098\uc529 \ucd94\uac00\ud560 \ud544\uc694 \uc5c6\uc74c).")
                 + "</html>"), BorderLayout.NORTH);

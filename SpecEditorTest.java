@@ -101,6 +101,22 @@ public class SpecEditorTest {
         check("DB \uc870\ud68c \ucffc\ub9ac", SpecEditor.dbQuery(false, "").contains("FROM USER_COL_COMMENTS")
                 && SpecEditor.dbQuery(false, "bizsb").contains("FROM ALL_COL_COMMENTS\n WHERE OWNER = 'BIZSB'")
                 && SpecEditor.dbQuery(true, "").startsWith("SELECT TABLE_NAME, COMMENTS\n  FROM USER_TAB_COMMENTS"));
+        check("DB \uc870\ud68c \ucffc\ub9ac: \uc2a4\ud0a4\ub9c8 \ubd99\uc5ec \uaebc\ub0c4", SpecEditor.dbQuery(false, "bizsb").startsWith("SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, COLUMN_NAME"));
+        // 스키마: OWNER.TABLE_NAME 결과를 붙여넣으면 스키마를 기억하고, 저장·복원·명세에 이어진다
+        SpecEditor es = new SpecEditor(null, null);
+        List<String[]> srows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\nBIZSB.TB_ACCT\tBAL\t\uc794\uc561\nTB_X\tC\t\uc124\uba85\n");
+        SpecEditor.Guess sg = SpecEditor.guess(srows, false);
+        int[] sc = es.apply(srows, sg, false, null);
+        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc5ec\ub123\uae30", sc[0] == 2 && "BIZSB".equals(es.findTable("TB_ACCT").schema)
+                && es.findTable("BIZSB.TB_ACCT") == es.findTable("TB_ACCT") && es.findTable("TB_X").schema.isEmpty());
+        File sf = File.createTempFile("spec", ".tsv");
+        es.save(sf);
+        SpecEditor es2 = new SpecEditor(null, null);
+        es2.load(sf);
+        sf.delete();
+        TableSpec ss = es2.buildSpec();
+        check("\uc2a4\ud0a4\ub9c8 \uc800\uc7a5/\ubcf5\uc6d0/\uba85\uc138", "BIZSB".equals(es2.findTable("TB_ACCT").schema) && ss != null
+                && "BIZSB".equals(ss.schemaOf("TB_ACCT")) && ss.schemaOf("TB_X") == null && "\uc794\uc561".equals(ss.columnDesc("TB_ACCT", "BAL")));
         System.out.println("SpecEditorTest: \uc131\uacf5 " + pass + " / \uc2e4\ud328 " + fail);
         if (fail > 0) {
             System.exit(1);

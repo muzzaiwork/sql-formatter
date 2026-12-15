@@ -30,6 +30,8 @@ public class TableSpec {
     private final Map<String, String> tableDesc = new LinkedHashMap<String, String>();
     /** 테이블명(대문자) → (컬럼명(대문자) → 설명) */
     private final Map<String, Map<String, String>> columns = new LinkedHashMap<String, Map<String, String>>();
+    /** 테이블명(대문자) → 스키마(대문자). 명세에 SCHEMA.TABLE 로 적힌 테이블만 */
+    private final Map<String, String> schemas = new LinkedHashMap<String, String>();
     private final List<String> warnings = new ArrayList<String>();
 
     public static TableSpec fromString(String text) {
@@ -67,8 +69,18 @@ public class TableSpec {
                 continue;
             }
             String[] f = splitLine(t);
+            if (line.indexOf('\t') >= 0) {
+                // 탭 구분은 줄 끝의 빈 칸까지 그대로 나눈다(trim 하면 "SCH.TB\t\t" 가 공백 구분으로 잘못 읽힘)
+                String[] tp = line.split("\t", -1);
+                f = tp.length == 2 || (tp.length >= 3 && !tp[2].trim().isEmpty()) ? splitLine(stripEnds(line)) : null;
+            }
             if (f == null && line.indexOf('\t') >= 0) {
-                continue; // 설명이 빈 탭 구분 줄(명세 편집기에 등록만 해 둔 항목): 주석으로 쓸 내용이 없으므로 건너뜀
+                // 설명이 빈 탭 구분 줄(명세 편집기에 등록만 해 둔 항목): 주석으로 쓸 내용은 없지만 스키마는 기억한다
+                String tf = line.split("\t", -1)[0].trim().toUpperCase(Locale.ROOT);
+                if (tf.lastIndexOf('.') > 0 && !tf.startsWith("\"")) {
+                    rememberSchema(tf);
+                }
+                continue;
             }
             if (f == null) {
                 warnings.add("\uBA85\uC138 " + no + "\uBC88\uC9F8 \uC904\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: " + t);
@@ -79,6 +91,9 @@ public class TableSpec {
             String desc = f[2].trim();
             if (no == 1 && (table.equals("TABLE") || table.equals("TABLE_NAME") || table.startsWith("\uD14C\uC774\uBE14"))) {
                 continue; // 헤더
+            }
+            if (table.lastIndexOf('.') > 0 && !table.startsWith("\"")) {
+                table = rememberSchema(table); // SCHEMA.TABLE → 스키마 기억, 테이블명만 남김
             }
             if (table.isEmpty()) {
                 warnings.add("\uBA85\uC138 " + no + "\uBC88\uC9F8 \uC904\uC5D0 \uD14C\uC774\uBE14\uBA85\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
@@ -93,6 +108,25 @@ public class TableSpec {
                 columns.get(table).put(col, desc);
             }
         }
+    }
+
+    /** 줄 앞뒤의 공백(탭 제외)만 지운다 */
+    private static String stripEnds(String line) {
+        return line.replaceAll("^ +| +$", "");
+    }
+
+    /** "SCHEMA.TABLE" 의 스키마를 기억하고 테이블명을 돌려준다 */
+    private String rememberSchema(String full) {
+        int d = full.lastIndexOf('.');
+        String table = full.substring(d + 1);
+        String sch = full.substring(0, d).trim();
+        if (!table.isEmpty() && !sch.isEmpty()) {
+            schemas.put(table, sch);
+            if (!columns.containsKey(table)) {
+                columns.put(table, new LinkedHashMap<String, String>());
+            }
+        }
+        return table;
     }
 
     /** 한 줄을 [테이블, 컬럼, 설명] 으로 나눈다. */
@@ -110,7 +144,7 @@ public class TableSpec {
             String[] ws = t.split("\\s+", 3);
             parts = new ArrayList<String>();
             if (ws[0].indexOf('.') > 0) {
-                int i = ws[0].indexOf('.');
+                int i = ws[0].lastIndexOf('.'); // SCHEMA.TABLE.COLUMN 도 마지막 점에서 나눈다
                 parts.add(ws[0].substring(0, i));
                 parts.add(ws[0].substring(i + 1));
                 parts.add(ws.length > 1 ? t.substring(ws[0].length()).trim() : "");
@@ -122,7 +156,7 @@ public class TableSpec {
         }
         if (parts.size() == 2 && parts.get(0).indexOf('.') > 0) {
             String a = parts.get(0);
-            int i = a.indexOf('.');
+            int i = a.lastIndexOf('.');
             List<String> np = new ArrayList<String>();
             np.add(a.substring(0, i));
             np.add(a.substring(i + 1));
@@ -185,6 +219,15 @@ public class TableSpec {
         return columns.isEmpty();
     }
 
+    /** 명세에 적힌 테이블의 스키마. 없으면 null */
+    public String schemaOf(String table) {
+        return schemas.get(key(table));
+    }
+
+    public boolean hasSchemas() {
+        return !schemas.isEmpty();
+    }
+
     public boolean hasTable(String table) {
         return columns.containsKey(key(table));
     }
@@ -229,11 +272,12 @@ public class TableSpec {
         List<String[]> rows = new ArrayList<String[]>();
         for (Map.Entry<String, Map<String, String>> te : columns.entrySet()) {
             String table = te.getKey();
-            if (tableDesc.containsKey(table)) {
-                rows.add(new String[]{table, "", tableDesc.get(table)});
+            String full = schemas.containsKey(table) ? schemas.get(table) + "." + table : table; // 스키마도 함께 넘긴다
+            if (tableDesc.containsKey(table) || (schemas.containsKey(table) && te.getValue().isEmpty())) {
+                rows.add(new String[]{full, "", tableDesc.containsKey(table) ? tableDesc.get(table) : ""});
             }
             for (Map.Entry<String, String> ce : te.getValue().entrySet()) {
-                rows.add(new String[]{table, ce.getKey(), ce.getValue()});
+                rows.add(new String[]{full, ce.getKey(), ce.getValue()});
             }
         }
         // columns 에 없이 tableDesc 에만 있는 경우(이론상 드묾)도 포함

@@ -63,6 +63,19 @@ public class MainTest {
                 null, java.util.Arrays.asList("amt"));
         check("iBatis isEqual \uC815\uB82C \uC120\uD0DD", !rep.traceExtracts.isEmpty());
 
+        // 명세의 스키마를 테이블명 앞에 붙여 정렬 (WITH 이름·이미 붙은 스키마·함수 안 FROM 은 그대로)
+        TableSpec sspec = TableSpec.fromString("BIZSB.TB_ACCT\t\t\uacc4\uc88c\nBIZSB.TB_CUST\t\t\n");
+        rep = SqlFormatterMain.process("with tb_cust as (select * from tb_acct) select extract(year from d) y from tb_cust c join bizsb.tb_acct a on 1 = 1",
+                sspec, null, true);
+        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc774\uae30", rep.verified && rep.formatted.contains("FROM BIZSB.TB_ACCT  -- ")
+                && rep.formatted.contains("FROM TB_CUST C") && rep.formatted.contains("JOIN BIZSB.TB_ACCT A") && !rep.formatted.contains("BIZSB.BIZSB")
+                && rep.log.contains("TB_ACCT \u2192 BIZSB.TB_ACCT"));
+        rep = SqlFormatterMain.process("<select id=\"q\">select a.x from tb_acct a <isNotEmpty prepend=\"where\" property=\"p\">a.k in (select k from tb_cust)</isNotEmpty></select>",
+                sspec, null, true);
+        check("iBatis \uc2a4\ud0a4\ub9c8 \ubd99\uc774\uae30", rep.verified && rep.formatted.contains("FROM BIZSB.TB_ACCT A") && rep.formatted.contains("FROM BIZSB.TB_CUST)"));
+        rep = SqlFormatterMain.process("select a.x from tb_acct a", sspec, null, false);
+        check("\uc2a4\ud0a4\ub9c8 \ub044\uba74 \uadf8\ub300\ub85c", rep.formatted.contains("FROM TB_ACCT A"));
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
