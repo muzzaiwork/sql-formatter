@@ -1,0 +1,622 @@
+# 컬럼 추적 예시 모음 (복잡한 iBatis 케이스)
+
+추적 컬럼을 넣으면 **그 컬럼 값과 행(건수)에 영향을 주는 부분만 남긴 축약 쿼리**가 나옵니다. 아래는 실무에서 자주 보는 복잡한 형태 13가지를 실제로 돌린 입력과 결과입니다. 결과는 프로그램 출력을 그대로 붙였습니다.
+
+공통 규칙
+- 남기는 것: 추적 컬럼을 만드는 식, 그 식이 거쳐 가는 WITH·인라인 뷰의 컬럼, 행을 정하는 FROM/JOIN/WHERE/GROUP BY/HAVING/CONNECT BY, 페이징용 ORDER BY
+- 빼는 것: 추적 컬럼과 상관없는 SELECT 컬럼, 어디에서도 안 쓰이는 WITH 항목, 최종 ORDER BY
+- iBatis 동적 태그는 모두 참으로 펼칩니다. 단 동시에 참일 수 없는 태그(`isEmpty`/`isNotEmpty`, 같은 property 의 다른 값 `isEqual`)는 한쪽만 넣습니다.
+- 바인드(`#이름#`, `$이름$`)와 `&gt;` 같은 표기는 입력 그대로 둡니다.
+- 컬럼을 줄이면 결과가 바뀔 수 있는 곳(DISTINCT, UNION 중복 제거, `IN (SELECT * ...)` 처럼 위치로 쓰이는 `*`, `$치환$` 이 컬럼 자리에 있을 때)은 줄이지 않고 주석으로 알립니다.
+
+| # | 케이스 | 추적 컬럼 |
+|---|---|---|
+| 1 | WITH 집계 + 동적 조건 + 여러 LEFT JOIN | `tot_fee` |
+| 2 | ROWNUM 페이징 + `SELECT *` + `ORDER BY $sortCol$` | `cust_nm` |
+| 3 | UNION ALL 세 갈래 + 갈래마다 동적 조건 | `amt` |
+| 4 | 추적 컬럼이 스칼라 서브쿼리 | `last_login` |
+| 5 | CASE 가 WITH 두 개의 값을 섞어 쓰는 경우 + CASE 중간의 동적 조건 | `grade` |
+| 6 | 3단 중첩 인라인 뷰 + 단계마다 이름이 바뀌는 계산 | `final_amt` |
+| 7 | `T.*` 를 꺼내는 인라인 뷰 + `isNotEmpty`/`isEmpty` 짝 | `bal_amt` |
+| 8 | GROUP BY + 동적 HAVING | `cnt` |
+| 9 | 최종 SELECT 가 DISTINCT | `br_nm` |
+| 10 | INSERT ... SELECT 에서 INSERT 컬럼 이름으로 추적 | `tot` |
+| 11 | 동적 EXISTS 서브쿼리 | `cust_nm` |
+| 12 | 다른 컬럼 때문에만 조인된 인라인 뷰 | `cust_nm` |
+| 13 | 정렬 방식을 고르는 `isEqual` 여러 개 | `amt` |
+
+## 1. WITH 집계 + 동적 조건 + 여러 LEFT JOIN
+
+추적 컬럼: `tot_fee`
+
+입력
+```xml
+<select id="selFeeSummary" parameterClass="map" resultClass="hashmap">
+with fee as (
+  select f.acct_no, sum(f.fee_amt) tot_fee, max(f.fee_dt) last_fee_dt, count(*) fee_cnt
+    from tb_fee f
+   where f.fee_dt between #fromDt# and #toDt#
+   <isNotEmpty prepend="and" property="feeCd">f.fee_cd = #feeCd#</isNotEmpty>
+   group by f.acct_no
+), tx as (
+  select t.acct_no, sum(t.tx_amt) tx_amt from tb_tx_hist t where t.tx_dt = #baseDt# group by t.acct_no
+), cust as (
+  select c.cust_no, c.cust_nm, c.tel_no, c.email from tb_cust c where c.use_yn = 'Y'
+)
+select a.acct_no, cu.cust_nm, cu.tel_no, cu.email, nvl(fee.tot_fee, 0) tot_fee, fee.last_fee_dt, fee.fee_cnt, nvl(tx.tx_amt, 0) tx_amt
+  from tb_acct a
+  join cust cu on cu.cust_no = a.cust_no
+  left join fee on fee.acct_no = a.acct_no
+  left join tx on tx.acct_no = a.acct_no
+ where a.br_cd = #brCd#
+ <isNotEmpty prepend="and" property="custNm">cu.cust_nm like #custNm# || '%'</isNotEmpty>
+ <isEqual prepend="and" property="onlyFee" compareValue="Y">fee.tot_fee &gt; 0</isEqual>
+ order by a.acct_no
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: TOT_FEE
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 TOT_FEE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
+WITH
+FEE AS (
+    SELECT F.ACCT_NO
+         , SUM(F.FEE_AMT) TOT_FEE
+      FROM TB_FEE F
+     WHERE F.FEE_DT BETWEEN #fromDt# AND #toDt#
+       AND F.FEE_CD = #feeCd#
+     GROUP BY F.ACCT_NO
+),
+
+TX AS (
+    SELECT T.ACCT_NO
+      FROM TB_TX_HIST T
+     WHERE T.TX_DT = #baseDt#
+     GROUP BY T.ACCT_NO
+),
+
+CUST AS (
+    SELECT C.CUST_NO
+         , C.CUST_NM
+      FROM TB_CUST C
+     WHERE C.USE_YN = 'Y'
+)
+
+SELECT NVL(FEE.TOT_FEE, 0) TOT_FEE
+  FROM TB_ACCT A
+  JOIN CUST CU
+    ON CU.CUST_NO = A.CUST_NO
+  LEFT JOIN FEE
+    ON FEE.ACCT_NO = A.ACCT_NO
+  LEFT JOIN TX
+    ON TX.ACCT_NO = A.ACCT_NO
+ WHERE A.BR_CD     = #brCd#
+   AND CU.CUST_NM  LIKE #custNm# || '%'
+   AND FEE.TOT_FEE &gt; 0
+```
+
+볼 점
+- `FEE` 는 `TOT_FEE` 를 만드는 `SUM(F.FEE_AMT)` 와 조인 키 `ACCT_NO` 만 남습니다. 쓰지 않는 `LAST_FEE_DT`·`FEE_CNT` 는 빠집니다.
+- `TX`·`CUST` 의 값 컬럼은 빠지지만, LEFT JOIN·JOIN 자체와 WHERE 에 쓰인 `CUST_NM` 은 행(건수)에 영향을 줄 수 있어 남습니다.
+- `<isNotEmpty>`·`<isEqual>` 안의 조건은 모두 들어간 것으로 펼칩니다. 최종 ORDER BY 는 값과 무관해서 빠집니다.
+
+## 2. ROWNUM 페이징 + `SELECT *` + `ORDER BY $sortCol$`
+
+추적 컬럼: `cust_nm`
+
+입력
+```xml
+<sqlMap namespace="Cust">
+<sql id="pagingHead">select * from (select rownum rnum, pg.* from (</sql>
+<sql id="pagingTail">) pg where rownum &lt;= #endRow#) where rnum &gt;= #startRow#</sql>
+<select id="selCustList" parameterClass="map" resultClass="hashmap">
+<include refid="pagingHead"/>
+select c.cust_no, c.cust_nm, c.birth_dt, g.cd_nm grade_nm, b.br_nm
+  from tb_cust c, tb_code g, tb_branch b
+ where c.grade_cd = g.cd(+)
+   and g.grp_cd(+) = 'GRADE'
+   and c.br_cd = b.br_cd
+ <dynamic>
+   <isNotEmpty prepend="and" property="custNm">c.cust_nm like '%' || #custNm# || '%'</isNotEmpty>
+   <isNotEmpty prepend="and" property="brCds">c.br_cd in <iterate property="brCds" open="(" close=")" conjunction=",">#brCds[]#</iterate></isNotEmpty>
+ </dynamic>
+ order by $sortCol$ $sortDir$
+<include refid="pagingTail"/>
+</select>
+</sqlMap>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: CUST_NM
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 CUST_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 최종 SELECT * 는 추적 컬럼 CUST_NM 만 꺼내도록 바꿨습니다.
+-- $치환$ 이 있어 인라인 뷰·WITH 의 컬럼은 줄이지 않았습니다($치환$ 이 어느 컬럼을 가리킬지 알 수 없음).
+SELECT CUST_NM
+  FROM (SELECT ROWNUM RNUM
+             , PG.*
+          FROM (SELECT C.CUST_NO
+                     , C.CUST_NM
+                     , C.BIRTH_DT
+                     , G.CD_NM GRADE_NM
+                     , B.BR_NM
+                  FROM TB_CUST C
+                     , TB_CODE G
+                     , TB_BRANCH B
+                 WHERE C.GRADE_CD  = G.CD(+)
+                   AND G.GRP_CD(+) = 'GRADE'
+                   AND C.BR_CD     = B.BR_CD
+                   AND C.CUST_NM   LIKE '%' || #custNm# || '%'
+                   AND C.BR_CD     IN (#brCds[]#)
+                 ORDER BY $sortCol$ $sortDir$) PG
+         WHERE ROWNUM &lt;= #endRow#)
+ WHERE RNUM &gt;= #startRow#
+```
+
+볼 점
+- 최종 `SELECT *` 는 추적 컬럼 `CUST_NM` 만 꺼내도록 바뀝니다.
+- 안쪽 인라인 뷰 컬럼은 줄이지 않습니다. `$sortCol$` 이 어느 컬럼을 가리킬지 모르기 때문이며, 이유가 주석으로 붙습니다.
+- 페이징용 ORDER BY 는 어떤 행이 잘리는지를 정하므로 그대로 남습니다.
+
+## 3. UNION ALL 세 갈래 + 갈래마다 동적 조건
+
+추적 컬럼: `amt`
+
+입력
+```xml
+<select id="selTxUnion" parameterClass="map" resultClass="hashmap">
+select 'DEP' gb, d.acct_no, d.dep_amt amt, d.dep_dt dt, d.memo from tb_deposit d
+ where d.dep_dt = #baseDt#
+ <isNotEmpty prepend="and" property="acctNo">d.acct_no = #acctNo#</isNotEmpty>
+union all
+select 'WDR', w.acct_no, -w.wdr_amt, w.wdr_dt, w.memo from tb_withdraw w
+ where w.wdr_dt = #baseDt#
+ <isNotEmpty prepend="and" property="acctNo">w.acct_no = #acctNo#</isNotEmpty>
+union all
+select 'FEE', f.acct_no, -f.fee_amt, f.fee_dt, null from tb_fee f
+ where f.fee_dt = #baseDt# and f.fee_cd in ('01', '02')
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: AMT
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+SELECT D.DEP_AMT AMT
+  FROM TB_DEPOSIT D
+ WHERE D.DEP_DT  = #baseDt#
+   AND D.ACCT_NO = #acctNo#
+
+UNION ALL
+
+SELECT -W.WDR_AMT
+  FROM TB_WITHDRAW W
+ WHERE W.WDR_DT  = #baseDt#
+   AND W.ACCT_NO = #acctNo#
+
+UNION ALL
+
+SELECT -F.FEE_AMT
+  FROM TB_FEE F
+ WHERE F.FEE_DT = #baseDt#
+   AND F.FEE_CD IN ('01', '02')
+```
+
+볼 점
+- 세 갈래 모두에서 `AMT` 자리 항목만 남습니다(`-W.WDR_AMT`, `-F.FEE_AMT` 처럼 별칭이 없어도 위치로 짝지음).
+- 갈래마다 WHERE 는 그대로 남아 각 갈래의 건수가 원본과 같습니다.
+
+## 4. 추적 컬럼이 스칼라 서브쿼리
+
+추적 컬럼: `last_login`
+
+입력
+```xml
+<select id="selCustDetail" parameterClass="map" resultClass="hashmap">
+select c.cust_no, c.cust_nm,
+       (select max(l.login_dt) from tb_login_hist l where l.cust_no = c.cust_no
+        <isNotEmpty prepend="and" property="chnl">l.chnl_cd = #chnl#</isNotEmpty>) last_login,
+       (select count(*) from tb_acct a where a.cust_no = c.cust_no) acct_cnt,
+       d.addr1 || ' ' || d.addr2 addr
+  from tb_cust c
+  left join tb_cust_addr d on d.cust_no = c.cust_no and d.addr_gb = 'HOME'
+ where c.cust_no = #custNo#
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: LAST_LOGIN
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 LAST_LOGIN 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+SELECT (SELECT MAX(L.LOGIN_DT)
+          FROM TB_LOGIN_HIST L
+         WHERE L.CUST_NO = C.CUST_NO
+           AND L.CHNL_CD = #chnl#) LAST_LOGIN
+  FROM TB_CUST C
+  LEFT JOIN TB_CUST_ADDR D
+    ON D.CUST_NO = C.CUST_NO
+   AND D.ADDR_GB = 'HOME'
+ WHERE C.CUST_NO = #custNo#
+```
+
+볼 점
+- `LAST_LOGIN` 스칼라 서브쿼리와 그 안의 동적 조건만 남고, 다른 스칼라 서브쿼리(`ACCT_CNT`)와 `ADDR` 은 빠집니다.
+- `LEFT JOIN TB_CUST_ADDR` 는 주소가 여러 건이면 행이 늘어날 수 있어 남깁니다.
+
+## 5. CASE 가 WITH 두 개의 값을 섞어 쓰는 경우 + CASE 중간의 동적 조건
+
+추적 컬럼: `grade`
+
+입력
+```xml
+<select id="selGrade" parameterClass="map" resultClass="hashmap">
+with bal as (
+  select b.cust_no, sum(b.bal_amt) bal_sum, avg(b.bal_amt) bal_avg from tb_acct_bal b where b.base_dt = #baseDt# group by b.cust_no
+), tx as (
+  select t.cust_no, count(*) tx_cnt, sum(t.tx_amt) tx_sum from tb_tx_hist t
+   where t.tx_dt between #fromDt# and #toDt#
+   group by t.cust_no
+)
+select c.cust_no, c.cust_nm, bal.bal_avg, tx.tx_sum,
+       case when bal.bal_sum &gt;= 100000000 and tx.tx_cnt &gt;= 10 then 'VVIP'
+            when bal.bal_sum &gt;= 10000000 <isEqual property="useTx" compareValue="Y">or tx.tx_cnt &gt;= 30</isEqual> then 'VIP'
+            else 'NORMAL' end grade
+  from tb_cust c, bal, tx
+ where c.cust_no = bal.cust_no(+)
+   and c.cust_no = tx.cust_no(+)
+   and c.use_yn = 'Y'
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: GRADE
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 GRADE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+WITH
+BAL AS (
+    SELECT B.CUST_NO
+         , SUM(B.BAL_AMT) BAL_SUM
+      FROM TB_ACCT_BAL B
+     WHERE B.BASE_DT = #baseDt#
+     GROUP BY B.CUST_NO
+),
+
+TX AS (
+    SELECT T.CUST_NO
+         , COUNT(*) TX_CNT
+      FROM TB_TX_HIST T
+     WHERE T.TX_DT BETWEEN #fromDt# AND #toDt#
+     GROUP BY T.CUST_NO
+)
+
+SELECT CASE WHEN BAL.BAL_SUM &gt;= 100000000 AND TX.TX_CNT &gt;= 10 THEN 'VVIP'
+            WHEN BAL.BAL_SUM &gt;= 10000000 OR TX.TX_CNT &gt;= 30   THEN 'VIP'
+            ELSE 'NORMAL'
+       END GRADE
+  FROM TB_CUST C
+     , BAL
+     , TX
+ WHERE C.CUST_NO = BAL.CUST_NO(+)
+   AND C.CUST_NO = TX.CUST_NO(+)
+   AND C.USE_YN  = 'Y'
+```
+
+볼 점
+- `BAL` 에서는 `BAL_SUM` 만, `TX` 에서는 `TX_CNT` 만 남습니다(`BAL_AVG`, `TX_SUM` 은 GRADE 계산에 안 쓰여 빠짐).
+- `WHEN` 중간에 끼어 있던 `<isEqual>` 의 `OR TX.TX_CNT &gt;= 30` 도 펼쳐서 들어갑니다.
+
+## 6. 3단 중첩 인라인 뷰 + 단계마다 이름이 바뀌는 계산
+
+추적 컬럼: `final_amt`
+
+입력
+```xml
+<select id="selNested" parameterClass="map" resultClass="hashmap">
+select z.acct_no, z.final_amt, z.cust_nm, z.rk
+  from (select y.acct_no, y.cust_nm, y.net_amt * (1 - y.tax_rate) final_amt, y.rk
+          from (select x.acct_no, x.cust_nm, x.gross_amt - x.fee_amt net_amt, nvl(r.tax_rate, 0.154) tax_rate,
+                       rank() over (order by x.gross_amt desc) rk
+                  from (select a.acct_no, c.cust_nm, sum(i.int_amt) gross_amt, sum(i.fee_amt) fee_amt
+                          from tb_acct a, tb_cust c, tb_interest i
+                         where a.cust_no = c.cust_no
+                           and a.acct_no = i.acct_no
+                           and i.pay_dt like #ym# || '%'
+                           <isNotEmpty prepend="and" property="prodCd">a.prod_cd = #prodCd#</isNotEmpty>
+                         group by a.acct_no, c.cust_nm) x
+                  left join tb_tax_rate r on r.cust_gb = 'P'
+               ) y
+         where y.rk &lt;= 100) z
+ order by z.rk
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: FINAL_AMT
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 FINAL_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
+SELECT Z.FINAL_AMT
+  FROM (SELECT Y.NET_AMT * (1 - Y.TAX_RATE) FINAL_AMT
+          FROM (SELECT X.GROSS_AMT - X.FEE_AMT                 NET_AMT
+                     , NVL(R.TAX_RATE, 0.154)                  TAX_RATE
+                     , RANK() OVER (ORDER BY X.GROSS_AMT DESC) RK
+                  FROM (SELECT SUM(I.INT_AMT) GROSS_AMT
+                             , SUM(I.FEE_AMT) FEE_AMT
+                          FROM TB_ACCT A
+                             , TB_CUST C
+                             , TB_INTEREST I
+                         WHERE A.CUST_NO = C.CUST_NO
+                           AND A.ACCT_NO = I.ACCT_NO
+                           AND I.PAY_DT  LIKE #ym# || '%'
+                           AND A.PROD_CD = #prodCd#
+                         GROUP BY A.ACCT_NO
+                             , C.CUST_NM) X
+                  LEFT JOIN TB_TAX_RATE R
+                    ON R.CUST_GB = 'P') Y
+         WHERE Y.RK &lt;= 100) Z
+```
+
+볼 점
+- `FINAL_AMT ← NET_AMT·TAX_RATE ← GROSS_AMT·FEE_AMT` 로 거슬러 올라가며 단계마다 필요한 컬럼만 남습니다.
+- `RK` 는 값 계산에는 안 쓰이지만 바깥 `WHERE Y.RK &lt;= 100` 이 행을 거르므로 남습니다.
+- 가장 안쪽의 GROUP BY 키(`ACCT_NO`, `CUST_NM`)는 SELECT 에서 빠져도 그룹(행)이 같으므로 SELECT 에서만 뺍니다.
+
+## 7. `T.*` 를 꺼내는 인라인 뷰 + `isNotEmpty`/`isEmpty` 짝
+
+추적 컬럼: `bal_amt`
+
+입력
+```xml
+<select id="selStar" parameterClass="map" resultClass="hashmap">
+select v.cust_no, v.bal_amt, v.acct_cnt, e.emp_nm
+  from (select t.*, (select count(*) from tb_acct x where x.cust_no = t.cust_no) acct_cnt
+          from (select b.cust_no, sum(b.bal_amt) bal_amt, max(b.base_dt) max_dt from tb_acct_bal b group by b.cust_no) t) v
+  left join tb_emp e on e.emp_id = #empId#
+ where v.bal_amt &gt; <isNotEmpty property="minBal">#minBal#</isNotEmpty><isEmpty property="minBal">0</isEmpty>
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: BAL_AMT
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 단, 동시에 참일 수 없는 태그(isEmpty/isNotEmpty, 값이 다른 isEqual)는 한쪽(값이 있는 쪽·처음 값)만 넣었습니다.
+-- 결과 컬럼 BAL_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+SELECT V.BAL_AMT
+  FROM (SELECT T.*
+          FROM (SELECT SUM(B.BAL_AMT) BAL_AMT
+                  FROM TB_ACCT_BAL B
+                 GROUP BY B.CUST_NO) T) V
+  LEFT JOIN TB_EMP E
+    ON E.EMP_ID = #empId#
+ WHERE V.BAL_AMT &gt; #minBal#
+```
+
+볼 점
+- `T.*` 가 있어도 바깥에서 이름으로만 쓰이면 안 쓰이는 컬럼(`ACCT_CNT` 스칼라, `MAX_DT`, `CUST_NO`)을 뺍니다.
+- `<isNotEmpty>#minBal#</isNotEmpty><isEmpty>0</isEmpty>` 는 동시에 참일 수 없으므로 값이 있는 쪽 하나만 넣습니다. 둘 다 넣으면 `#minBal# 0` 처럼 깨집니다.
+
+## 8. GROUP BY + 동적 HAVING
+
+추적 컬럼: `cnt`
+
+입력
+```xml
+<select id="selGroup" parameterClass="map" resultClass="hashmap">
+select a.br_cd, b.br_nm, count(*) cnt, sum(a.bal) bal_sum, max(a.open_dt) last_open
+  from tb_acct a join tb_branch b on b.br_cd = a.br_cd
+ where a.acct_stat = '01'
+ group by a.br_cd, b.br_nm
+ <isNotEmpty prepend="having" property="minCnt">count(*) &gt;= #minCnt#</isNotEmpty>
+ order by cnt desc
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: CNT
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 CNT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
+SELECT COUNT(*) CNT
+  FROM TB_ACCT A
+  JOIN TB_BRANCH B
+    ON B.BR_CD = A.BR_CD
+ WHERE A.ACCT_STAT = '01'
+ GROUP BY A.BR_CD
+     , B.BR_NM
+HAVING COUNT(*) &gt;= #minCnt#
+```
+
+볼 점
+- `CNT` 만 남고 `BAL_SUM`·`LAST_OPEN`·`BR_CD`·`BR_NM` 출력은 빠집니다.
+- GROUP BY 와 `<isNotEmpty prepend="having">` 으로 붙는 HAVING 은 행을 정하므로 그대로 남습니다.
+
+## 9. 최종 SELECT 가 DISTINCT
+
+추적 컬럼: `br_nm`
+
+입력
+```xml
+<select id="selDistinct" parameterClass="map" resultClass="hashmap">
+select distinct b.br_cd, b.br_nm, r.region_nm
+  from tb_acct a, tb_branch b, tb_region r
+ where a.br_cd = b.br_cd and b.region_cd = r.region_cd
+ <isNotEmpty prepend="and" property="regionCd">r.region_cd = #regionCd#</isNotEmpty>
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: BR_NM
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 BR_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 최종 SELECT 가 DISTINCT 라 컬럼을 줄이면 중복 제거 결과(건수)가 바뀔 수 있어 결과 컬럼은 그대로 두었습니다.
+SELECT DISTINCT B.BR_CD
+     , B.BR_NM
+     , R.REGION_NM
+  FROM TB_ACCT A
+     , TB_BRANCH B
+     , TB_REGION R
+ WHERE A.BR_CD     = B.BR_CD
+   AND B.REGION_CD = R.REGION_CD
+   AND R.REGION_CD = #regionCd#
+```
+
+볼 점
+- 컬럼을 줄이면 중복 제거 결과(건수)가 바뀌므로 결과 컬럼을 줄이지 않고, 이유를 주석으로 남깁니다.
+
+## 10. INSERT ... SELECT 에서 INSERT 컬럼 이름으로 추적
+
+추적 컬럼: `tot`
+
+입력
+```xml
+<insert id="insSummary" parameterClass="map">
+insert into tb_daily_sum (base_dt, br_cd, cnt, tot)
+select #baseDt#, a.br_cd, count(*), sum(a.bal)
+  from tb_acct a
+ where a.acct_stat = '01'
+ <isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty>
+ group by a.br_cd
+</insert>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: TOT
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- INSERT 대상 컬럼 TOT 은(는) SELECT 의 4번째 항목 SUM(A.BAL) 에서 들어갑니다(위치로 짝지음).
+-- 결과 컬럼 TOT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- INSERT 문은 SELECT 부분만 남겼습니다(실행해도 데이터가 바뀌지 않습니다).
+SELECT SUM(A.BAL)
+  FROM TB_ACCT A
+ WHERE A.ACCT_STAT = '01'
+   AND A.BR_CD     = #brCd#
+ GROUP BY A.BR_CD
+```
+
+볼 점
+- `tot` 는 SELECT 에 없는 이름이지만 INSERT 컬럼 목록의 4번째이므로 SELECT 의 4번째 항목 `SUM(A.BAL)` 과 짝짓습니다.
+- INSERT 는 빼고 SELECT 부분만 남깁니다.
+
+## 11. 동적 EXISTS 서브쿼리
+
+추적 컬럼: `cust_nm`
+
+입력
+```xml
+<select id="selExists" parameterClass="map" resultClass="hashmap">
+select c.cust_no, c.cust_nm, c.reg_dt
+  from tb_cust c
+ where 1 = 1
+ <isEqual prepend="and" property="hasLoan" compareValue="Y">
+   exists (select 1 from tb_loan l where l.cust_no = c.cust_no
+           <isNotEmpty prepend="and" property="loanStat">l.loan_stat = #loanStat#</isNotEmpty>)
+ </isEqual>
+ <isNotEmpty prepend="and" property="regFrom"><![CDATA[ c.reg_dt >= #regFrom# ]]></isNotEmpty>
+ order by c.reg_dt desc
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: CUST_NM
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 CUST_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
+SELECT C.CUST_NM
+  FROM TB_CUST C
+ WHERE 1        = 1
+   AND EXISTS (SELECT 1
+                 FROM TB_LOAN L
+                WHERE L.CUST_NO   = C.CUST_NO
+                  AND L.LOAN_STAT = #loanStat#)
+   AND C.REG_DT >= #regFrom#
+```
+
+볼 점
+- `<isNotEmpty>` 안의 `EXISTS (...)` 는 행을 거르므로 그대로 남습니다.
+
+## 12. 다른 컬럼 때문에만 조인된 인라인 뷰
+
+추적 컬럼: `cust_nm`
+
+입력
+```xml
+<select id="selJoinOther" parameterClass="map" resultClass="hashmap">
+select c.cust_no, c.cust_nm, s.sum_amt, s.last_dt
+  from tb_cust c,
+       (select acct.cust_no, sum(acct.bal) sum_amt, max(acct.upd_dt) last_dt from tb_acct acct group by acct.cust_no) s
+ where c.cust_no = s.cust_no
+   and c.use_yn = 'Y'
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: CUST_NM
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 결과 컬럼 CUST_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+SELECT C.CUST_NM
+  FROM TB_CUST C
+     , (SELECT ACCT.CUST_NO
+          FROM TB_ACCT ACCT
+         GROUP BY ACCT.CUST_NO) S
+ WHERE C.CUST_NO = S.CUST_NO
+   AND C.USE_YN  = 'Y'
+```
+
+볼 점
+- `S` 의 `SUM_AMT`·`LAST_DT` 는 빠지지만, 조인 자체는 행을 거르거나 늘릴 수 있어 `S` 와 조인 조건은 남습니다.
+
+## 13. 정렬 방식을 고르는 `isEqual` 여러 개
+
+추적 컬럼: `amt`
+
+입력
+```xml
+<select id="d6">
+select a.acct_no, a.amt, a.reg_dt from tb_a a where a.st = '1'
+<isEqual property="sort" compareValue="AMT">order by a.amt desc</isEqual>
+<isEqual property="sort" compareValue="DT">order by a.reg_dt desc</isEqual>
+<isNotEqual property="sort" compareValue="AMT"><isNotEqual property="sort" compareValue="DT">order by a.acct_no</isNotEqual></isNotEqual>
+</select>
+```
+
+결과(축약 쿼리)
+```sql
+-- 추적 컬럼: AMT
+-- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
+-- 단, 동시에 참일 수 없는 태그(isEmpty/isNotEmpty, 값이 다른 isEqual)는 한쪽(값이 있는 쪽·처음 값)만 넣었습니다.
+-- 결과 컬럼 AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
+SELECT A.AMT
+  FROM TB_A A
+ WHERE A.ST = '1'
+```
+
+볼 점
+- 같은 property 를 서로 다른 값과 비교하는 `isEqual` 은 동시에 참일 수 없어 하나만 펼치고, 짝이 되는 `isNotEqual` 쪽은 넣지 않습니다.
+- 최종 ORDER BY 는 값과 무관해서 결국 빠지고, 깨진 `ORDER BY ... ORDER BY ...` 가 나오지 않습니다.
+
+## 그 밖에 확인한 경계 케이스
+
+| 상황 | 결과 |
+|---|---|
+| 인라인 뷰 안 `ORDER BY $sortCol$` | 뷰 컬럼을 줄이지 않음(어느 컬럼일지 모름) |
+| `FROM tb_log_$yyyymm$` 처럼 테이블 이름 자리의 `$치환$` | 컬럼과 무관하므로 정상적으로 줄임 |
+| `WHERE (v.a, v.b) IN (SELECT * FROM (...))` | `*` 가 위치로 쓰이므로 그 안쪽 컬럼은 줄이지 않음 |
+| `SELECT DISTINCT w.*` 를 꺼내는 뷰 | 안쪽 컬럼을 줄이지 않음 |
+| UNION ALL 갈래 안의 `w.*` | 갈래 사이 컬럼 수가 맞아야 하므로 줄이지 않음 |
+| `w.*` 를 거쳐 바깥 WHERE 에서 `v.b` 사용 | `B` 는 남기고 나머지만 뺌 |
+
+입력 원문 전체는 `sample/trace_cases.txt` 에 있습니다. 같은 형식(`@@@ 이름 추적컬럼` 다음 줄부터 본문)으로 케이스를 늘려 갈 수 있습니다.

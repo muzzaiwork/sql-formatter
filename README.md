@@ -126,6 +126,27 @@ System.out.println(rep.text);      // 요구사항 형식의 전체 출력
 String formatted = rep.formatted;  // 정렬된 쿼리만
 ```
 
+## 컬럼 추적 예시 (복잡한 iBatis 케이스)
+
+복잡한 iBatis 쿼리 13가지를 실제로 돌린 입력과 축약 결과를 **[docs/TRACE_EXAMPLES.md](docs/TRACE_EXAMPLES.md)** 에 모아 두었습니다. 다루는 형태는 아래와 같습니다.
+
+| 형태 | 추적 결과에서 볼 점 |
+|---|---|
+| WITH 집계 + 여러 LEFT JOIN | 값 컬럼은 빠지고 조인·WHERE 는 남음 |
+| ROWNUM 페이징 + `SELECT *` + `$sortCol$` | `*` 를 추적 컬럼으로 바꾸고, `$치환$` 때문에 뷰 컬럼은 유지 |
+| UNION ALL 세 갈래 | 갈래마다 같은 위치 항목만 남음 |
+| 스칼라 서브쿼리 | 그 서브쿼리만 남고 다른 스칼라는 빠짐 |
+| CASE 가 WITH 두 개를 섞어 씀 | WITH 마다 쓰인 컬럼만 남음 |
+| 3단 중첩 인라인 뷰 | 단계마다 이름이 바뀌어도 따라가며 정리 |
+| `T.*` 인라인 뷰 + `isEmpty`/`isNotEmpty` | 안 쓰는 컬럼 제거, 배타 태그는 한쪽만 |
+| GROUP BY + 동적 HAVING | GROUP BY·HAVING 유지 |
+| DISTINCT | 결과 컬럼을 줄이지 않고 주석으로 이유 |
+| INSERT ... SELECT | INSERT 컬럼 이름으로 추적, SELECT 만 남김 |
+| 동적 EXISTS, 다른 컬럼 때문에만 붙은 조인 | 행을 거르는 부분은 유지 |
+| 정렬 선택 `isEqual` 여러 개 | 하나만 펼쳐 깨진 ORDER BY 방지 |
+
+입력 원문은 [sample/trace_cases.txt](sample/trace_cases.txt) 에 있습니다.
+
 ## 테이블 명세를 DB 에서 한 번에 가져오기
 
 명세를 손으로 적을 필요 없이, DB 의 코멘트를 조회해 붙여넣으면 됩니다.
