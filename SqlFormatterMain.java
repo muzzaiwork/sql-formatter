@@ -39,7 +39,8 @@ public class SqlFormatterMain {
         public final List<SqlTokenizer.Issue> issues = new ArrayList<SqlTokenizer.Issue>();
         public final List<String> warnings = new ArrayList<String>();
         public final List<String> traces = new ArrayList<String>();
-        public String text;
+        public String text;   // 전체(로그 + 포매팅 결과 + 추적) 합본 — 콘솔/CLI 용
+        public String log;     // 로그 부분만(입력 유형, 오류/경고, 검증 상태) — GUI 가 결과 쿼리와 분리해 표시
     }
 
     public static Report process(String input, TableSpec spec, List<String> traceColumns) {
@@ -118,30 +119,48 @@ public class SqlFormatterMain {
                 return a.line != b.line ? a.line - b.line : a.col - b.col;
             }
         });
-        StringBuilder out = new StringBuilder();
-        out.append("\uC785\uB825 \uCFFC\uB9AC \uC720\uD615: ").append(rep.ibatis ? "iBatis" : "Oracle SQL").append('\n');
-        out.append("\uC624\uB958 \uAC10\uC9C0 \uACB0\uACFC:\n");
+        // \uB85C\uADF8(\uC785\uB825 \uC720\uD615\u00B7\uC624\uB958\u00B7\uACBD\uACE0\u00B7\uAC80\uC99D \uC0C1\uD0DC)\uC640 \uD3EC\uB9E4\uD305 \uACB0\uACFC\uB97C \uB530\uB85C \uC870\uB9BD\uD55C\uB2E4.
+        // GUI \uB294 rep.log \uB97C \uB85C\uADF8 \uCC3D\uC5D0, \uACB0\uACFC \uCFFC\uB9AC\uB97C \uACB0\uACFC \uCC3D\uC5D0 \uB098\uB220 \uB744\uC6B4\uB2E4.
+        StringBuilder log = new StringBuilder();
+        log.append("\uC785\uB825 \uCFFC\uB9AC \uC720\uD615: ").append(rep.ibatis ? "iBatis" : "Oracle SQL").append('\n');
+        log.append("\uC624\uB958 \uAC10\uC9C0 \uACB0\uACFC:\n");
         boolean anyError = false;
         for (SqlTokenizer.Issue i : rep.issues) {
             if (!i.warning) {
-                out.append("- Line ").append(i.line).append(", Column ").append(i.col).append(": ").append(i.message).append('\n');
-                appendLocation(out, input, i.line, i.col);
+                log.append("- Line ").append(i.line).append(", Column ").append(i.col).append(": ").append(i.message).append('\n');
+                appendLocation(log, input, i.line, i.col);
                 anyError = true;
             }
         }
         if (!anyError) {
-            out.append("- \uC624\uB958 \uC5C6\uC74C\n");
+            log.append("- \uC624\uB958 \uC5C6\uC74C\n");
         }
         for (SqlTokenizer.Issue i : rep.issues) {
             if (i.warning) {
-                out.append("- [\uACBD\uACE0] Line ").append(i.line).append(", Column ").append(i.col).append(": ").append(i.message).append('\n');
-                appendLocation(out, input, i.line, i.col);
+                log.append("- [\uACBD\uACE0] Line ").append(i.line).append(", Column ").append(i.col).append(": ").append(i.message).append('\n');
+                appendLocation(log, input, i.line, i.col);
             }
         }
         // 6. 동일성 검증 실패 경고 (성공하면 따로 표시하지 않는다)
         for (String w : rep.warnings) {
-            out.append("- [\uACBD\uACE0] ").append(w).append('\n');
+            log.append("- [\uACBD\uACE0] ").append(w).append('\n');
         }
+        // \uC5EC\uAE30\uAE4C\uC9C0(\uC785\uB825 \uC720\uD615 + \uC624\uB958/\uACBD\uACE0 \uBAA9\uB85D)\uAC00 CLI \uCD9C\uB825\uACFC \uACF5\uD1B5\uC778 \uBD80\uBD84.
+        // \uAC80\uC99D \uC0C1\uD0DC \uC694\uC57D(\uC544\uB798 \u2192 \uC904)\uC740 GUI \uB85C\uADF8 \uCC3D\uC5D0\uB9CC \uB123\uACE0, CLI(rep.text)\uC5D0\uB294 \uB123\uC9C0 \uC54A\uC544
+        // \uC694\uAD6C\uC0AC\uD56D \uBB38\uC11C\uC758 \uCD9C\uB825 \uD615\uC2DD\uC744 \uADF8\uB300\uB85C \uC720\uC9C0\uD55C\uB2E4.
+        String commonStr = log.toString();
+        // \uAC80\uC99D \uC0C1\uD0DC \uD55C \uC904 \uC694\uC57D
+        if (rep.hasErrors) {
+            log.append("\u2192 \uC624\uB958\uAC00 \uC788\uC5B4 \uD3EC\uB9E4\uD305\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC704 \uC704\uCE58\uB97C \uC218\uC815\uD55C \uB4A4 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.\n");
+        } else if (!rep.verified) {
+            log.append("\u2192 \uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4.\n");
+        } else {
+            log.append("\u2192 \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC (\uACF5\uBC31\u00B7\uC904\uBC14\uAEC8\uC744 \uBE80 \uD1A0\uD070\uC774 \uC6D0\uBCF8\uACFC \uAC19\uC2B5\uB2C8\uB2E4).\n");
+        }
+        rep.log = log.toString();
+
+        // CLI/\uCF58\uC194\uC6A9 \uD1B5\uD569 \uCD9C\uB825: \uACF5\uD1B5 \uBA38\uB9AC\uB9D0 + \uD3EC\uB9E4\uD305 \uACB0\uACFC + \uCEEC\uB7FC \uCD94\uC801 (\uAC80\uC99D \uC0C1\uD0DC \uC694\uC57D \uC904\uC740 \uC81C\uC678)
+        StringBuilder out = new StringBuilder(commonStr);
         if (rep.hasErrors) {
             out.append("\uD3EC\uB9E4\uD305 \uACB0\uACFC:\n(\uC624\uB958\uAC00 \uC788\uC5B4 \uD3EC\uB9E4\uD305\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC704 \uC704\uCE58\uB97C \uC218\uC815\uD55C \uB4A4 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.)\n");
             rep.text = out.toString();

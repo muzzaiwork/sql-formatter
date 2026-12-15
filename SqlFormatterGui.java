@@ -26,6 +26,9 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.undo.CannotRedoException;
+import javax.swing.undo.CannotUndoException;
+import javax.swing.undo.UndoManager;
 
 /**
  * 텍스트 붙여넣기 → 변환 → 결과 보기 방식의 데스크톱 창 (JDK 1.8 Swing, 표준 API 전용)
@@ -43,10 +46,12 @@ import javax.swing.SwingUtilities;
 public class SqlFormatterGui extends JFrame {
 
     private final JTextArea input = new JTextArea();
-    private final JTextArea output = new JTextArea();
+    private final JTextArea logArea = new JTextArea();   // 로그(입력 유형·오류·경고·검증 상태·추적)
+    private final JTextArea output = new JTextArea();     // 포매팅 결과(정렬된 쿼리)
     private final JTextField specField = new JTextField();
     private final JTextField traceField = new JTextField();
     private final JLabel status = new JLabel(" ");
+    private final UndoManager undo = new UndoManager();
 
     public SqlFormatterGui() {
         super("Oracle SQL \uD3EC\uB9E4\uD130");
@@ -55,19 +60,30 @@ public class SqlFormatterGui extends JFrame {
 
         Font mono = new Font(Font.MONOSPACED, Font.PLAIN, 13);
         input.setFont(mono);
+        logArea.setFont(mono);
         output.setFont(mono);
+        logArea.setEditable(false);
         output.setEditable(false);
         input.setTabSize(4);
+        logArea.setTabSize(4);
         output.setTabSize(4);
         input.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        logArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         output.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
 
         add(buildOptions(), BorderLayout.NORTH);
 
+        // \uC704: \uC785\uB825 / \uC544\uB798: (\uB85C\uADF8 + \uACB0\uACFC) \uB85C \uB098\uB208 \uCC3D
         JPanel inPanel = titled("\uC785\uB825 (SQL \uB610\uB294 iBatis XML)", input);
-        JPanel outPanel = titled("\uACB0\uACFC", output);
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, inPanel, outPanel);
-        split.setResizeWeight(0.5);
+        JPanel logPanel = titled("\uB85C\uADF8 (\uC720\uD615\u00B7\uC624\uB958\u00B7\uACBD\uACE0\u00B7\uAC80\uC99D\u00B7\uCD94\uC801)", logArea);
+        JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output);
+
+        JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, logPanel, resPanel);
+        outSplit.setResizeWeight(0.35);
+        outSplit.setContinuousLayout(true);
+
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, inPanel, outSplit);
+        split.setResizeWeight(0.4);
         split.setContinuousLayout(true);
         add(split, BorderLayout.CENTER);
 
@@ -80,6 +96,33 @@ public class SqlFormatterGui extends JFrame {
         input.getActionMap().put("run", new javax.swing.AbstractAction() {
             public void actionPerformed(ActionEvent e) {
                 run();
+            }
+        });
+
+        // 입력칸 실행 취소/다시 실행 (Ctrl+Z / Ctrl+Y)
+        input.getDocument().addUndoableEditListener(undo);
+        input.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("control Z"), "undo");
+        input.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("control Y"), "redo");
+        input.getActionMap().put("undo", new javax.swing.AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                try {
+                    if (undo.canUndo()) {
+                        undo.undo();
+                    }
+                } catch (CannotUndoException ignore) {
+                    // 되돌릴 것이 없으면 무시
+                }
+            }
+        });
+        input.getActionMap().put("redo", new javax.swing.AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                try {
+                    if (undo.canRedo()) {
+                        undo.redo();
+                    }
+                } catch (CannotRedoException ignore) {
+                    // 다시 실행할 것이 없으면 무시
+                }
             }
         });
 
@@ -118,7 +161,11 @@ public class SqlFormatterGui extends JFrame {
         clearBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 input.setText("");
+                logArea.setText("");
                 output.setText("");
+                input.getHighlighter().removeAllHighlights();
+                output.getHighlighter().removeAllHighlights();
+                undo.discardAllEdits();
                 status.setText(" ");
             }
         });
@@ -173,7 +220,10 @@ public class SqlFormatterGui extends JFrame {
     private void run() {
         String sql = input.getText();
         if (sql.trim().isEmpty()) {
+            logArea.setText("");
             output.setText("");
+            output.getHighlighter().removeAllHighlights();
+            input.getHighlighter().removeAllHighlights();
             status.setText("\uC785\uB825\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
             return;
         }
@@ -197,12 +247,19 @@ public class SqlFormatterGui extends JFrame {
             SqlFormatterMain.Report rep = SqlFormatterMain.process(sql, spec, traces);
             output.getHighlighter().removeAllHighlights();
             highlightInput(sql, rep);
+
+            // \uB85C\uADF8 \uCC3D: \uC785\uB825 \uC720\uD615\u00B7\uC624\uB958\u00B7\uACBD\uACE0\u00B7\uAC80\uC99D \uC0C1\uD0DC + \uCEEC\uB7FC \uCD94\uC801 \uACB0\uACFC
+            StringBuilder logText = new StringBuilder(rep.log == null ? "" : rep.log);
+            for (String t : rep.traces) {
+                logText.append("\n[\uCEEC\uB7FC \uCD94\uC801 \uACB0\uACFC]\n").append(t);
+            }
+            logArea.setText(logText.toString());
+            logArea.setCaretPosition(0);
+
+            // \uACB0\uACFC \uCC3D: \uC131\uACF5 \uC2DC \uC815\uB82C\uB41C \uCFFC\uB9AC, \uC624\uB958 \uC2DC \uC6D0\uBCF8 \uCFFC\uB9AC\uB97C \uBCF4\uC5EC\uC8FC\uACE0 \uC624\uB958 \uBD80\uBD84\uC744 \uBE68\uAC04\uC0C9\uC73C\uB85C \uCE60\uD55C\uB2E4.
             if (rep.hasErrors) {
-                // \uC624\uB958\uAC00 \uC788\uC73C\uBA74 \uC815\uB82C\uD558\uC9C0 \uC54A\uC73C\uBBC0\uB85C, \uACB0\uACFC\uCC3D\uC5D0 \uC6D0\uBCF8 \uCFFC\uB9AC\uB97C \uBCF4\uC5EC\uC8FC\uACE0 \uC624\uB958 \uBD80\uBD84\uC744 \uBE68\uAC04\uC0C9\uC73C\uB85C \uCE60\uD55C\uB2E4.
-                String marker = "\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 \uC785\uB825 \uCFFC\uB9AC (\uBE68\uAC04 \uBD80\uBD84\uC744 \uACE0\uCE58\uC138\uC694) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n";
-                String head = rep.text + marker;
-                output.setText(head + sql);
-                int first = addHighlights(output, sql, head.length(), rep.issues, true);
+                output.setText(sql);
+                int first = addHighlights(output, sql, 0, rep.issues, true);
                 output.setCaretPosition(first >= 0 ? first : 0);
                 int n = 0;
                 for (SqlTokenizer.Issue i : rep.issues) {
@@ -210,18 +267,19 @@ public class SqlFormatterGui extends JFrame {
                         n++;
                     }
                 }
-                status.setText("\uC624\uB958 " + n + "\uAC74. \uACB0\uACFC\uCC3D\u00B7\uC785\uB825\uCE78\uC758 \uBE68\uAC04\uC0C9 \uBD80\uBD84\uC744 \uACE0\uCE58\uC138\uC694.");
+                status.setText("\uC624\uB958 " + n + "\uAC74. \uB85C\uADF8\u00B7\uC785\uB825\uCE78\u00B7\uACB0\uACFC\uCC3D\uC758 \uBE68\uAC04\uC0C9 \uBD80\uBD84\uC744 \uACE0\uCE58\uC138\uC694.");
             } else if (!rep.verified) {
-                output.setText(rep.text);
+                output.setText(rep.formatted);
                 output.setCaretPosition(0);
-                status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uACB0\uACFC\uCC3D \uACBD\uACE0 \uCC38\uACE0).");
+                status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).");
             } else {
-                output.setText(rep.text);
+                output.setText(rep.formatted);
                 output.setCaretPosition(0);
                 status.setText("\uBCC0\uD658 \uC644\uB8CC (\uC720\uD615: " + (rep.ibatis ? "iBatis" : "Oracle SQL") + ", \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC).");
             }
         } catch (Throwable ex) {
-            output.setText("\uBCC0\uD658 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4: " + ex);
+            logArea.setText("\uBCC0\uD658 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4: " + ex);
+            output.setText("");
             status.setText("\uC624\uB958: " + ex.getMessage());
         }
     }
