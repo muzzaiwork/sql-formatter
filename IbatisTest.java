@@ -104,6 +104,18 @@ public class IbatisTest {
             System.out.println(rs.output + rs.warnings);
         }
 
+        // ---- 쿼리 하나만 붙여넣기: <sql> 정의가 없는 include 와 <select> 태그 없는 본문도 문장 전체 정렬
+        rs = new IbatisFormatter().format("<select id=\"a\">select x from t where y = 1 <include refid=\"cond\"/>"
+                + " <isNotEmpty prepend=\"AND\" property=\"z\">z = #z#</isNotEmpty> order by x</select>");
+        check("\uc815\uc758 \uc5c6\ub294 include", rs.verified && rs.output.contains("     WHERE Y = 1\n       <include refid=\"cond\"/>\n")
+                && rs.output.contains("     ORDER BY X\n"));
+        rs = new IbatisFormatter().format("select x from t where y = 1\n<isNotEmpty prepend=\"AND\" property=\"z\">z = #z#</isNotEmpty>\ngroup by x");
+        check("select \ud0dc\uadf8 \uc5c6\ub294 \ubcf8\ubb38", rs.verified && rs.output.equals("SELECT X\n  FROM T\n WHERE Y = 1\n"
+                + "   <isNotEmpty prepend=\"AND\" property=\"z\">\n       Z = #z#\n   </isNotEmpty>\n GROUP BY X"));
+        if (!rs.verified || !rs.output.startsWith("SELECT X")) {
+            System.out.println(rs.output + rs.warnings);
+        }
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

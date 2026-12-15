@@ -351,7 +351,72 @@ public class SqlLineage {
         if (p.hasErrors() || sts.size() != 1 || sts.get(0).query == null) {
             return null;
         }
-        return text;
+        return convertBinds(text, notes);
+    }
+
+    /**
+     * iBatis 바인드를 실행 도구용으로 바꾼다: #empNm# → :empNm, #list[].acctNo# → :list_acctNo
+     * (SQL Developer·Toad 에서 실행하면 값을 묻는다). $치환$ 은 바꿀 수 없어 안내만 한다.
+     */
+    static String convertBinds(String text, List<String> notes) {
+        if (text.indexOf('#') < 0 && text.indexOf('$') < 0) {
+            return text;
+        }
+        List<SqlTokenizer.Token> toks = new SqlTokenizer(text).run();
+        List<Integer> starts = new ArrayList<Integer>();
+        starts.add(0);
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '\n') {
+                starts.add(i + 1);
+            }
+        }
+        StringBuilder sb = new StringBuilder(text);
+        boolean conv = false;
+        boolean dollar = false;
+        for (int i = toks.size() - 1; i >= 0; i--) {
+            SqlTokenizer.Token t = toks.get(i);
+            if (t.type != SqlTokenizer.Type.BIND) {
+                continue;
+            }
+            if (t.text.startsWith("$")) {
+                dollar = true;
+                continue;
+            }
+            if (!(t.text.length() > 2 && t.text.startsWith("#") && t.text.endsWith("#"))) {
+                continue;
+            }
+            if (t.line < 1 || t.line > starts.size()) {
+                return text;
+            }
+            int off = starts.get(t.line - 1) + t.col - 1;
+            if (off < 0 || off + t.text.length() > sb.length() || !sb.substring(off, off + t.text.length()).equals(t.text)) {
+                off = starts.get(t.line - 1) + t.col; // 열이 0부터인 경우
+                if (off + t.text.length() > sb.length() || !sb.substring(off, off + t.text.length()).equals(t.text)) {
+                    return text;
+                }
+            }
+            String name = t.text.substring(1, t.text.length() - 1);
+            int cut = name.length();
+            for (char c : new char[]{':', ','}) {
+                int k = name.indexOf(c);
+                if (k >= 0) {
+                    cut = Math.min(cut, k);
+                }
+            }
+            name = name.substring(0, cut).replace("[]", "").replaceAll("[^A-Za-z0-9_]", "_").replaceAll("^_+|_+$", "");
+            if (name.isEmpty() || Character.isDigit(name.charAt(0))) {
+                name = "P" + name;
+            }
+            sb.replace(off, off + t.text.length(), ":" + name);
+            conv = true;
+        }
+        if (conv) {
+            notes.add("\ubc14\uc778\ub4dc #\uc774\ub984# \uc740 :\uc774\ub984 \uc73c\ub85c \ubc14\uafe8\uc2b5\ub2c8\ub2e4. SQL Developer\u00b7Toad \uc5d0\uc11c \uc2e4\ud589\ud558\uba74 \uac12\uc744 \uc785\ub825\ubc1b\uc2b5\ub2c8\ub2e4.");
+        }
+        if (dollar) {
+            notes.add("$\uc774\ub984$ \uc740 \uc2e4\ud589 \uc804\uc5d0 \uc2e4\uc81c \uac12(\uceec\ub7fc\uba85\u00b7\uc815\ub82c \ubc29\ud5a5 \ub4f1)\uc73c\ub85c \uc9c1\uc811 \ubc14\uafd4 \ub123\uc5b4\uc57c \ud569\ub2c8\ub2e4.");
+        }
+        return sb.toString();
     }
 
     private void pruneTop(SqlParser.QueryNode q, int idx, List<String> notes) {

@@ -558,8 +558,13 @@ public class IbatisFormatter {
         collectSql(root, sqlDefs);
         StringBuilder sb = new StringBuilder();
         List<String> annos = new ArrayList<String>();
-        for (XNode c : root.children) {
-            render(sb, c, 0, annos);
+        String rootWhole = renderRootWhole(root, annos);
+        if (rootWhole != null) {
+            sb.append(rootWhole);
+        } else {
+            for (XNode c : root.children) {
+                render(sb, c, 0, annos);
+            }
         }
         String out = trimEnd(sb.toString());
         String diff = verify(text, out, annos);
@@ -828,14 +833,13 @@ public class IbatisFormatter {
             sb.append("\n/*~T").append(id).append("<*/ ");
             if (c.name.equals("include")) {
                 XNode def = findSqlDef(attr(c, "refid"));
-                if (def == null) {
-                    fail = true;
-                    return;
+                // 붙여넣은 범위에 <sql> 정의가 없으면 내용 없이 태그 자리만 둔다(조건 조각이면 문장은 그대로 성립)
+                if (def != null) {
+                    int d = next++;
+                    sb.append("\n/*~D").append(d).append("{*/ ");
+                    children(def);
+                    sb.append("\n/*~D").append(d).append("}*/ ");
                 }
-                int d = next++;
-                sb.append("\n/*~D").append(d).append("{*/ ");
-                children(def);
-                sb.append("\n/*~D").append(d).append("}*/ ");
             } else {
                 String prepend = attr(c, "prepend");
                 if (prepend != null && !skipPrepend && !prepend.trim().isEmpty()) {
@@ -889,43 +893,9 @@ public class IbatisFormatter {
         if (!mixed) {
             return null;
         }
-        Emitter em = new Emitter();
-        for (XNode c : kids) {
-            em.emit(c, false);
-        }
-        if (em.fail) {
-            return null;
-        }
-        String marked = em.sb.toString();
-        SqlTokenizer tz = new SqlTokenizer(marked);
-        List<SqlTokenizer.Token> toks = tz.run();
-        if (!tz.getIssues().isEmpty()) {
-            return null;
-        }
-        SqlParser p = new SqlParser(toks);
-        List<SqlParser.Statement> sts;
-        try {
-            sts = p.parseStatements();
-        } catch (RuntimeException e) {
-            return null;
-        }
-        if (p.hasErrors() || sts.size() != 1 || sts.get(0).kind == SqlParser.StmtKind.RAW) {
-            return null;
-        }
-        for (SqlTokenizer.Issue i : p.getIssues()) {
-            if (!i.warning || i.message.indexOf("원문 그대로") >= 0) {
-                return null;
-            }
-        }
         int base = (depth + 1) * INDENT;
         List<String> local = new ArrayList<String>();
-        String out;
-        try {
-            out = spaces(base) + formatter.renderStatementText(sts.get(0), base, marked, local);
-        } catch (RuntimeException e) {
-            return null;
-        }
-        String body = restoreTags(out, em.tags, base);
+        String body = wholeBody(kids, base, local);
         if (body == null) {
             return null;
         }
@@ -962,6 +932,79 @@ public class IbatisFormatter {
         }
         annos.addAll(local);
         return result;
+    }
+
+    /** 자식 노드들을 문장 하나로 보고 통째로 정렬한 본문. 할 수 없으면 null */
+    private String wholeBody(List<XNode> kids, int base, List<String> local) {
+        Emitter em = new Emitter();
+        for (XNode c : kids) {
+            em.emit(c, false);
+        }
+        if (em.fail) {
+            return null;
+        }
+        String marked = em.sb.toString();
+        SqlTokenizer tz = new SqlTokenizer(marked);
+        List<SqlTokenizer.Token> toks = tz.run();
+        if (!tz.getIssues().isEmpty()) {
+            return null;
+        }
+        SqlParser p = new SqlParser(toks);
+        List<SqlParser.Statement> sts;
+        try {
+            sts = p.parseStatements();
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (p.hasErrors() || sts.size() != 1 || sts.get(0).kind == SqlParser.StmtKind.RAW) {
+            return null;
+        }
+        for (SqlTokenizer.Issue i : p.getIssues()) {
+            if (!i.warning || i.message.indexOf("\uc6d0\ubb38 \uadf8\ub300\ub85c") >= 0) {
+                return null;
+            }
+        }
+        String out;
+        try {
+            out = spaces(base) + formatter.renderStatementText(sts.get(0), base, marked, local);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return restoreTags(out, em.tags, base);
+    }
+
+    /** 문장 태그 없이 붙여넣은 쿼리(안쪽 SQL + 동적 태그)를 통째로 정렬. 할 수 없으면 null */
+    private String renderRootWhole(XNode root, List<String> annos) {
+        boolean tag = false;
+        for (XNode c : root.children) {
+            if (c.kind == Kind.ELEMENT && (STATEMENT_TAGS.contains(c.name) || "sqlMap".equals(c.name) || "mapper".equals(c.name))) {
+                return null;
+            }
+            if (c.kind == Kind.DECL) {
+                return null;
+            }
+            if (c.kind == Kind.ELEMENT || c.kind == Kind.CDATA) {
+                tag = true;
+            }
+        }
+        if (!tag) {
+            return null;
+        }
+        List<String> local = new ArrayList<String>();
+        String body = wholeBody(new ArrayList<XNode>(root.children), 0, local);
+        if (body == null) {
+            return null;
+        }
+        List<String> ca = new ArrayList<String>(), cma = new ArrayList<String>();
+        List<String> cb = new ArrayList<String>(), cmb = new ArrayList<String>();
+        flattenNode(root, ca, cma, null);
+        XNode again = new IbatisFormatter(formatter).parse(body, new ArrayList<SqlTokenizer.Issue>());
+        flattenNode(again, cb, cmb, new ArrayList<String>(local));
+        if (!ca.equals(cb) || !cma.equals(cmb)) {
+            return null;
+        }
+        annos.addAll(local);
+        return body + "\n";
     }
 
     private static boolean isSelectKey(XNode c) {
@@ -1015,7 +1058,30 @@ public class IbatisFormatter {
             return null;
         }
         // 2) CDATA 표식 → 실제 CDATA 구분자
-        String s2 = s1.toString().replaceAll("/\\*~C\\d+\\[\\*/", "<![CDATA[ ").replaceAll("/\\*~C\\d+\\]\\*/", " ]]>");
+        //    줄 맨 앞에 온 닫는 표식은 앞 줄 끝으로 옮겨 다음 줄의 열이 밀리지 않게 한다
+        List<String> l1 = new ArrayList<String>(Arrays.asList(s1.toString().split("\n", -1)));
+        for (int i = 0; i < l1.size(); i++) {
+            String ln = l1.get(i);
+            java.util.regex.Matcher cm = Pattern.compile("^(\\s*)(/\\*~C\\d+\\]\\*/)").matcher(ln);
+            if (cm.find()) {
+                int j = i - 1;
+                while (j >= 0 && l1.get(j).trim().isEmpty()) {
+                    j--;
+                }
+                if (j >= 0) {
+                    l1.set(j, trimEnd(l1.get(j)) + " ]]>");
+                    l1.set(i, cm.group(1) + ln.substring(cm.end()));
+                }
+            }
+        }
+        StringBuilder j1 = new StringBuilder();
+        for (int i = 0; i < l1.size(); i++) {
+            if (i > 0) {
+                j1.append('\n');
+            }
+            j1.append(l1.get(i));
+        }
+        String s2 = j1.toString().replaceAll("/\\*~C\\d+\\[\\*/", "<![CDATA[ ").replaceAll("/\\*~C\\d+\\]\\*/", " ]]>");
         // 3) 태그 표식 → 태그 줄
         List<String> lines = new ArrayList<String>();
         List<int[]> frames = new ArrayList<int[]>(); // {id, tagCol, delta, fixed, childCol}

@@ -123,6 +123,11 @@ public class LineageTest {
         r = trace("select x.a, x.b from (select * from t) x", "a", null);
         check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: * \uc778\ub77c\uc778 \ubdf0 \ubcf4\uc874", r.executable != null && r.executable.contains("(SELECT *"));
 
+        // ---- 실행용 바인드 변환
+        java.util.List<String> bn = new java.util.ArrayList<String>();
+        check("\ubc14\uc778\ub4dc \ubcc0\ud658", SqlLineage.convertBinds("SELECT A\n  FROM T\n WHERE B = #b:VARCHAR#\n   AND C IN (#list[].id#)", bn)
+                .equals("SELECT A\n  FROM T\n WHERE B = :b\n   AND C IN (:list_id)") && bn.size() == 1);
+
         System.out.println(trace(sql, "sal_grade", null).toText());
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {

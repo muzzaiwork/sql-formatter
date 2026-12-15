@@ -109,7 +109,8 @@ public class SqlFormatterMain {
                     sb.append(res.toText());
                     String ex = res.extractsOnly();
                     if (ex != null && !ex.trim().isEmpty()) {
-                        rep.traceExtracts.add("-- \uCD94\uC801 \uCEEC\uB7FC: " + col.toUpperCase() + "\n" + ex);
+                        rep.traceExtracts.add("-- \uCD94\uC801 \uCEEC\uB7FC: " + col.toUpperCase() + "\n"
+                                + (rep.ibatis ? "-- iBatis \ub3d9\uc801 \uc870\uac74\uc740 \ubaa8\ub450 \ucc38(\ud0dc\uadf8 \ub0b4\uc6a9\uc774 \ubaa8\ub450 \ud3ec\ud568)\uc774\ub77c\uace0 \uac00\uc815\ud588\uc2b5\ub2c8\ub2e4.\n" : "") + ex);
                     }
                 }
                 rep.traces.add(sb.toString());
