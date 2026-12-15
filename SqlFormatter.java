@@ -49,6 +49,8 @@ public class SqlFormatter {
         public final List<SqlTokenizer.Issue> issues = new ArrayList<SqlTokenizer.Issue>();
         public final List<String> warnings = new ArrayList<String>();
         public List<SqlParser.Statement> statements = new ArrayList<SqlParser.Statement>();
+        /** 원본 토큰 → 정렬 결과에서의 행 번호 (검증 통과 시에만, 구조·조인 분석의 줄 이동용) */
+        public Map<SqlTokenizer.Token, Integer> outLines;
     }
 
     private final Options opt;
@@ -115,8 +117,27 @@ public class SqlFormatter {
         } else {
             r.output = text;
             r.verified = true;
+            r.outLines = lineMap(toks, text, o.annos);
         }
         return r;
+    }
+
+    /** 검증을 통과한 결과에서 원본 토큰과 결과 토큰을 차례로 짝지어 행 번호를 얻는다 */
+    private static Map<SqlTokenizer.Token, Integer> lineMap(List<SqlTokenizer.Token> original, String formatted, List<String> added) {
+        List<SqlTokenizer.Token> after = new SqlTokenizer(formatted).run();
+        List<String> remain = added == null ? new ArrayList<String>() : new ArrayList<String>(added);
+        Map<SqlTokenizer.Token, Integer> m = new java.util.IdentityHashMap<SqlTokenizer.Token, Integer>();
+        int j = 0;
+        for (SqlTokenizer.Token t : after) {
+            if (t.type == SqlTokenizer.Type.LINE_COMMENT && remain.remove(t.text)) {
+                continue;
+            }
+            if (j >= original.size()) {
+                return null;
+            }
+            m.put(original.get(j++), t.line);
+        }
+        return j == original.size() ? m : null;
     }
 
     /** 원본 토큰과 결과 텍스트의 토큰을 비교. 명세 주석으로 추가한 주석은 빼고 비교한다. */

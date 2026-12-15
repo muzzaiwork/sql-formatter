@@ -4,7 +4,7 @@ rem 콘솔 한글이 깨지면 먼저 chcp 65001 을 실행하세요.
 cd /d %~dp0
 if not exist classes mkdir classes
 javac -encoding UTF-8 -d classes *.java || exit /b 1
-for %%t in (TokenizerTest ParserTest FormatterTest LineageTest IbatisTest MainTest SpecEditorTest FuzzTest StressTest) do (
+for %%t in (TokenizerTest ParserTest FormatterTest LineageTest IbatisTest MainTest SpecEditorTest AnalyzerTest FuzzTest StressTest) do (
   java -Djava.awt.headless=true -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp classes %%t || exit /b 1
 )
 echo 빌드/테스트 완료

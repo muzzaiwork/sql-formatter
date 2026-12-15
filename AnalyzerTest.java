@@ -1,0 +1,110 @@
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * 구조·조인 분석 테스트 (main 실행)
+ * 실행: java -Dfile.encoding=UTF-8 -cp classes AnalyzerTest
+ */
+public class AnalyzerTest {
+
+    static int pass = 0, fail = 0;
+
+    public static void main(String[] args) {
+        // ---- 카테시안 곱 의심
+        SqlAnalyzer.Result r = run("select * from a, b, c where a.id = b.id");
+        check("\uce74\ud14c\uc2dc\uc548 \uac10\uc9c0", r.riskCount == 1 && has(r, "C: ") && has(r, "\uce74\ud14c\uc2dc\uc548"));
+        // DUAL·1행 인라인 뷰·1행 WITH 는 의도된 곱으로 본다
+        r = run("with p as (select max(dt) mx from h) select * from a, dual, (select :ym ym from dual) q, p, (select count(*) c from u) z");
+        check("1\ud589 \uacb0\ud569 \uc81c\uc678", r.riskCount == 0);
+        // 별칭 없는 컬럼끼리 조건이 있으면 판단하지 않는다
+        r = run("select * from a, b where id = b_id");
+        check("\ubcc4\uce6d \uc5c6\ub294 \uc870\uac74\uc740 \ud310\ub2e8 \ubcf4\ub958", r.riskCount == 0 && has(r, "\ud310\ub2e8\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4"));
+        // 테이블 함수가 앞 테이블을 참조하면 이어진 것으로 본다
+        r = run("select * from t, table(t.items) x, json_table(t.doc, '$' columns (a path '$.a')) j");
+        check("\ud14c\uc774\ube14 \ud568\uc218 \ucc38\uc870", r.riskCount == 0);
+        r = run("select * from t, lateral (select * from u where u.id = t.id) v");
+        check("LATERAL", r.riskCount == 0);
+
+        // ---- (+) 아우터 조인인데 (+) 빠진 조건
+        r = run("select * from a, b where a.id = b.id(+) and b.use_yn = 'Y'");
+        check("(+) \ub204\ub77d", r.riskCount == 1 && has(r, "B: (+)"));
+        r = run("select * from a, b where a.id = b.id(+) and b.use_yn(+) = 'Y' and nvl(b.flag, 'N') = 'N' and b.id is null");
+        check("(+)\u00b7NVL\u00b7IS NULL \uc815\uc0c1", r.riskCount == 0);
+
+        // ---- LEFT JOIN 을 WHERE 에서 거름
+        r = run("select * from a left join b on b.id = a.id where b.status = 'A' and a.x = 1");
+        check("LEFT JOIN \u2192 INNER", r.riskCount == 1 && has(r, "B: LEFT JOIN"));
+        r = run("select * from a left join b on b.id = a.id and b.status = 'A' where (b.k is null or b.k = 1) and coalesce(b.v, 0) = 0");
+        check("LEFT JOIN \uc815\uc0c1 \uc870\uac74", r.riskCount == 0);
+
+        // ---- ON 에 조인 대상 컬럼 없음
+        r = run("select * from a join b on b.id = a.id join c on a.k = b.k");
+        check("ON \ub300\uc0c1 \uceec\ub7fc \uc5c6\uc74c", r.riskCount == 1 && has(r, "C: ON"));
+
+        // ---- 같은 테이블 여러 번 (참고)
+        r = run("select * from emp a, emp b where a.mgr = b.id");
+        check("\uac19\uc740 \ud14c\uc774\ube14 \ucc38\uace0", r.riskCount == 0 && has(r, "EMP \ub97c A, B \ub85c 2\ubc88"));
+
+        // ---- 구조 개요 + 행 번호
+        String sql = "with w as (select id from t) select x.id, (select max(v) from u where u.id = x.id) mv from (select id from w) x"
+                + " where exists (select 1 from z where z.id = x.id) union all select id, 0 from t2";
+        SqlFormatter.Result fr = new SqlFormatter().format(sql);
+        r = new SqlAnalyzer(null, fr.outLines).analyze(fr.statements);
+        check("\uad6c\uc870 \ub77c\ubca8", has(r, "\u25a0 WITH W") && has(r, "\uba54\uc778 \ucffc\ub9ac \u00b7 \uac08\ub798 1")
+                && has(r, "SELECT \ud56d\ubaa9 MV \uc758 \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac") && has(r, "\uc778\ub77c\uc778 \ubdf0 X")
+                && has(r, "WHERE \uc758 EXISTS \uc11c\ube0c\ucffc\ub9ac") && has(r, "UNION ALL \uac08\ub798 2"));
+        check("\ube14\ub85d \uc218", r.blockCount == 6);
+        String[] out = fr.output.split("\n");
+        boolean linesOk = true;
+        for (SqlAnalyzer.Line l : r.lines) {
+            if (l.text.contains("\uc778\ub77c\uc778 \ubdf0 X")) {
+                linesOk = l.line > 0 && out[l.line - 1].contains("(SELECT ID");
+            }
+        }
+        check("\ud589 \ubc88\ud638", linesOk);
+
+        // ---- 명세 설명 표시
+        TableSpec spec = TableSpec.fromString("EMP,,\uc0ac\uc6d0\nDEPT,,\ubd80\uc11c\n");
+        fr = new SqlFormatter().format("select * from emp e join dept d on d.id = e.dept_id");
+        r = new SqlAnalyzer(spec, fr.outLines).analyze(fr.statements);
+        check("\uba85\uc138 \uc124\uba85", has(r, "EMP \uc0ac\uc6d0") && has(r, "DEPT \ubd80\uc11c"));
+
+        // ---- iBatis: 문장마다 펼쳐서 분석
+        SqlFormatterMain.Report rep = SqlFormatterMain.process("<sqlMap><select id=\"a\">select * from t1 x, t2 y"
+                + " <isNotEmpty property=\"k\" prepend=\"where\">x.id = y.id</isNotEmpty></select>"
+                + "<select id=\"b\">select * from t3 p, t4 q where p.id = q.id(+) and q.c = #c#</select></sqlMap>", null, null);
+        check("iBatis \ubd84\uc11d", rep.analysis != null && rep.analysis.riskCount == 1 && has(rep.analysis, "<select id=\"a\">")
+                && has(rep.analysis, "<select id=\"b\">") && has(rep.analysis, "Q: (+)"));
+
+        // ---- DML
+        r = run("update t a set a.v = (select max(v) from u b, c where b.id = a.id) where exists (select 1 from d where d.id = a.id)");
+        check("UPDATE \ud558\uc704 \uc11c\ube0c\ucffc\ub9ac", has(r, "UPDATE T A") && has(r, "SET") && r.riskCount == 1);
+
+        System.out.println("AnalyzerTest: \uc131\uacf5 " + pass + " / \uc2e4\ud328 " + fail);
+        if (fail > 0) {
+            System.exit(1);
+        }
+    }
+
+    static SqlAnalyzer.Result run(String sql) {
+        SqlParser p = new SqlParser(SqlTokenizer.tokenize(sql));
+        List<SqlParser.Statement> sts = p.parseStatements();
+        if (p.hasErrors()) {
+            throw new IllegalStateException("parse error: " + Arrays.toString(p.getIssues().toArray()));
+        }
+        return new SqlAnalyzer(null, null).analyze(sts);
+    }
+
+    static boolean has(SqlAnalyzer.Result r, String s) {
+        return r.toText().contains(s);
+    }
+
+    static void check(String name, boolean ok) {
+        if (ok) {
+            pass++;
+        } else {
+            fail++;
+            System.out.println("[\uc2e4\ud328] " + name);
+        }
+    }
+}

@@ -78,6 +78,9 @@ public class StressTest {
             }
             if (!r.hasErrors) {
                 probs.addAll(checkFormatted(r));
+                if (r.analysis == null || r.analysis.toText().contains("\uB0B4\uBD80 \uC624\uB958")) {
+                    probs.add("\uAD6C\uC870\u00B7\uC870\uC778 \uBD84\uC11D \uC2E4\uD328: " + (r.analysis == null ? "null" : r.analysis.toText()));
+                }
                 for (String ex : r.traceExtracts) {
                     if (ex.contains("FROM (...)")) {
                         continue; // 블록별 발췌 (실행용 아님)

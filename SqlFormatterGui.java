@@ -24,6 +24,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
@@ -70,6 +71,12 @@ public class SqlFormatterGui extends JFrame {
         }
     };
     private final JTextField traceField = new JTextField();
+    // 구조·조인 분석 (로그 옆 탭). 줄을 더블클릭하면 결과 창의 해당 행으로 이동한다.
+    private final JTextArea analysisArea = new JTextArea();
+    private final JTabbedPane logTabs = new JTabbedPane();
+    private List<SqlAnalyzer.Line> analysisLines = new ArrayList<SqlAnalyzer.Line>();
+    /** 결과 창이 전체 정렬 결과를 보여 주는 중인지 (축약 쿼리·원문일 때는 행 이동을 하지 않는다) */
+    private boolean outputIsFormatted;
     private final JLabel status = new JLabel(" ");
     private final UndoManager undo = new UndoManager();
     // 테이블 명세 편집기: 테이블을 먼저 등록하고 그 테이블의 컬럼 명세를 적는 2단 구조
@@ -98,6 +105,17 @@ public class SqlFormatterGui extends JFrame {
         Font mono = new Font(Font.MONOSPACED, Font.PLAIN, 13);
         input.setFont(mono);
         logArea.setFont(mono);
+        analysisArea.setFont(mono);
+        analysisArea.setEditable(false);
+        analysisArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        analysisArea.setToolTipText("\uC904\uC744 \uB354\uBE14\uD074\uB9AD\uD558\uBA74 \uD3EC\uB9E4\uD305 \uACB0\uACFC\uC758 \uD574\uB2F9 \uC704\uCE58\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4.");
+        analysisArea.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    jumpFromAnalysis();
+                }
+            }
+        });
         output.setFont(mono);
         logArea.setEditable(false);
         output.setEditable(false);
@@ -111,9 +129,12 @@ public class SqlFormatterGui extends JFrame {
         // 위: 입력 / 아래: (로그 + 결과) 로 나눈 창
         JPanel inPanel = titled("\uC785\uB825 (SQL \uB610\uB294 iBatis XML)", input, true);
         JPanel logPanel = titled("\uB85C\uADF8 (\uC720\uD615\u00B7\uC624\uB958\u00B7\uACBD\uACE0\u00B7\uAC80\uC99D\u00B7\uCD94\uC801)", logArea);
+        JPanel anaPanel = titled("\uAD6C\uC870 \uAC1C\uC694 \u00B7 \uC870\uC778 \uC694\uC57D \u00B7 \uC870\uC778 \uC704\uD5D8 (\uC904 \uB354\uBE14\uD074\uB9AD \u2192 \uACB0\uACFC \uC704\uCE58\uB85C \uC774\uB3D9)", analysisArea);
+        logTabs.addTab("\uB85C\uADF8", logPanel);
+        logTabs.addTab(ANALYSIS_TAB, anaPanel);
         JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output, true);
 
-        JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, logPanel, resPanel);
+        JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, logTabs, resPanel);
         outSplit.setResizeWeight(0.35);
         outSplit.setContinuousLayout(true);
 
@@ -213,6 +234,7 @@ public class SqlFormatterGui extends JFrame {
             public void actionPerformed(ActionEvent e) {
                 input.setText("");
                 logArea.setText("");
+                setAnalysis(null);
                 output.setText("");
                 input.getHighlighter().removeAllHighlights();
                 output.getHighlighter().removeAllHighlights();
@@ -274,6 +296,71 @@ public class SqlFormatterGui extends JFrame {
             // 저장 실패는 조용히 넘어간다(다음 실행에 이전 내용 유지)
         }
     }
+
+    private static final String ANALYSIS_TAB = "\uAD6C\uC870\u00B7\uC870\uC778 \uBD84\uC11D";
+
+    private void setAnalysis(SqlAnalyzer.Result a) {
+        analysisLines = a == null ? new ArrayList<SqlAnalyzer.Line>() : a.lines;
+        analysisArea.setText(a == null ? "" : a.toText());
+        analysisArea.getHighlighter().removeAllHighlights();
+        if (a != null) {
+            // 위험 줄은 주황색으로 칠한다
+            int off = 0;
+            for (SqlAnalyzer.Line l : a.lines) {
+                if (l.risk) {
+                    try {
+                        analysisArea.getHighlighter().addHighlight(off, off + l.text.length(), WARN_PAINT);
+                    } catch (javax.swing.text.BadLocationException ignore) {
+                        // 표시용
+                    }
+                }
+                off += l.text.length() + 1;
+            }
+        }
+        analysisArea.setCaretPosition(0);
+        int idx = logTabs.indexOfComponent(analysisArea.getParent().getParent().getParent());
+        if (idx >= 0) {
+            logTabs.setTitleAt(idx, a != null && a.riskCount > 0 ? ANALYSIS_TAB + " (\u25B2 " + a.riskCount + ")" : ANALYSIS_TAB);
+        }
+    }
+
+    /** 분석 창에서 더블클릭한 줄의 행 번호로 결과 창 커서를 옮기고 그 줄을 칠한다 */
+    private void jumpFromAnalysis() {
+        try {
+            int row = analysisArea.getLineOfOffset(analysisArea.getCaretPosition());
+            if (row < 0 || row >= analysisLines.size()) {
+                return;
+            }
+            int target = analysisLines.get(row).line;
+            if (target <= 0) {
+                status.setText("\uC774 \uC904\uC740 \uC774\uB3D9\uD560 \uC704\uCE58\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4(iBatis \uB294 \uD589 \uBC88\uD638\uB97C \uD45C\uC2DC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4).");
+                return;
+            }
+            if (!outputIsFormatted) {
+                status.setText("\uACB0\uACFC \uCC3D\uC774 \uC804\uCCB4 \uC815\uB82C \uACB0\uACFC\uB97C \uBCF4\uC5EC \uC8FC\uB294 \uC911\uC774 \uC544\uB2C8\uB77C \uC774\uB3D9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4(\uCD94\uC801 \uCEEC\uB7FC\uC744 \uBE44\uC6B0\uACE0 \uBCC0\uD658).");
+                return;
+            }
+            javax.swing.text.Element root = output.getDocument().getDefaultRootElement();
+            if (target > root.getElementCount()) {
+                return;
+            }
+            javax.swing.text.Element ln = root.getElement(target - 1);
+            output.getHighlighter().removeAllHighlights();
+            output.getHighlighter().addHighlight(ln.getStartOffset(), ln.getEndOffset(), JUMP_PAINT);
+            output.setCaretPosition(ln.getStartOffset());
+            Rectangle r = output.modelToView(ln.getStartOffset());
+            if (r != null) {
+                r.height = Math.max(r.height, output.getVisibleRect().height / 2);
+                output.scrollRectToVisible(r);
+            }
+            status.setText(target + "\uD589\uC73C\uB85C \uC774\uB3D9\uD588\uC2B5\uB2C8\uB2E4.");
+        } catch (javax.swing.text.BadLocationException ignore) {
+            // 이동 실패는 무시
+        }
+    }
+
+    private static final javax.swing.text.Highlighter.HighlightPainter JUMP_PAINT =
+            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(200, 225, 255));
 
     private JPanel titled(String title, JTextComponent area) {
         return titled(title, area, false);
@@ -468,6 +555,7 @@ public class SqlFormatterGui extends JFrame {
         String sql = input.getText();
         if (sql.trim().isEmpty()) {
             logArea.setText("");
+            setAnalysis(null);
             output.setText("");
             output.getHighlighter().removeAllHighlights();
             input.getHighlighter().removeAllHighlights();
@@ -493,6 +581,8 @@ public class SqlFormatterGui extends JFrame {
             }
             logArea.setText(logText.toString());
             logArea.setCaretPosition(0);
+            setAnalysis(rep.hasErrors ? null : rep.analysis);
+            outputIsFormatted = !rep.hasErrors && rep.verified && rep.traceExtracts.isEmpty();
 
             // 결과 창: 성공 시 정렬된 쿼리, 오류 시 원본 쿼리를 보여주고 오류 부분을 빨간색으로 칠한다.
             if (rep.hasErrors) {

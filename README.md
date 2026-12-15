@@ -30,10 +30,11 @@
 | 2 | `SqlParser.java` | 재귀 하향 파서(AST), 괄호·쉼표·절 순서·FROM 누락 등 오류 감지 | 1 |
 | 3 | `TableSpec.java`, `SqlFormatter.java` | 정렬, 명세 주석, 동일성 검증 | 1, 2 |
 | 4 | `SqlLineage.java` | 컬럼 추적 | 1, 2, 3 |
+| 5 | `SqlAnalyzer.java` | 구조 개요(블록 트리)·조인 요약표·조인 위험 감지 | 1, 2, 3 |
 | - | `IbatisFormatter.java` | iBatis 태그 파서, 태그 검증, 태그 안 SQL 정렬 | 1, 2, 3 |
 | - | `SqlFormatterGui.java`, `SpecEditor.java` | 화면(입력·로그·결과 창), 테이블 명세 편집기(테이블 선등록·여러 줄 붙여넣기·쿼리에서 가져오기) | 전부 |
 | - | `SqlFormatterMain.java` | 처리 순서 전체(판별 → 오류 → 정렬 → 주석 → 추적 → 검증) + 명령행 | 전부 |
-| 테스트 | `TokenizerTest`, `ParserTest`, `FormatterTest`, `LineageTest`, `IbatisTest`, `MainTest`, `SpecEditorTest`, `FuzzTest`, `StressTest` | JUnit 없이 main 으로 기대값 비교. `StressTest` 는 `sample/stress_cases.txt` 의 여러 유형 쿼리(235건)와 태그를 무작위로 끼운 iBatis 입력을 돌려 오탐·검증 실패·재정렬 불일치를 확인 | 위 표 참고 |
+| 테스트 | `TokenizerTest`, `ParserTest`, `FormatterTest`, `LineageTest`, `IbatisTest`, `MainTest`, `SpecEditorTest`, `AnalyzerTest`, `FuzzTest`, `StressTest` | JUnit 없이 main 으로 기대값 비교. `StressTest` 는 `sample/stress_cases.txt` 의 여러 유형 쿼리(235건)와 태그를 무작위로 끼운 iBatis 입력을 돌려 오탐·검증 실패·재정렬 불일치를 확인 | 위 표 참고 |
 
 모든 클래스는 기본 패키지(default package)라서 원하는 패키지로 옮길 때 `package` 선언만 추가하면 됩니다.
 
@@ -95,7 +96,7 @@ java -Dfile.encoding=UTF-8 -cp classes SqlFormatterGui
 ### 2) 콘솔 (CLI)
 
 ```sh
-java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [-spec 명세.csv] [-trace 컬럼]... [-encoding UTF-8] [-o 결과파일] [SQL파일]
+java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [-spec 명세.csv] [-trace 컬럼]... [-analyze] [-encoding UTF-8] [-o 결과파일] [SQL파일]
 ```
 
 파일 없이 실행하면 표준 입력에서 읽으므로, 터미널에 쿼리를 붙여넣고 Ctrl+D(윈도우는 Ctrl+Z 후 Enter)로 변환할 수 있습니다.
@@ -103,6 +104,7 @@ java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [-spec 명세.csv] [-tra
 - SQL 파일을 주지 않으면 표준 입력에서 읽습니다.
 - `-trace` 는 여러 번 줄 수 있습니다. `X.SAL_GRADE` 처럼 별칭을 붙여도 됩니다.
 - 추적 결과 끝의 **영향 요소만 남긴 쿼리(축약 · 그대로 실행 가능)** 는 추적 컬럼 값과 행(건수)에 영향을 주는 FROM/JOIN/WHERE/GROUP BY 와 WITH·인라인 뷰 구조를 유지한 채, 쓰이지 않는 컬럼·WITH 항목과 최종 ORDER BY 만 뺀 완결된 쿼리라 그대로 실행할 수 있습니다. DISTINCT·UNION(중복 제거)·FETCH 처럼 컬럼을 줄이면 결과가 바뀔 수 있는 경우에는 결과 컬럼을 그대로 두고 쿼리 위 주석으로 이유를 밝힙니다. GUI 에서는 추적 컬럼을 넣으면 결과 창에 이 쿼리가 나옵니다.
+- `-analyze` 를 주면 끝에 **[구조·조인 분석]** 을 붙입니다: 블록 트리(포매팅 결과의 행 번호 포함), 블록별 조인 요약표, 조인 위험(카테시안 곱 의심, (+) 누락, LEFT JOIN 을 WHERE 에서 걸러 INNER 가 되는 경우, ON 에 조인 대상 컬럼 없음). 자세한 규칙은 [GUI 설명서 6장](docs/GUI_GUIDE.md#6-구조조인-분석).
 - 오류가 있으면 종료 코드 2 로 끝납니다.
 
 ```sh

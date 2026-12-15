@@ -1469,6 +1469,42 @@ public class IbatisFormatter {
         return sb.toString();
     }
 
+    /**
+     * 문서 안의 문장 태그마다 동적 조건을 모두 참으로 펼친 SQL. [라벨(예: &lt;select id="x"&gt;), SQL] 목록.
+     * 문장 태그가 없으면(본문만 붙여넣음) 전체를 하나로 펼친다.
+     */
+    public static List<String[]> expandStatements(XNode root) {
+        Map<String, XNode> sqls = new HashMap<String, XNode>();
+        collectSql(root, sqls);
+        List<XNode> stmts = new ArrayList<XNode>();
+        collectStatements(root, stmts);
+        List<String[]> out = new ArrayList<String[]>();
+        if (stmts.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            expand(root, sb, sqls, false, 0);
+            out.add(new String[]{"", sb.toString()});
+            return out;
+        }
+        for (XNode n : stmts) {
+            StringBuilder sb = new StringBuilder();
+            expand(n, sb, sqls, false, 0);
+            String id = attr(n, "id");
+            out.add(new String[]{"<" + n.name + (id != null ? " id=\"" + id + "\"" : "") + ">", sb.toString()});
+        }
+        return out;
+    }
+
+    private static void collectStatements(XNode n, List<XNode> out) {
+        if (n.kind == Kind.ELEMENT && STATEMENT_TAGS.contains(n.name) && !n.name.equals("sql") && !n.name.equals("selectKey")
+                && !n.name.equals("procedure")) {
+            out.add(n);
+            return;
+        }
+        for (XNode c : n.children) {
+            collectStatements(c, out);
+        }
+    }
+
     private static XNode findStatement(XNode n) {
         if (n.kind == Kind.ELEMENT && STATEMENT_TAGS.contains(n.name) && !n.name.equals("sql") && !n.name.equals("selectKey")) {
             return n;
