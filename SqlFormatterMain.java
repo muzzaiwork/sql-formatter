@@ -39,6 +39,7 @@ public class SqlFormatterMain {
         public final List<SqlTokenizer.Issue> issues = new ArrayList<SqlTokenizer.Issue>();
         public final List<String> warnings = new ArrayList<String>();
         public final List<String> traces = new ArrayList<String>();
+        public final List<String> traceExtracts = new ArrayList<String>(); // 축약 쿼리(영향 요소만 남긴 쿼리)만 — GUI 결과 창용
         public String text;   // 전체(로그 + 포매팅 결과 + 추적) 합본 — 콘솔/CLI 용
         public String log;     // 로그 부분만(입력 유형, 오류/경고, 검증 상태) — GUI 가 결과 쿼리와 분리해 표시
     }
@@ -104,7 +105,12 @@ public class SqlFormatterMain {
                     sb.append("\uB300\uC0C1 \uCEEC\uB7FC: ").append(col.toUpperCase()).append('\n')
                             .append("\uCEEC\uB7FC \uCD94\uC801\uC740 SELECT \uBB38\uC5D0\uC11C\uB9CC \uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.\n");
                 } else {
-                    sb.append(lin.trace(traceTarget, col).toText());
+                    SqlLineage.Result res = lin.trace(traceTarget, col);
+                    sb.append(res.toText());
+                    String ex = res.extractsOnly();
+                    if (ex != null && !ex.trim().isEmpty()) {
+                        rep.traceExtracts.add("-- \uCD94\uC801 \uCEEC\uB7FC: " + col.toUpperCase() + "\n" + ex);
+                    }
                 }
                 rep.traces.add(sb.toString());
             }

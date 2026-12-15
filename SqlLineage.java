@@ -115,6 +115,27 @@ public class SqlLineage {
             }
             return sb.toString();
         }
+
+        /**
+         * \uCD95\uC57D \uCFFC\uB9AC(\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCFFC\uB9AC)\uB9CC \uBAA8\uC544\uC11C \uB3CC\uB824\uC900\uB2E4. GUI \uACB0\uACFC \uCC3D\uC5D0 SQL \uB9CC \uAE54\uB054\uD788 \uBCF4\uC5EC\uC904 \uB54C \uC4F4\uB2E4.
+         * \uCD94\uC801 \uC2E4\uD328/\uC560\uB9E4(message \uAC00 \uC788\uC744 \uB54C)\uBA74 \uBE48 \uBB38\uC790\uC5F4.
+         */
+        public String extractsOnly() {
+            if (message != null) {
+                return "";
+            }
+            StringBuilder sb = new StringBuilder();
+            for (Trace t : traces) {
+                if (t.branchLabel != null) {
+                    sb.append('[').append(t.branchLabel).append("]\n");
+                }
+                for (String e : t.extracts) {
+                    sb.append(e).append('\n');
+                }
+                sb.append('\n');
+            }
+            return sb.toString();
+        }
     }
 
     /** 이름 해석 범위: WITH 이름, 바깥 블록(상관 서브쿼리용) */

@@ -715,6 +715,18 @@ public class SqlFormatterGui extends JFrame {
                 SqlSyntax.recolor(output);
                 output.setCaretPosition(0);
                 status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).");
+            } else if (!rep.traceExtracts.isEmpty()) {
+                // \uCD94\uC801 \uCEEC\uB7FC\uC774 \uC788\uC73C\uBA74 \uACB0\uACFC \uCC3D\uC5D0\uB294 '\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCD95\uC57D \uCFFC\uB9AC'\uB97C \uBCF4\uC5EC\uC900\uB2E4.
+                // (\uC804\uCCB4 \uCFFC\uB9AC\uB294 \uCD94\uC801 \uCEEC\uB7FC\uC744 \uBE44\uC6B0\uBA74 \uB2E4\uC2DC \uB098\uC628\uB2E4. \uC804\uCCB4 \uC815\uB82C\u00B7\uAC80\uC99D\uC740 \uB85C\uADF8 \uCC3D\uC5D0 \uADF8\uB300\uB85C \uC788\uB2E4.)
+                StringBuilder rb = new StringBuilder(
+                        "-- [\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCD95\uC57D \uCFFC\uB9AC] \uC804\uCCB4 \uCFFC\uB9AC\uB97C \uBCF4\uB824\uBA74 \uCD94\uC801 \uCEEC\uB7FC\uC744 \uBE44\uC6B0\uACE0 \uB2E4\uC2DC \uBCC0\uD658\uD558\uC138\uC694.\n\n");
+                for (String ex : rep.traceExtracts) {
+                    rb.append(ex).append('\n');
+                }
+                output.setText(rb.toString());
+                SqlSyntax.recolor(output);
+                output.setCaretPosition(0);
+                status.setText("\uCD95\uC57D \uCFFC\uB9AC \uD45C\uC2DC \uC911 (\uCD94\uC801 \uCEEC\uB7FC \uC9C0\uC815). \uC804\uCCB4 \uCFFC\uB9AC\uB294 \uCD94\uC801 \uCEEC\uB7FC\uC744 \uBE44\uC6B0\uACE0 \uBCC0\uD658\uD558\uC138\uC694.");
             } else {
                 output.setText(rep.formatted);
                 SqlSyntax.recolor(output);
