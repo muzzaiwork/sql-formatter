@@ -131,6 +131,9 @@ public class SqlTokenizer {
     private int col;
     private final List<Token> tokens = new ArrayList<Token>();
     private final List<Issue> issues = new ArrayList<Issue>();
+    // 닫히지 않은 따옴표가 하나라도 있으면, 여러 줄에 걸친(= 따옴표 누락으로 길게 삼킨) 문자열을 원인 의심으로 표시한다.
+    private boolean sawUnterminatedString;
+    private final List<int[]> multiLineStrings = new ArrayList<int[]>(); // {시작줄, 시작열, 끝줄}
 
     public SqlTokenizer(String src) {
         this(src, 1, 1);
@@ -194,6 +197,16 @@ public class SqlTokenizer {
                 readSymbol(sl, sc, start, c);
             }
         }
+        // 닫히지 않은 따옴표가 있을 때만, 여러 줄에 걸친 문자열을 '원인 의심' 경고로 짚어 준다.
+        // (정상적으로 여러 줄 문자열을 쓴 경우에는 알림을 내지 않는다)
+        if (sawUnterminatedString) {
+            for (int[] m : multiLineStrings) {
+                issues.add(new Issue(m[0], m[1],
+                        "이 위치에서 시작한 문자열이 " + m[0] + "~" + m[2]
+                        + "줄에 걸쳐 있습니다. 닫는 따옴표(')가 빠졌는지 확인하세요. (닫히지 않은 따옴표의 실제 원인일 수 있습니다)",
+                        true));
+            }
+        }
         return tokens;
     }
 
@@ -243,6 +256,10 @@ public class SqlTokenizer {
         }
         if (!closed) {
             issues.add(new Issue(sl, sc, "\uBB38\uC790\uC5F4 \uB9AC\uD130\uB7F4\uC758 \uC791\uC740\uB530\uC634\uD45C(')\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
+            sawUnterminatedString = true;
+        } else if (line > sl) {
+            // \uB2EB\uD614\uC9C0\uB9CC \uC5EC\uB7EC \uC904\uC5D0 \uAC78\uCE5C \uBB38\uC790\uC5F4 \u2014 \uC55E\uCABD \uB530\uC634\uD45C \uB204\uB77D\uC73C\uB85C \uB2E4\uC74C \uB530\uC634\uD45C\uAE4C\uC9C0 \uC0BC\uCF14\uC744 \uAC00\uB2A5\uC131\uC774 \uC788\uC5B4 \uAE30\uB85D\uD574 \uB454\uB2E4.
+            multiLineStrings.add(new int[]{sl, sc, line});
         }
         add(Type.STRING, start, sl, sc);
     }
