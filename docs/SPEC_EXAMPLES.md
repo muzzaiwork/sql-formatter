@@ -33,7 +33,7 @@
 
 1. 오른쪽 **스키마(OWNER)** 칸에 `BIZSB` 처럼 실제 스키마를 적습니다(③). 쿼리가 `ALL_TAB_COMMENTS`/`ALL_COL_COMMENTS` 와 `OWNER || '.' || TABLE_NAME` 으로 바뀝니다. 비워 두면 내 계정 테이블(`USER_…`)을 스키마 없이 가져옵니다.
 2. **쿼리 복사**(④)를 눌러 SQL Developer·Toad·Orange 에 붙여넣고 실행합니다. 일부 테이블만 필요하면 쿼리 안의 `-- AND TABLE_NAME LIKE 'TB_%'` 두 줄의 주석을 풀어 고칩니다.
-3. 결과 그리드를 한 번 클릭하고 **Ctrl+A → Ctrl+C** 로 전체를 복사합니다. 제목줄이 같이 복사돼도 됩니다.
+3. 결과 그리드를 한 번 클릭하고 **Ctrl+A → Ctrl+C** 로 전체를 복사합니다. 제목줄(`TABLE_NAME COLUMN_NAME COMMENTS`)은 같이 복사돼도, 빠져도 됩니다. 첫 줄이 제목인지는 자동으로 판단하고, 미리보기 아래 **첫 줄은 제목줄(건너뜀)** 체크로 바꿀 수 있습니다. NULL 이 빈 칸·`(null)`·`{null}` 로 복사돼도 같게 처리합니다.
 
 ![3단계: 스키마 입력과 쿼리 복사](images/13_step3_query_copy.png)
 

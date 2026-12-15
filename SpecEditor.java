@@ -462,7 +462,7 @@ public class SpecEditor {
         }
         for (String[] r : body) {
             for (int j = 0; j < r.length; j++) {
-                String v = r[j];
+                String v = nullToEmpty(r[j]); // (null)/{null} 은 빈 칸으로 (테이블 설명 줄의 컬럼명 자리)
                 if (v.isEmpty()) {
                     continue;
                 }
@@ -1341,7 +1341,7 @@ public class SpecEditor {
         g.setBorder(BorderFactory.createTitledBorder("DB \uc5d0\uc11c \ud55c \ubc88\uc5d0 \uac00\uc838\uc624\uae30 (\ucd94\ucc9c)"));
         g.add(new JLabel("<html>1) \uc624\ub978\ucabd <b>[\ucffc\ub9ac \ubcf5\uc0ac]</b> \ubc84\ud2bc\uc73c\ub85c \uc544\ub798 \ucffc\ub9ac\ub97c \ubcf5\uc0ac\ud574 SQL Developer\u00b7Toad\u00b7Orange \uc5d0\uc11c \uc2e4\ud589\ud569\ub2c8\ub2e4. "
                 + "\uc2a4\ud0a4\ub9c8\ub97c \uc801\uc73c\uba74 \uadf8 \uc2a4\ud0a4\ub9c8 \ud14c\uc774\ube14\uc744 <b>\uc2a4\ud0a4\ub9c8.\ud14c\uc774\ube14</b> \ub85c \uac00\uc838\uc640, \uc815\ub82c\ud560 \ub54c \ud14c\uc774\ube14\uba85 \uc55e\uc5d0 \uc2a4\ud0a4\ub9c8\ub97c \ubd99\uc77c \uc218 \uc788\uc2b5\ub2c8\ub2e4(\ube44\uc6b0\uba74 \ub0b4 \uacc4\uc815 \ud14c\uc774\ube14, \uc2a4\ud0a4\ub9c8 \uc5c6\uc774).<br>"
-                + "2) \uacb0\uacfc \uadf8\ub9ac\ub4dc\ub97c \ud55c \ubc88 \ud074\ub9ad \u2192 <b>Ctrl+A</b>(\uc804\uccb4 \uc120\ud0dd) \u2192 <b>Ctrl+C</b>. \uc81c\ubaa9\uc904\uc740 \ud568\uaed8 \ubcf5\uc0ac\ub3fc\ub3c4 \ub429\ub2c8\ub2e4. "
+                + "2) \uacb0\uacfc \uadf8\ub9ac\ub4dc\ub97c \ud55c \ubc88 \ud074\ub9ad \u2192 <b>Ctrl+A</b>(\uc804\uccb4 \uc120\ud0dd) \u2192 <b>Ctrl+C</b>. \uc81c\ubaa9\uc904\uc740 \uc788\uc5b4\ub3c4 \uc5c6\uc5b4\ub3c4 \ub429\ub2c8\ub2e4. "
                 + (tableMode ? "" : "TABLE_NAME \uc5f4\uc774 \uc788\uc73c\uba74 \ud14c\uc774\ube14\ub3c4 \uc790\ub3d9\uc73c\ub85c \ub4f1\ub85d\ub418\uace0, \uceec\ub7fc\uba85\uc774 \ube48 \uc904\uc740 <b>\ud14c\uc774\ube14 \uc124\uba85</b>\uc73c\ub85c \ub4e4\uc5b4\uac11\ub2c8\ub2e4.")
                 + "</html>"), BorderLayout.NORTH);
         final JTextArea q = new JTextArea(dbQuery(tableMode, ""), 5, 60);

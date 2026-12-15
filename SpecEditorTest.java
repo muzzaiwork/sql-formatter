@@ -111,6 +111,13 @@ public class SpecEditorTest {
         check("\ud14c\uc774\ube14 \uc124\uba85 \uc904 \ud568\uaed8 \ubd99\uc5ec\ub123\uae30", tc[0] == 2 && tc[1] == 2
                 && "\uacc4\uc88c \uc6d0\uc7a5".equals(et.findTable("TB_ACCT").desc) && "\uace0\uac1d \uae30\ubcf8".equals(et.findTable("TB_CUST").desc)
                 && et.findTable("TB_CUST").findCol("(NULL)") == null);
+        // 제목줄(TABLE_NAME COLUMN_NAME COMMENTS) 없이 복사해도, 컬럼명 자리가 (null) 이어도 같은 결과
+        SpecEditor en = new SpecEditor(null, null);
+        List<String[]> nrows = SpecEditor.splitCells("BIZSB.TB_ACCT\t(null)\t\uacc4\uc88c \uc6d0\uc7a5\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\ubc88\ud638\n");
+        SpecEditor.Guess ng = SpecEditor.guess(nrows, false);
+        int[] nc = en.apply(nrows, ng, false, null);
+        check("\uc81c\ubaa9\uc904 \uc5c6\uc774 \ubd99\uc5ec\ub123\uae30", !ng.header && ng.table == 0 && ng.col == 1 && nc[0] == 1 && nc[1] == 1
+                && "\uacc4\uc88c \uc6d0\uc7a5".equals(en.findTable("TB_ACCT").desc) && "BIZSB".equals(en.findTable("TB_ACCT").schema));
         // 스키마: OWNER.TABLE_NAME 결과를 붙여넣으면 스키마를 기억하고, 저장·복원·명세에 이어진다
         SpecEditor es = new SpecEditor(null, null);
         List<String[]> srows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\nBIZSB.TB_ACCT\tBAL\t\uc794\uc561\nTB_X\tC\t\uc124\uba85\n");
