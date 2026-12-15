@@ -581,9 +581,21 @@ public class SpecEditor {
         int[] cnt = new int[3];
         for (int i = g.header ? 1 : 0; i < rows.size(); i++) {
             String[] r = rows.get(i);
-            String name = g.col >= 0 && g.col < r.length ? r[g.col] : "";
+            String name = g.col >= 0 && g.col < r.length ? nullToEmpty(r[g.col]) : "";
             String desc = g.desc >= 0 && g.desc < r.length ? nullToEmpty(r[g.desc]) : "";
             if (name.isEmpty()) {
+                // 컬럼명이 빈 줄(테이블 설명 줄: ALL_TAB_COMMENTS 를 UNION ALL 로 함께 조회한 결과)은 테이블 설명으로 넣는다
+                String tn0 = !tableMode && g.table >= 0 && g.table < r.length ? nullToEmpty(r[g.table]) : "";
+                if (!tn0.isEmpty() && !desc.isEmpty()) {
+                    boolean had = findTable(tn0) != null;
+                    Tbl t = getOrAddTable(tn0);
+                    if (!had) {
+                        cnt[0]++;
+                    } else if (!desc.equals(t.desc)) {
+                        cnt[2]++;
+                    }
+                    t.desc = desc;
+                }
                 continue;
             }
             if (tableMode) {
@@ -1306,14 +1318,20 @@ public class SpecEditor {
         StringBuilder sb = new StringBuilder();
         // 스키마를 적으면 OWNER.TABLE_NAME 으로 꺼내 명세에 스키마까지 함께 들어가게 한다
         String tn = all ? "OWNER || '.' || TABLE_NAME AS TABLE_NAME" : "TABLE_NAME";
+        String where = (all ? " WHERE OWNER = '" + own + "'\n" : " WHERE 1 = 1\n")
+                + "-- AND TABLE_NAME LIKE 'TB_%'   -- \ud544\uc694\ud55c \ud14c\uc774\ube14\ub9cc \uac00\uc838\uc624\ub824\uba74 \uc8fc\uc11d\uc744 \ud480\uace0 \uace0\uce58\uc138\uc694\n";
         if (tableMode) {
             sb.append("SELECT ").append(tn).append(", COMMENTS\n  FROM ").append(all ? "ALL_TAB_COMMENTS" : "USER_TAB_COMMENTS").append('\n');
-        } else {
-            sb.append("SELECT ").append(tn).append(", COLUMN_NAME, COMMENTS\n  FROM ").append(all ? "ALL_COL_COMMENTS" : "USER_COL_COMMENTS").append('\n');
+            sb.append(where).append(" ORDER BY 1");
+            return sb.toString();
         }
-        sb.append(all ? " WHERE OWNER = '" + own + "'\n" : " WHERE 1 = 1\n");
-        sb.append("-- AND TABLE_NAME LIKE 'TB_%'   -- \ud544\uc694\ud55c \ud14c\uc774\ube14\ub9cc \uac00\uc838\uc624\ub824\uba74 \uc8fc\uc11d\uc744 \ud480\uace0 \uace0\uce58\uc138\uc694\n");
-        sb.append(" ORDER BY TABLE_NAME").append(tableMode ? "" : ", COLUMN_NAME");
+        // 테이블 설명(컬럼명이 빈 줄)과 컬럼 설명을 한 번에: 테이블마다 설명 줄이 먼저 온다
+        sb.append("SELECT ").append(tn).append(", NULL AS COLUMN_NAME, COMMENTS\n  FROM ").append(all ? "ALL_TAB_COMMENTS" : "USER_TAB_COMMENTS").append('\n');
+        sb.append(where);
+        sb.append("UNION ALL\n");
+        sb.append("SELECT ").append(tn).append(", COLUMN_NAME, COMMENTS\n  FROM ").append(all ? "ALL_COL_COMMENTS" : "USER_COL_COMMENTS").append('\n');
+        sb.append(where);
+        sb.append(" ORDER BY 1, 2 NULLS FIRST");
         return sb.toString();
     }
 
@@ -1324,7 +1342,7 @@ public class SpecEditor {
         g.add(new JLabel("<html>1) \uc624\ub978\ucabd <b>[\ucffc\ub9ac \ubcf5\uc0ac]</b> \ubc84\ud2bc\uc73c\ub85c \uc544\ub798 \ucffc\ub9ac\ub97c \ubcf5\uc0ac\ud574 SQL Developer\u00b7Toad\u00b7Orange \uc5d0\uc11c \uc2e4\ud589\ud569\ub2c8\ub2e4. "
                 + "\uc2a4\ud0a4\ub9c8\ub97c \uc801\uc73c\uba74 \uadf8 \uc2a4\ud0a4\ub9c8 \ud14c\uc774\ube14\uc744 <b>\uc2a4\ud0a4\ub9c8.\ud14c\uc774\ube14</b> \ub85c \uac00\uc838\uc640, \uc815\ub82c\ud560 \ub54c \ud14c\uc774\ube14\uba85 \uc55e\uc5d0 \uc2a4\ud0a4\ub9c8\ub97c \ubd99\uc77c \uc218 \uc788\uc2b5\ub2c8\ub2e4(\ube44\uc6b0\uba74 \ub0b4 \uacc4\uc815 \ud14c\uc774\ube14, \uc2a4\ud0a4\ub9c8 \uc5c6\uc774).<br>"
                 + "2) \uacb0\uacfc \uadf8\ub9ac\ub4dc\ub97c \ud55c \ubc88 \ud074\ub9ad \u2192 <b>Ctrl+A</b>(\uc804\uccb4 \uc120\ud0dd) \u2192 <b>Ctrl+C</b>. \uc81c\ubaa9\uc904\uc740 \ud568\uaed8 \ubcf5\uc0ac\ub3fc\ub3c4 \ub429\ub2c8\ub2e4. "
-                + (tableMode ? "" : "TABLE_NAME \uc5f4\uc774 \uc788\uc73c\uba74 \ud14c\uc774\ube14\ub3c4 \uc790\ub3d9\uc73c\ub85c \ub4f1\ub85d\ub429\ub2c8\ub2e4(\ud558\ub098\uc529 \ucd94\uac00\ud560 \ud544\uc694 \uc5c6\uc74c).")
+                + (tableMode ? "" : "TABLE_NAME \uc5f4\uc774 \uc788\uc73c\uba74 \ud14c\uc774\ube14\ub3c4 \uc790\ub3d9\uc73c\ub85c \ub4f1\ub85d\ub418\uace0, \uceec\ub7fc\uba85\uc774 \ube48 \uc904\uc740 <b>\ud14c\uc774\ube14 \uc124\uba85</b>\uc73c\ub85c \ub4e4\uc5b4\uac11\ub2c8\ub2e4.")
                 + "</html>"), BorderLayout.NORTH);
         final JTextArea q = new JTextArea(dbQuery(tableMode, ""), 5, 60);
         q.setEditable(false);
@@ -1409,28 +1427,36 @@ public class SpecEditor {
                 int di = descCb.getSelectedIndex() - 1;
                 int start = headerCk.isSelected() ? 1 : 0;
                 int n = 0;
+                int tdesc = 0;
                 Set<String> newTables = new HashSet<String>();
                 for (int i = start; i < rows.size(); i++) {
                     String[] r = rows.get(i);
-                    if (ci >= 0 && ci < r.length && !r[ci].isEmpty()) {
+                    String tv = ti >= 0 && ti < r.length ? nullToEmpty(r[ti]) : "";
+                    if (ci >= 0 && ci < r.length && !nullToEmpty(r[ci]).isEmpty()) {
                         n++;
-                        if (ti >= 0 && ti < r.length && !r[ti].isEmpty() && findTable(r[ti]) == null) {
-                            newTables.add(normName(r[ti]));
-                        }
+                    } else if (!tv.isEmpty() && di >= 0 && di < r.length && !nullToEmpty(r[di]).isEmpty()) {
+                        tdesc++;  // 컬럼명이 빈 줄 = 테이블 설명
+                    } else {
+                        continue;
+                    }
+                    if (!tv.isEmpty() && findTable(tv) == null) {
+                        newTables.add(normName(tv));
                     }
                 }
                 String where;
                 if (tableMode) {
                     where = "\ud14c\uc774\ube14 " + n + "\uac1c \ub4f1\ub85d/\uac31\uc2e0";
                 } else if (ti >= 0) {
-                    where = "\uceec\ub7fc " + n + "\uac1c (\uc0c8 \ud14c\uc774\ube14 " + newTables.size() + "\uac1c \uc790\ub3d9 \ub4f1\ub85d)";
+                    where = "\uceec\ub7fc " + n + "\uac1c"
+                            + (tdesc > 0 ? " \u00b7 \ud14c\uc774\ube14 \uc124\uba85 " + tdesc + "\uac1c" : "")
+                            + " (\uc0c8 \ud14c\uc774\ube14 " + newTables.size() + "\uac1c \uc790\ub3d9 \ub4f1\ub85d)";
                 } else if (target != null) {
                     where = target.name + " \uc5d0 \uceec\ub7fc " + n + "\uac1c";
                 } else {
                     where = "\uc67c\ucabd\uc5d0\uc11c \ud14c\uc774\ube14\uc744 \uba3c\uc800 \uc120\ud0dd\ud558\uac70\ub098 \u2018\ud14c\uc774\ube14\uba85 \uc5f4\u2019\uc744 \uc9c0\uc815\ud558\uc138\uc694";
                 }
                 info.setText(where + (di < 0 ? " \u00b7 \uc124\uba85 \uc5c6\uc774" : ""));
-                ok.setEnabled(n > 0 && (tableMode || ti >= 0 || target != null));
+                ok.setEnabled((n > 0 || tdesc > 0) && (tableMode || ti >= 0 || target != null));
             }
         };
         final Runnable reparse = new Runnable() {

@@ -237,16 +237,21 @@ SELECT가 길고 조인이 많아 한눈에 안 들어올 때 씁니다. 변환�
 DB 도구에서 아래를 조회하고, 결과 그리드를 Ctrl+A → Ctrl+C로 복사합니다.
 
 ```sql
-SELECT TABLE_NAME, COLUMN_NAME, COMMENTS
-  FROM ALL_COL_COMMENTS
+SELECT TABLE_NAME, NULL AS COLUMN_NAME, COMMENTS     -- 테이블 설명
+  FROM ALL_TAB_COMMENTS
  WHERE OWNER = 'BIZSB'            -- 실제 스키마로 바꾸세요
-   AND TABLE_NAME LIKE 'TB_%'     -- 필요한 범위만
- ORDER BY TABLE_NAME, COLUMN_NAME;
+UNION ALL
+SELECT TABLE_NAME, COLUMN_NAME, COMMENTS             -- 컬럼 설명
+  FROM ALL_COL_COMMENTS
+ WHERE OWNER = 'BIZSB'
+ ORDER BY 1, 2 NULLS FIRST;
 ```
+
+테이블 설명과 컬럼 설명이 한 결과로 나옵니다. 컬럼명이 빈 줄이 테이블 설명입니다. 필요한 범위만 가져오려면 두 WHERE 모두에 `AND TABLE_NAME LIKE 'TB_%'` 를 붙이세요.
 
 명세 편집 창의 표를 한 번 클릭하고 **Ctrl+V**를 누르면 붙여넣기 창이 뜹니다.
 
-붙여넣기 창 맨 위 **DB 에서 한 번에 가져오기** 칸에 이 조회 쿼리가 들어 있습니다. 스키마(OWNER)를 적으면 `ALL_COL_COMMENTS` 기준으로 바뀌고, **[쿼리 복사]** 버튼으로 복사해 DB 도구에서 실행하면 됩니다. 처음이라면 **여러 줄 붙여넣기…** 버튼으로 이 창을 먼저 열고, 쿼리를 복사해 실행한 결과를 가운데 칸에 붙여넣으면 됩니다.
+붙여넣기 창 맨 위 **DB 에서 한 번에 가져오기** 칸에 이 조회 쿼리가 들어 있습니다. 스키마(OWNER)를 적으면 `ALL_TAB_COMMENTS`/`ALL_COL_COMMENTS` 기준으로 바뀌고, **[쿼리 복사]** 버튼으로 복사해 DB 도구에서 실행하면 됩니다. 처음이라면 **여러 줄 붙여넣기…** 버튼으로 이 창을 먼저 열고, 쿼리를 복사해 실행한 결과를 가운데 칸에 붙여넣으면 됩니다.
 
 ![붙여넣기 미리보기](images/05_spec_paste.png)
 
@@ -256,7 +261,7 @@ SELECT TABLE_NAME, COLUMN_NAME, COMMENTS
 - 테이블명 열이 있으면 테이블도 자동으로 등록됩니다. 없으면 왼쪽에서 고른 테이블에 들어갑니다.
 - 설명이 빈 값, `(null)`, `{null}`이면 설명 없이 등록됩니다.
 - 같은 컬럼을 다시 붙여넣으면 행이 늘지 않고 설명만 바뀝니다.
-- 테이블 설명은 `ALL_TAB_COMMENTS`의 `TABLE_NAME, COMMENTS`를 조회해 왼쪽 표에 붙여넣습니다.
+- 컬럼명이 빈 줄은 테이블 설명으로 들어갑니다(왼쪽 표의 **테이블 설명** 칸). 정렬할 때 `FROM TB_ACCT -- 계좌 원장` 처럼 주석으로 붙습니다.
 
 ### 7-3. 스키마 지정과 스키마.테이블명 정렬
 

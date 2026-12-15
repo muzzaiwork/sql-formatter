@@ -101,7 +101,16 @@ public class SpecEditorTest {
         check("DB \uc870\ud68c \ucffc\ub9ac", SpecEditor.dbQuery(false, "").contains("FROM USER_COL_COMMENTS")
                 && SpecEditor.dbQuery(false, "bizsb").contains("FROM ALL_COL_COMMENTS\n WHERE OWNER = 'BIZSB'")
                 && SpecEditor.dbQuery(true, "").startsWith("SELECT TABLE_NAME, COMMENTS\n  FROM USER_TAB_COMMENTS"));
-        check("DB \uc870\ud68c \ucffc\ub9ac: \uc2a4\ud0a4\ub9c8 \ubd99\uc5ec \uaebc\ub0c4", SpecEditor.dbQuery(false, "bizsb").startsWith("SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, COLUMN_NAME"));
+        check("DB \uc870\ud68c \ucffc\ub9ac: \uc2a4\ud0a4\ub9c8 \ubd99\uc5ec \uaebc\ub0c4", SpecEditor.dbQuery(false, "bizsb").startsWith("SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, NULL AS COLUMN_NAME, COMMENTS\n  FROM ALL_TAB_COMMENTS")
+                && SpecEditor.dbQuery(false, "bizsb").contains("UNION ALL\nSELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, COLUMN_NAME, COMMENTS\n  FROM ALL_COL_COMMENTS"));
+        // 컬럼명이 빈 줄은 테이블 설명으로 (한 번 붙여넣기로 테이블 설명 + 컬럼 설명)
+        SpecEditor et = new SpecEditor(null, null);
+        List<String[]> trows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nBIZSB.TB_ACCT\t\t\uacc4\uc88c \uc6d0\uc7a5\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\ubc88\ud638\n"
+                + "BIZSB.TB_CUST\t(null)\t\uace0\uac1d \uae30\ubcf8\nBIZSB.TB_CUST\tCUST_NM\t\uace0\uac1d\uba85\n");
+        int[] tc = et.apply(trows, SpecEditor.guess(trows, false), false, null);
+        check("\ud14c\uc774\ube14 \uc124\uba85 \uc904 \ud568\uaed8 \ubd99\uc5ec\ub123\uae30", tc[0] == 2 && tc[1] == 2
+                && "\uacc4\uc88c \uc6d0\uc7a5".equals(et.findTable("TB_ACCT").desc) && "\uace0\uac1d \uae30\ubcf8".equals(et.findTable("TB_CUST").desc)
+                && et.findTable("TB_CUST").findCol("(NULL)") == null);
         // 스키마: OWNER.TABLE_NAME 결과를 붙여넣으면 스키마를 기억하고, 저장·복원·명세에 이어진다
         SpecEditor es = new SpecEditor(null, null);
         List<String[]> srows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\nBIZSB.TB_ACCT\tBAL\t\uc794\uc561\nTB_X\tC\t\uc124\uba85\n");

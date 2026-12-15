@@ -92,15 +92,21 @@ SELECT A.BAL_AMT
 
 명세를 손으로 적을 필요 없이, DB 의 코멘트를 조회해 붙여넣으면 됩니다.
 
-1. SQL Developer·Toad·Orange 등에서 아래 쿼리를 실행합니다. (`BIZSB` 는 실제 스키마로 바꾸세요)
+1. SQL Developer·Toad·Orange 등에서 아래 쿼리를 실행합니다. (`BIZSB` 는 실제 스키마로 바꾸세요) 테이블 설명과 컬럼 설명을 한 번에 가져옵니다.
    ```sql
-   SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, COLUMN_NAME, COMMENTS   -- 스키마까지 함께
+   SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, NULL AS COLUMN_NAME, COMMENTS   -- 테이블 설명
+     FROM ALL_TAB_COMMENTS
+    WHERE OWNER = 'BIZSB'
+   UNION ALL
+   SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, COLUMN_NAME, COMMENTS          -- 컬럼 설명
      FROM ALL_COL_COMMENTS
     WHERE OWNER = 'BIZSB'
-    ORDER BY TABLE_NAME, COLUMN_NAME;
+    ORDER BY 1, 2 NULLS FIRST;
    ```
-   - 테이블 설명도 넣으려면 `ALL_TAB_COMMENTS` 에서 `TABLE_NAME, COMMENTS` 를 조회해 왼쪽(테이블) 표에 붙여넣습니다.
-   - 내 계정 소유 테이블이면 `SELECT TABLE_NAME, COLUMN_NAME, COMMENTS FROM USER_COL_COMMENTS` 로 조회해도 됩니다(이때는 스키마 없이 들어갑니다). 일부만 가져오려면 `AND TABLE_NAME LIKE 'TB_ACCT%'` 를 붙이세요.
+   - 컬럼명이 빈 줄은 **테이블 설명**으로 들어갑니다(정렬 결과의 `FROM TB_ACCT -- 계좌 원장` 주석).
+   - 일부 테이블만 가져오려면 두 WHERE 모두에 `AND TABLE_NAME LIKE 'TB_ACCT%'` 를 붙이세요.
+   - 내 계정 소유 테이블이면 `ALL_` 대신 `USER_TAB_COMMENTS` / `USER_COL_COMMENTS` 를 쓰고 `OWNER ||` 와 WHERE 를 빼면 됩니다(이때는 스키마 없이 들어갑니다).
+   - 이 쿼리는 붙여넣기 창의 **[쿼리 복사]** 버튼으로도 복사할 수 있습니다.
 2. 결과 그리드에서 전체 선택(Ctrl+A) 후 복사합니다. 제목줄은 함께 복사돼도 됩니다.
 3. 포매터의 **테이블 명세 편집** → 표를 한 번 클릭 → **Ctrl+V** → 미리보기에서 열(테이블명 1열 · 컬럼명 2열 · 설명 3열)을 확인하고 **적용**(Enter).
 
