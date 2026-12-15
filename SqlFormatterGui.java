@@ -195,20 +195,29 @@ public class SqlFormatterGui extends JFrame {
                 }
             }
             SqlFormatterMain.Report rep = SqlFormatterMain.process(sql, spec, traces);
-            output.setText(rep.text);
-            output.setCaretPosition(0);
-            highlightIssues(sql, rep);
+            output.getHighlighter().removeAllHighlights();
+            highlightInput(sql, rep);
             if (rep.hasErrors) {
+                // \uC624\uB958\uAC00 \uC788\uC73C\uBA74 \uC815\uB82C\uD558\uC9C0 \uC54A\uC73C\uBBC0\uB85C, \uACB0\uACFC\uCC3D\uC5D0 \uC6D0\uBCF8 \uCFFC\uB9AC\uB97C \uBCF4\uC5EC\uC8FC\uACE0 \uC624\uB958 \uBD80\uBD84\uC744 \uBE68\uAC04\uC0C9\uC73C\uB85C \uCE60\uD55C\uB2E4.
+                String marker = "\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 \uC785\uB825 \uCFFC\uB9AC (\uBE68\uAC04 \uBD80\uBD84\uC744 \uACE0\uCE58\uC138\uC694) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n";
+                String head = rep.text + marker;
+                output.setText(head + sql);
+                int first = addHighlights(output, sql, head.length(), rep.issues, true);
+                output.setCaretPosition(first >= 0 ? first : 0);
                 int n = 0;
                 for (SqlTokenizer.Issue i : rep.issues) {
                     if (!i.warning) {
                         n++;
                     }
                 }
-                status.setText("\uC624\uB958 " + n + "\uAC74. \uC785\uB825\uCE78\uC758 \uBE68\uAC04\uC0C9 \uBD80\uBD84\uC744 \uC218\uC815\uD558\uC138\uC694. (\uC774 \uC904\uB85C \uCEE4\uC11C \uC774\uB3D9\uD568)");
+                status.setText("\uC624\uB958 " + n + "\uAC74. \uACB0\uACFC\uCC3D\u00B7\uC785\uB825\uCE78\uC758 \uBE68\uAC04\uC0C9 \uBD80\uBD84\uC744 \uACE0\uCE58\uC138\uC694.");
             } else if (!rep.verified) {
+                output.setText(rep.text);
+                output.setCaretPosition(0);
                 status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uACB0\uACFC\uCC3D \uACBD\uACE0 \uCC38\uACE0).");
             } else {
+                output.setText(rep.text);
+                output.setCaretPosition(0);
                 status.setText("\uBCC0\uD658 \uC644\uB8CC (\uC720\uD615: " + (rep.ibatis ? "iBatis" : "Oracle SQL") + ", \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC).");
             }
         } catch (Throwable ex) {
@@ -223,29 +232,48 @@ public class SqlFormatterGui extends JFrame {
     private static final javax.swing.text.Highlighter.HighlightPainter WARN_PAINT =
             new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 220, 140));
 
-    private void highlightIssues(String sql, SqlFormatterMain.Report rep) {
-        javax.swing.text.Highlighter h = input.getHighlighter();
-        h.removeAllHighlights();
-        int firstErr = -1;
-        for (SqlTokenizer.Issue i : rep.issues) {
-            int off = offsetOf(sql, i.line, i.col);
-            if (off < 0) {
-                continue;
-            }
-            int end = Math.min(sql.length(), highlightEnd(sql, off));
-            try {
-                h.addHighlight(off, Math.max(off + 1, end), i.warning ? WARN_PAINT : ERR_PAINT);
-            } catch (Exception ignore) {
-                // \uBC94\uC704 \uBC16\uC774\uBA74 \uD45C\uC2DC\uB9CC \uC0DD\uB7B5
-            }
-            if (!i.warning && firstErr < 0) {
-                firstErr = off;
-            }
-        }
+    /** \uC785\uB825\uCE78\uC5D0\uC11C \uC624\uB958(\uBE68\uAC15)\u00B7\uACBD\uACE0(\uC8FC\uD669) \uC704\uCE58\uB97C \uCE60\uD558\uACE0 \uCCAB \uC624\uB958\uB85C \uCEE4\uC11C\uB97C \uC62E\uAE34\uB2E4. */
+    private void highlightInput(String sql, SqlFormatterMain.Report rep) {
+        input.getHighlighter().removeAllHighlights();
+        int firstErr = addHighlights(input, sql, 0, rep.issues, false);
         if (firstErr >= 0) {
             input.setCaretPosition(Math.min(firstErr, input.getDocument().getLength()));
             input.requestFocusInWindow();
         }
+    }
+
+    /**
+     * \uC8FC\uC5B4\uC9C4 \uD14D\uC2A4\uD2B8 \uC601\uC5ED\uC5D0\uC11C, base \uC624\uD504\uC14B \uB4A4\uC5D0 \uB193\uC778 sql \uC548\uC758 \uC624\uB958/\uACBD\uACE0 \uC704\uCE58\uB97C \uCE60\uD55C\uB2E4.
+     * errorsOnly \uC774\uBA74 \uC624\uB958\uB9CC \uCE60\uD55C\uB2E4. \uCCAB \uC624\uB958\uC758 (\uC601\uC5ED \uB0B4) \uC624\uD504\uC14B\uC744 \uB3CC\uB824\uC900\uB2E4(\uC5C6\uC73C\uBA74 -1).
+     */
+    private int addHighlights(JTextArea area, String sql, int base, List<SqlTokenizer.Issue> issues, boolean errorsOnly) {
+        javax.swing.text.Highlighter h = area.getHighlighter();
+        int first = -1;
+        int docLen = area.getDocument().getLength();
+        for (SqlTokenizer.Issue i : issues) {
+            if (errorsOnly && i.warning) {
+                continue;
+            }
+            int off = offsetOf(sql, i.line, i.col);
+            if (off < 0 || base < 0) {
+                continue;
+            }
+            int s = base + off;
+            int e = base + Math.max(off + 1, Math.min(sql.length(), highlightEnd(sql, off)));
+            if (s >= docLen) {
+                continue;
+            }
+            e = Math.min(e, docLen);
+            try {
+                h.addHighlight(s, e, i.warning ? WARN_PAINT : ERR_PAINT);
+            } catch (Exception ignore) {
+                // \uBC94\uC704 \uBC16\uC774\uBA74 \uD45C\uC2DC\uB9CC \uC0DD\uB7B5
+            }
+            if (!i.warning && first < 0) {
+                first = s;
+            }
+        }
+        return first;
     }
 
     /** \uC624\uB958 \uC704\uCE58\uBD80\uD130 \uAC19\uC740 \uD1A0\uD070(\uB610\uB294 \uC904 \uB05D)\uAE4C\uC9C0\uB97C \uCE60\uD560 \uB05D \uC704\uCE58 */
