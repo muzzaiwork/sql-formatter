@@ -38,40 +38,40 @@ public class IbatisTest {
                 + "    <![CDATA[ AND A.HIRE_DT < SYSDATE ]]>\n"
                 + "     ORDER BY A.EMP_ID\n"
                 + "</select>";
-        check("형식 판별", IbatisFormatter.isIbatis(in) && !IbatisFormatter.isIbatis("select a from t where a < b"));
+        check("\uD615\uC2DD \uD310\uBCC4", IbatisFormatter.isIbatis(in) && !IbatisFormatter.isIbatis("select a from t where a < b"));
         IbatisFormatter.Result r = new IbatisFormatter().format(in);
-        check("iBatis 정렬 결과", r.verified && r.output.equals(expected));
+        check("iBatis \uC815\uB82C \uACB0\uACFC", r.verified && r.output.equals(expected));
         if (!r.output.equals(expected)) {
-            System.out.println("---- 실제:\n" + r.output + "\n" + r.issues + r.warnings);
+            System.out.println("---- \uC2E4\uC81C:\n" + r.output + "\n" + r.issues + r.warnings);
         }
         // 두 번 정렬해도 같아야 함
         IbatisFormatter.Result r2 = new IbatisFormatter().format(r.output);
-        check("iBatis 멱등성", r2.output.equals(r.output));
+        check("iBatis \uBA71\uB4F1\uC131", r2.output.equals(r.output));
 
         // SQL 안의 비교 연산자 < 는 태그로 오인하지 않는다
         r = new IbatisFormatter().format("<select id=\"a\">select a from t where a<b and c <= #d#</select>");
-        check("< 연산자 처리", r.verified && r.output.contains("WHERE A < B") && r.output.contains("C <= #d#"));
+        check("< \uC5F0\uC0B0\uC790 \uCC98\uB9AC", r.verified && r.output.contains("WHERE A < B") && r.output.contains("C <= #d#"));
 
         // UPDATE 문 + isNotNull prepend=","
         r = new IbatisFormatter().format("<update id=\"u\">update emp set upd_dt = sysdate"
                 + "<isNotNull prepend=\",\" property=\"nm\">emp_nm = #nm#</isNotNull> where emp_id = #id#</update>");
-        check("UPDATE 정렬", r.verified && r.output.contains("UPDATE EMP\n       SET UPD_DT = SYSDATE"));
+        check("UPDATE \uC815\uB82C", r.verified && r.output.contains("UPDATE EMP\n       SET UPD_DT = SYSDATE"));
         if (!r.verified) {
             System.out.println(r.output + r.issues + r.warnings);
         }
 
         // ---- 오류 감지
-        expectError("<select id=\"a\">select 1 from dual<isNotEmpty property=\"x\"> and 1=1 </select>", "태그 짝 불일치");
-        expectError("<select id=\"a\">select 1 from dual<isNotEmpty property=\"x\"> and 1=1 ", "태그 미닫힘");
-        expectError("<select id=\"a\">select 1 from dual<isNotEmpty propertyy=\"x\"> and 1=1 </isNotEmpty></select>", "잘못된 속성");
+        expectError("<select id=\"a\">select 1 from dual<isNotEmpty property=\"x\"> and 1=1 </select>", "\uD0DC\uADF8 \uC9DD \uBD88\uC77C\uCE58");
+        expectError("<select id=\"a\">select 1 from dual<isNotEmpty property=\"x\"> and 1=1 ", "\uD0DC\uADF8 \uBBF8\uB2EB\uD798");
+        expectError("<select id=\"a\">select 1 from dual<isNotEmpty propertyy=\"x\"> and 1=1 </isNotEmpty></select>", "\uC798\uBABB\uB41C \uC18D\uC131");
         expectError("<select id=\"a\">select 1 from dual<isEqual property=\"x\"> and 1=1 </isEqual></select>", "compareValue");
-        expectError("<select>select 1 from dual</select>", "id 속성");
-        expectError("<select id=\"a\">select 1 from dual where a = 'x</select>", "작은따옴표");
-        expectError("<select id=\"a\">select 1 from dual where a in (1, 2</select>", "괄호 불일치");
-        expectError("<select id=\"a\">select a,, b from dual</select>", "쉼표 중복");
-        expectError("<select id=\"a\" resultClass=emp>select 1 from dual</select>", "따옴표");
+        expectError("<select>select 1 from dual</select>", "id \uC18D\uC131");
+        expectError("<select id=\"a\">select 1 from dual where a = 'x</select>", "\uC791\uC740\uB530\uC634\uD45C");
+        expectError("<select id=\"a\">select 1 from dual where a in (1, 2</select>", "\uAD04\uD638 \uBD88\uC77C\uCE58");
+        expectError("<select id=\"a\">select a,, b from dual</select>", "\uC27C\uD45C \uC911\uBCF5");
+        expectError("<select id=\"a\" resultClass=emp>select 1 from dual</select>", "\uB530\uC634\uD45C");
 
-        System.out.println("IbatisTest: 성공 " + pass + " / 실패 " + fail);
+        System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
         }
@@ -85,9 +85,9 @@ public class IbatisTest {
                 ok = true;
             }
         }
-        check("오류 감지: " + part, ok && r.hasErrors);
+        check("\uC624\uB958 \uAC10\uC9C0: " + part, ok && r.hasErrors);
         if (!ok) {
-            System.out.println("   실제: " + r.issues);
+            System.out.println("   \uC2E4\uC81C: " + r.issues);
         }
     }
 
@@ -96,7 +96,7 @@ public class IbatisTest {
             pass++;
         } else {
             fail++;
-            System.out.println("[실패] " + name);
+            System.out.println("[\uC2E4\uD328] " + name);
         }
     }
 }

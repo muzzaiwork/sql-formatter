@@ -448,14 +448,14 @@ public class SqlParser {
                     stack.add(t);
                 } else if (t.type == SqlTokenizer.Type.RPAREN) {
                     if (stack.isEmpty()) {
-                        error(t, "괄호 불일치: 여는 괄호 '(' 없이 닫는 괄호 ')'가 나왔습니다.");
+                        error(t, "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '(' \uC5C6\uC774 \uB2EB\uB294 \uAD04\uD638 ')'\uAC00 \uB098\uC654\uC2B5\uB2C8\uB2E4.");
                     } else {
                         stack.remove(stack.size() - 1);
                     }
                 }
             }
             for (SqlTokenizer.Token t : stack) {
-                error(t, "괄호 불일치: 여는 괄호 '('가 닫히지 않았습니다.");
+                error(t, "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '('\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
             }
         }
         for (int i = 0; i < toks.size(); i++) {
@@ -465,23 +465,23 @@ public class SqlParser {
             }
             SqlTokenizer.Token prev = at(i - 1), next = at(i + 1);
             if (next != null && next.type == SqlTokenizer.Type.COMMA) {
-                error(next, "쉼표 중복: 쉼표(,)가 연속으로 나왔습니다.");
+                error(next, "\uC27C\uD45C \uC911\uBCF5: \uC27C\uD45C(,)\uAC00 \uC5F0\uC18D\uC73C\uB85C \uB098\uC654\uC2B5\uB2C8\uB2E4.");
             } else if (next == null) {
                 if (!fragmentMode) {
-                    error(t, "쉼표 뒤에 항목이 없습니다. (마지막 쉼표 제거 필요)");
+                    error(t, "\uC27C\uD45C \uB4A4\uC5D0 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. (\uB9C8\uC9C0\uB9C9 \uC27C\uD45C \uC81C\uAC70 \uD544\uC694)");
                 }
             } else if (next.type == SqlTokenizer.Type.RPAREN || next.is("FROM") || next.is("WHERE")
                     || next.is("GROUP") || next.is("ORDER") || next.is("HAVING") || next.is("UNION")
                     || next.is("MINUS") || next.is("INTERSECT") || next.type == SqlTokenizer.Type.SEMICOLON) {
-                error(t, "쉼표 뒤에 항목이 없습니다: '" + next.display() + "' 앞의 쉼표를 확인하세요.");
+                error(t, "\uC27C\uD45C \uB4A4\uC5D0 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: '" + next.display() + "' \uC55E\uC758 \uC27C\uD45C\uB97C \uD655\uC778\uD558\uC138\uC694.");
             }
             if (prev == null) {
                 if (!fragmentMode) {
-                    error(t, "쉼표 앞에 항목이 없습니다.");
+                    error(t, "\uC27C\uD45C \uC55E\uC5D0 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 }
             } else if (prev.type == SqlTokenizer.Type.LPAREN || prev.is("SELECT") || prev.is("BY")
                     || prev.is("DISTINCT") || prev.is("SET") || prev.is("VALUES")) {
-                error(t, "쉼표 앞에 항목이 없습니다: '" + prev.display() + "' 바로 뒤에 쉼표가 있습니다.");
+                error(t, "\uC27C\uD45C \uC55E\uC5D0 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: '" + prev.display() + "' \uBC14\uB85C \uB4A4\uC5D0 \uC27C\uD45C\uAC00 \uC788\uC2B5\uB2C8\uB2E4.");
             }
         }
     }
@@ -505,7 +505,7 @@ public class SqlParser {
             st.kind = StmtKind.RAW;
             st.rawTokens = new ArrayList<SqlTokenizer.Token>(toks);
             st.tailComments.addAll(tailComments);
-            warn(f0, "PL/SQL 블록/DDL 은 정렬 대상이 아니라 원문 그대로 둡니다.");
+            warn(f0, "PL/SQL \uBE14\uB85D/DDL \uC740 \uC815\uB82C \uB300\uC0C1\uC774 \uC544\uB2C8\uB77C \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.");
             list.add(st);
             p = toks.size();
             return list;
@@ -523,7 +523,7 @@ public class SqlParser {
             } else if (p < toks.size() && st.kind != StmtKind.RAW) {
                 // 해석하지 못한 나머지: 이 문장은 원문 그대로 둔다.
                 SqlTokenizer.Token bad = cur();
-                st = rawStatement(start, "해석하지 못한 구문이 있어 이 문장은 원문 그대로 둡니다: '" + bad.display() + "'", bad);
+                st = rawStatement(start, "\uD574\uC11D\uD558\uC9C0 \uBABB\uD55C \uAD6C\uBB38\uC774 \uC788\uC5B4 \uC774 \uBB38\uC7A5\uC740 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4: '" + bad.display() + "'", bad);
                 if (curType(SqlTokenizer.Type.SEMICOLON)) {
                     st.semicolon = take();
                 }
@@ -630,7 +630,7 @@ public class SqlParser {
         if (f.is("DELETE")) {
             return parseDelete(st);
         }
-        throw new ParseFail("지원하지 않는 문장 유형이라 원문 그대로 둡니다: " + f.display(), f);
+        throw new ParseFail("\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uBB38\uC7A5 \uC720\uD615\uC774\uB77C \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4: " + f.display(), f);
     }
 
     // =====================================================================
@@ -644,7 +644,7 @@ public class SqlParser {
             st.hint = take();
         }
         if (!curIs("INTO")) {
-            throw new ParseFail("INSERT ALL/FIRST 등은 지원하지 않아 원문 그대로 둡니다.", cur());
+            throw new ParseFail("INSERT ALL/FIRST \uB4F1\uC740 \uC9C0\uC6D0\uD558\uC9C0 \uC54A\uC544 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.", cur());
         }
         st.targetWords.add(take());
         st.target = new Expr();
@@ -653,8 +653,8 @@ public class SqlParser {
             st.target.parts.add(new TokNode(take()));
         }
         if (st.target.isEmpty()) {
-            error(cur(), "INSERT INTO 뒤에 테이블 이름이 없습니다.");
-            throw new ParseFail("INSERT 대상 없음", cur());
+            error(cur(), "INSERT INTO \uB4A4\uC5D0 \uD14C\uC774\uBE14 \uC774\uB984\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+            throw new ParseFail("INSERT \uB300\uC0C1 \uC5C6\uC74C", cur());
         }
         if (curType(SqlTokenizer.Type.LPAREN) && !looksLikeQuery(p)) {
             st.insertColumns = parseGroup();
@@ -662,20 +662,20 @@ public class SqlParser {
         if (curIs("VALUES")) {
             st.valuesTok = take();
             if (!curType(SqlTokenizer.Type.LPAREN)) {
-                error(cur(), "VALUES 뒤에 괄호 '('가 필요합니다.");
-                throw new ParseFail("VALUES 괄호 없음", cur());
+                error(cur(), "VALUES \uB4A4\uC5D0 \uAD04\uD638 '('\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                throw new ParseFail("VALUES \uAD04\uD638 \uC5C6\uC74C", cur());
             }
             st.values = parseGroup();
             if (st.insertColumns != null && st.values.query == null
                     && st.insertColumns.args.size() != st.values.args.size()) {
-                error(st.values.open, "INSERT 컬럼 수(" + st.insertColumns.args.size() + ")와 VALUES 값 수("
-                        + st.values.args.size() + ")가 다릅니다.");
+                error(st.values.open, "INSERT \uCEEC\uB7FC \uC218(" + st.insertColumns.args.size() + ")\uC640 VALUES \uAC12 \uC218("
+                        + st.values.args.size() + ")\uAC00 \uB2E4\uB985\uB2C8\uB2E4.");
             }
         } else if (curIs("SELECT") || curIs("WITH") || curType(SqlTokenizer.Type.LPAREN)) {
             st.query = parseQuery();
         } else if (!fragmentMode) {
-            error(cur(), "INSERT 문에 VALUES 또는 SELECT 가 없습니다.");
-            throw new ParseFail("INSERT 형식 오류", cur());
+            error(cur(), "INSERT \uBB38\uC5D0 VALUES \uB610\uB294 SELECT \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+            throw new ParseFail("INSERT \uD615\uC2DD \uC624\uB958", cur());
         }
         if (curIs("RETURNING") || curIs("LOG")) {
             st.block = new SelectBlock();
@@ -697,9 +697,9 @@ public class SqlParser {
                 return st; // iBatis: SET 이 <dynamic prepend="SET"> 으로 뒤에 붙는 경우
             }
             if (!fragmentMode) {
-                error(cur(), "UPDATE 문에 SET 이 없습니다.");
+                error(cur(), "UPDATE \uBB38\uC5D0 SET \uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
             }
-            throw new ParseFail("UPDATE 형식 오류", cur());
+            throw new ParseFail("UPDATE \uD615\uC2DD \uC624\uB958", cur());
         }
         parseClauses(st.block, true);
         return st;
@@ -749,13 +749,13 @@ public class SqlParser {
         if (curType(SqlTokenizer.Type.LPAREN)) {
             GroupNode g = parseGroup();
             if (g.query == null) {
-                error(g.open, "SELECT 가 와야 할 자리에 괄호 식이 있습니다.");
+                error(g.open, "SELECT \uAC00 \uC640\uC57C \uD560 \uC790\uB9AC\uC5D0 \uAD04\uD638 \uC2DD\uC774 \uC788\uC2B5\uB2C8\uB2E4.");
             }
             return g;
         }
         SqlTokenizer.Token t = cur();
-        error(t, t == null ? "SELECT 문이 끝나지 않았습니다." : "SELECT 가 와야 할 자리에 '" + t.display() + "'가 있습니다.");
-        throw new ParseFail("SELECT 기대", t);
+        error(t, t == null ? "SELECT \uBB38\uC774 \uB05D\uB098\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4." : "SELECT \uAC00 \uC640\uC57C \uD560 \uC790\uB9AC\uC5D0 '" + t.display() + "'\uAC00 \uC788\uC2B5\uB2C8\uB2E4.");
+        throw new ParseFail("SELECT \uAE30\uB300", t);
     }
 
     private WithClause parseWith() {
@@ -767,31 +767,31 @@ public class SqlParser {
                 c.comma = take();
             }
             if (!(curType(SqlTokenizer.Type.WORD) || curType(SqlTokenizer.Type.QUOTED_IDENT))) {
-                error(cur(), "WITH 절에 블록 이름이 필요합니다.");
-                throw new ParseFail("WITH 이름", cur());
+                error(cur(), "WITH \uC808\uC5D0 \uBE14\uB85D \uC774\uB984\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                throw new ParseFail("WITH \uC774\uB984", cur());
             }
             c.name = take();
             if (curType(SqlTokenizer.Type.LPAREN)) {
                 c.columns = parseGroup();
             }
             if (!curIs("AS")) {
-                error(cur(), "WITH 블록 '" + c.name.display() + "' 뒤에 AS 가 필요합니다.");
+                error(cur(), "WITH \uBE14\uB85D '" + c.name.display() + "' \uB4A4\uC5D0 AS \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
                 throw new ParseFail("WITH AS", cur());
             }
             c.asTok = take();
             if (!curType(SqlTokenizer.Type.LPAREN)) {
-                error(cur(), "WITH 블록 AS 뒤에 괄호 '('가 필요합니다.");
+                error(cur(), "WITH \uBE14\uB85D AS \uB4A4\uC5D0 \uAD04\uD638 '('\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
                 throw new ParseFail("WITH (", cur());
             }
             c.body = parseGroup();
             if (c.body.query == null) {
-                error(c.body.open, "WITH 블록 '" + c.name.display() + "' 안에 SELECT 가 없습니다.");
+                error(c.body.open, "WITH \uBE14\uB85D '" + c.name.display() + "' \uC548\uC5D0 SELECT \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
             }
             w.ctes.add(c);
         } while (curType(SqlTokenizer.Type.COMMA));
         if (!curIs("SELECT") && !curType(SqlTokenizer.Type.LPAREN)) {
-            error(cur(), "WITH 절 뒤에 SELECT 가 필요합니다.");
-            throw new ParseFail("WITH 뒤 SELECT", cur());
+            error(cur(), "WITH \uC808 \uB4A4\uC5D0 SELECT \uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+            throw new ParseFail("WITH \uB4A4 SELECT", cur());
         }
         return w;
     }
@@ -806,13 +806,13 @@ public class SqlParser {
             b.quantifier.add(take());
         }
         if (isClauseStart(p) || cur() == null || curType(SqlTokenizer.Type.RPAREN)) {
-            error(cur() == null ? b.selectTok : cur(), "SELECT 목록이 비어 있습니다.");
+            error(cur() == null ? b.selectTok : cur(), "SELECT \uBAA9\uB85D\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
         } else {
             parseItemList(b.items, true, false);
         }
         parseClauses(b, false);
         if (!fragmentMode && b.get(ClauseKind.FROM) == null) {
-            error(b.selectTok, "FROM 절이 없습니다. (Oracle 은 SELECT 에 FROM 이 필요합니다. 상수 조회는 FROM DUAL)");
+            error(b.selectTok, "FROM \uC808\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. (Oracle \uC740 SELECT \uC5D0 FROM \uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uC0C1\uC218 \uC870\uD68C\uB294 FROM DUAL)");
         }
         return b;
     }
@@ -910,12 +910,12 @@ public class SqlParser {
             if (!lenientOrder || b.selectTok != null) {
                 for (Clause prev : b.clauses) {
                     if (prev.kind == c.kind && c.kind != ClauseKind.OTHER) {
-                        error(c.keywords.get(0), "키워드 순서 오류: " + kindName(c.kind) + " 절이 두 번 나왔습니다.");
+                        error(c.keywords.get(0), "\uD0A4\uC6CC\uB4DC \uC21C\uC11C \uC624\uB958: " + kindName(c.kind) + " \uC808\uC774 \uB450 \uBC88 \uB098\uC654\uC2B5\uB2C8\uB2E4.");
                     }
                 }
                 if (last != null && rank(c.kind) < rank(last.kind)) {
-                    error(c.keywords.get(0), "키워드 순서 오류: " + kindName(c.kind) + " 절은 " + kindName(last.kind)
-                            + " 절보다 앞에 와야 합니다.");
+                    error(c.keywords.get(0), "\uD0A4\uC6CC\uB4DC \uC21C\uC11C \uC624\uB958: " + kindName(c.kind) + " \uC808\uC740 " + kindName(last.kind)
+                            + " \uC808\uBCF4\uB2E4 \uC55E\uC5D0 \uC640\uC57C \uD569\uB2C8\uB2E4.");
                 }
             }
             b.clauses.add(c);
@@ -939,15 +939,15 @@ public class SqlParser {
             it.expr = parseExpr(STOP_COMMA | STOP_CLAUSE);
             if (it.expr.isEmpty()) {
                 SqlTokenizer.Token t = cur();
-                error(t == null ? lastTok() : t, "항목이 비어 있습니다.");
+                error(t == null ? lastTok() : t, "\uD56D\uBAA9\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
                 if (t == null || !curType(SqlTokenizer.Type.COMMA)) {
-                    throw new ParseFail("빈 항목", t);
+                    throw new ParseFail("\uBE48 \uD56D\uBAA9", t);
                 }
             }
             if (select) {
                 splitAlias(it);
             }
-            checkAdjacentOperands(it.expr, select ? "SELECT 목록" : "목록");
+            checkAdjacentOperands(it.expr, select ? "SELECT \uBAA9\uB85D" : "\uBAA9\uB85D");
             items.add(it);
             if (curType(SqlTokenizer.Type.COMMA)) {
                 comma = take();
@@ -1039,7 +1039,7 @@ public class SqlParser {
                     }
                 }
                 if (operand && prevOperand && !continuesPrev) {
-                    error(t, "쉼표 누락 의심: " + where + "에서 '" + t.display() + "' 앞에 쉼표(,)가 필요해 보입니다.");
+                    error(t, "\uC27C\uD45C \uB204\uB77D \uC758\uC2EC: " + where + "\uC5D0\uC11C '" + t.display() + "' \uC55E\uC5D0 \uC27C\uD45C(,)\uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
                     return;
                 }
                 prevOperand = operand;
@@ -1047,12 +1047,12 @@ public class SqlParser {
             } else {
                 // 괄호 그룹은 함수 호출이면 앞 단어에 이어지고, CASE 는 독립 피연산자
                 if (n instanceof CaseNode && prevOperand) {
-                    error(n.first(), "쉼표 누락 의심: " + where + "에서 'CASE' 앞에 쉼표(,)가 필요해 보입니다.");
+                    error(n.first(), "\uC27C\uD45C \uB204\uB77D \uC758\uC2EC: " + where + "\uC5D0\uC11C 'CASE' \uC55E\uC5D0 \uC27C\uD45C(,)\uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
                     return;
                 }
                 if (n instanceof GroupNode && prevOperand && prevTok != null
                         && (prevTok.type == SqlTokenizer.Type.STRING || prevTok.type == SqlTokenizer.Type.NUMBER)) {
-                    error(n.first(), "쉼표 누락 의심: " + where + "에서 '(' 앞에 쉼표(,)가 필요해 보입니다.");
+                    error(n.first(), "\uC27C\uD45C \uB204\uB77D \uC758\uC2EC: " + where + "\uC5D0\uC11C '(' \uC55E\uC5D0 \uC27C\uD45C(,)\uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
                     return;
                 }
                 prevOperand = true;
@@ -1083,13 +1083,13 @@ public class SqlParser {
                 if (curIs("JOIN") || curIs("APPLY")) {
                     fi.joinWords.add(take());
                 } else {
-                    error(cur(), "JOIN 키워드가 필요합니다.");
-                    throw new ParseFail("JOIN 기대", cur());
+                    error(cur(), "JOIN \uD0A4\uC6CC\uB4DC\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
+                    throw new ParseFail("JOIN \uAE30\uB300", cur());
                 }
             }
             if (cur() == null || isClauseStart(p) || curType(SqlTokenizer.Type.RPAREN)) {
-                error(cur() == null ? lastTok() : cur(), "FROM/JOIN 뒤에 테이블이 없습니다.");
-                throw new ParseFail("테이블 없음", cur());
+                error(cur() == null ? lastTok() : cur(), "FROM/JOIN \uB4A4\uC5D0 \uD14C\uC774\uBE14\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+                throw new ParseFail("\uD14C\uC774\uBE14 \uC5C6\uC74C", cur());
             }
             fi.body = parseExpr(STOP_COMMA | STOP_CLAUSE | STOP_JOIN);
             analyzeFromItem(fi);
@@ -1102,7 +1102,7 @@ public class SqlParser {
                     if (curType(SqlTokenizer.Type.LPAREN)) {
                         fi.using = parseGroup();
                     } else {
-                        error(cur(), "USING 뒤에 괄호가 필요합니다.");
+                        error(cur(), "USING \uB4A4\uC5D0 \uAD04\uD638\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.");
                     }
                 } else {
                     boolean noCond = false;
@@ -1112,7 +1112,7 @@ public class SqlParser {
                         }
                     }
                     if (!noCond && !fragmentMode) {
-                        error(fi.joinWords.get(0), "JOIN 에 ON 조건이 없습니다.");
+                        error(fi.joinWords.get(0), "JOIN \uC5D0 ON \uC870\uAC74\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                     }
                 }
             }
@@ -1210,7 +1210,7 @@ public class SqlParser {
             SqlTokenizer.Token t = ((TokNode) x).tok;
             if ((t.type == SqlTokenizer.Type.WORD && !KEYWORDS.contains(t.upper()) && !FROM_EXTRA_WORDS.contains(t.upper()))
                     || t.type == SqlTokenizer.Type.QUOTED_IDENT) {
-                error(t, "쉼표 누락 의심: FROM 절에서 '" + t.display() + "' 앞에 쉼표(,) 또는 JOIN 이 필요해 보입니다.");
+                error(t, "\uC27C\uD45C \uB204\uB77D \uC758\uC2EC: FROM \uC808\uC5D0\uC11C '" + t.display() + "' \uC55E\uC5D0 \uC27C\uD45C(,) \uB610\uB294 JOIN \uC774 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
             }
         }
     }
@@ -1295,7 +1295,7 @@ public class SqlParser {
     private Expr parseCondition(int stop, SqlTokenizer.Token kw) {
         Expr e = parseExpr(stop);
         if (e.isEmpty() && !fragmentMode) {
-            error(kw, kw.display() + " 뒤에 조건이 없습니다.");
+            error(kw, kw.display() + " \uB4A4\uC5D0 \uC870\uAC74\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
         }
         checkCondition(e, kw);
         return e;
@@ -1311,23 +1311,23 @@ public class SqlParser {
             SqlTokenizer.Token next = i + 1 < ps.size() && ps.get(i + 1) instanceof TokNode ? ((TokNode) ps.get(i + 1)).tok : null;
             boolean isLast = i == ps.size() - 1;
             if (t.type == SqlTokenizer.Type.COMMA) {
-                error(t, kw.display() + " 조건 안에 쉼표(,)가 있습니다. AND/OR 가 빠졌는지 확인하세요.");
+                error(t, kw.display() + " \uC870\uAC74 \uC548\uC5D0 \uC27C\uD45C(,)\uAC00 \uC788\uC2B5\uB2C8\uB2E4. AND/OR \uAC00 \uBE60\uC84C\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694.");
             } else if (t.is("AND") || t.is("OR")) {
                 if (isLast && !fragmentMode) {
-                    error(t, t.display() + " 뒤에 조건이 없습니다.");
+                    error(t, t.display() + " \uB4A4\uC5D0 \uC870\uAC74\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 } else if (next != null && (next.is("AND") || next.is("OR"))) {
-                    error(next, "AND/OR 가 연속으로 나왔습니다.");
+                    error(next, "AND/OR \uAC00 \uC5F0\uC18D\uC73C\uB85C \uB098\uC654\uC2B5\uB2C8\uB2E4.");
                 } else if (i == 0 && !fragmentMode) {
-                    error(t, t.display() + " 앞에 조건이 없습니다.");
+                    error(t, t.display() + " \uC55E\uC5D0 \uC870\uAC74\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 }
             } else if (t.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(t.text)) {
                 if (isLast && !fragmentMode) {
-                    error(t, "비교 연산자 '" + t.text + "' 뒤에 값이 없습니다.");
+                    error(t, "\uBE44\uAD50 \uC5F0\uC0B0\uC790 '" + t.text + "' \uB4A4\uC5D0 \uAC12\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 } else if (next != null && (next.is("AND") || next.is("OR")
                         || (next.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(next.text)))) {
-                    error(t, "비교 연산자 '" + t.text + "' 뒤에 값이 없습니다.");
+                    error(t, "\uBE44\uAD50 \uC5F0\uC0B0\uC790 '" + t.text + "' \uB4A4\uC5D0 \uAC12\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 } else if (i == 0 && !fragmentMode) {
-                    error(t, "비교 연산자 '" + t.text + "' 앞에 값이 없습니다.");
+                    error(t, "\uBE44\uAD50 \uC5F0\uC0B0\uC790 '" + t.text + "' \uC55E\uC5D0 \uAC12\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 }
             }
         }
@@ -1424,9 +1424,9 @@ public class SqlParser {
             g.close = take();
         } else {
             if (!fragmentMode) {
-                error(g.open, "괄호 불일치: 여는 괄호 '('가 닫히지 않았습니다.");
+                error(g.open, "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '('\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
             }
-            throw new ParseFail("괄호", cur());
+            throw new ParseFail("\uAD04\uD638", cur());
         }
         return g;
     }
@@ -1442,7 +1442,7 @@ public class SqlParser {
             w.whenTok = take();
             w.cond = parseExpr(STOP_CASE | STOP_CLAUSE | STOP_COMMA);
             if (!curIs("THEN")) {
-                error(cur() == null ? w.whenTok : cur(), "CASE 의 WHEN 뒤에 THEN 이 없습니다.");
+                error(cur() == null ? w.whenTok : cur(), "CASE \uC758 WHEN \uB4A4\uC5D0 THEN \uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 throw new ParseFail("THEN", cur());
             }
             w.thenTok = take();
@@ -1450,7 +1450,7 @@ public class SqlParser {
             c.whens.add(w);
         }
         if (c.whens.isEmpty()) {
-            error(c.caseTok, "CASE 에 WHEN 이 없습니다.");
+            error(c.caseTok, "CASE \uC5D0 WHEN \uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
             throw new ParseFail("WHEN", cur());
         }
         if (curIs("ELSE")) {
@@ -1458,7 +1458,7 @@ public class SqlParser {
             c.elseExpr = parseExpr(STOP_CASE | STOP_CLAUSE | STOP_COMMA);
         }
         if (!curIs("END")) {
-            error(c.caseTok, "CASE 에 짝이 맞는 END 가 없습니다.");
+            error(c.caseTok, "CASE \uC5D0 \uC9DD\uC774 \uB9DE\uB294 END \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
             throw new ParseFail("END", cur());
         }
         c.endTok = take();

@@ -63,11 +63,11 @@ public class SqlLineage {
 
         public String toText() {
             StringBuilder sb = new StringBuilder();
-            sb.append("대상 컬럼: ").append(target).append('\n');
+            sb.append("\uB300\uC0C1 \uCEEC\uB7FC: ").append(target).append('\n');
             if (message != null) {
                 sb.append(message).append('\n');
                 if (!candidates.isEmpty()) {
-                    sb.append("후보 목록:\n");
+                    sb.append("\uD6C4\uBCF4 \uBAA9\uB85D:\n");
                     for (String c : candidates) {
                         sb.append("- ").append(c).append('\n');
                     }
@@ -78,20 +78,20 @@ public class SqlLineage {
                 if (t.branchLabel != null) {
                     sb.append('\n').append('[').append(t.branchLabel).append("]\n");
                 }
-                sb.append("추적 경로 (최종 결과 → 원천):\n");
+                sb.append("\uCD94\uC801 \uACBD\uB85C (\uCD5C\uC885 \uACB0\uACFC \u2192 \uC6D0\uCC9C):\n");
                 for (Step s : t.steps) {
-                    sb.append(s.depth).append("단계: ").append(s.location).append(' ').append(s.expr).append('\n');
+                    sb.append(s.depth).append("\uB2E8\uACC4: ").append(s.location).append(' ').append(s.expr).append('\n');
                 }
-                sb.append("원천: ");
+                sb.append("\uC6D0\uCC9C: ");
                 if (t.origins.isEmpty()) {
-                    sb.append("없음 (상수 또는 컬럼 참조가 없는 식)");
+                    sb.append("\uC5C6\uC74C (\uC0C1\uC218 \uB610\uB294 \uCEEC\uB7FC \uCC38\uC870\uAC00 \uC5C6\uB294 \uC2DD)");
                 } else {
                     sb.append(join(new ArrayList<String>(t.origins), ", "));
                 }
                 sb.append('\n');
-                sb.append("가공 로직: ");
+                sb.append("\uAC00\uACF5 \uB85C\uC9C1: ");
                 if (t.logic.isEmpty()) {
-                    sb.append("가공 없이 원천 값을 그대로 전달합니다.");
+                    sb.append("\uAC00\uACF5 \uC5C6\uC774 \uC6D0\uCC9C \uAC12\uC744 \uADF8\uB300\uB85C \uC804\uB2EC\uD569\uB2C8\uB2E4.");
                 } else if (t.logic.size() == 1) {
                     sb.append(t.logic.get(0));
                 } else {
@@ -100,15 +100,15 @@ public class SqlLineage {
                     }
                 }
                 sb.append('\n');
-                sb.append("영향 조건:\n");
+                sb.append("\uC601\uD5A5 \uC870\uAC74:\n");
                 if (t.conditions.isEmpty()) {
-                    sb.append("- 없음\n");
+                    sb.append("- \uC5C6\uC74C\n");
                 } else {
                     for (String c : t.conditions) {
                         sb.append(c).append('\n');
                     }
                 }
-                sb.append("관련 쿼리 발췌:\n");
+                sb.append("\uAD00\uB828 \uCFFC\uB9AC \uBC1C\uCDCC:\n");
                 for (String e : t.extracts) {
                     sb.append(e).append('\n');
                 }
@@ -159,7 +159,7 @@ public class SqlLineage {
         want = norm(want);
         r.target = want;
         if (st == null || st.query == null) {
-            r.message = "컬럼 추적은 SELECT 문(또는 INSERT ... SELECT)에서만 할 수 있습니다.";
+            r.message = "\uCEEC\uB7FC \uCD94\uC801\uC740 SELECT \uBB38(\uB610\uB294 INSERT ... SELECT)\uC5D0\uC11C\uB9CC \uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.";
             return r;
         }
         Ctx ctx = new Ctx(null);
@@ -167,7 +167,7 @@ public class SqlLineage {
         List<SqlParser.SelectBlock> branches = new ArrayList<SqlParser.SelectBlock>();
         flatten(st.query, branches);
         if (branches.isEmpty()) {
-            r.message = "SELECT 블록을 찾을 수 없습니다.";
+            r.message = "SELECT \uBE14\uB85D\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
             return r;
         }
         SqlParser.SelectBlock first = branches.get(0);
@@ -182,37 +182,37 @@ public class SqlLineage {
         }
         boolean star = hasStar(first);
         if (matches.size() > 1) {
-            r.message = "같은 이름의 결과 컬럼이 여러 개라 대상을 정할 수 없습니다. 별칭을 다르게 하거나 아래 후보에서 골라 주세요.";
+            r.message = "\uAC19\uC740 \uC774\uB984\uC758 \uACB0\uACFC \uCEEC\uB7FC\uC774 \uC5EC\uB7EC \uAC1C\uB77C \uB300\uC0C1\uC744 \uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uBCC4\uCE6D\uC744 \uB2E4\uB974\uAC8C \uD558\uAC70\uB098 \uC544\uB798 \uD6C4\uBCF4\uC5D0\uC11C \uACE8\uB77C \uC8FC\uC138\uC694.";
             for (int i : matches) {
-                r.candidates.add((i + 1) + "번째 항목: " + exprFmt.renderExprText(first.items.get(i).expr));
+                r.candidates.add((i + 1) + "\uBC88\uC9F8 \uD56D\uBAA9: " + exprFmt.renderExprText(first.items.get(i).expr));
             }
             return r;
         }
         if (matches.isEmpty() && !star) {
-            r.message = "최종 SELECT 결과에서 '" + want + "' 컬럼을 찾을 수 없습니다.";
+            r.message = "\uCD5C\uC885 SELECT \uACB0\uACFC\uC5D0\uC11C '" + want + "' \uCEEC\uB7FC\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4.";
             for (int i = 0; i < first.items.size(); i++) {
                 SqlParser.Item it = first.items.get(i);
                 String n = it.outputName();
-                r.candidates.add(n != null ? n : (i + 1) + "번째 항목(별칭 없음, 이름 확인 불가): " + exprFmt.renderExprText(it.expr));
+                r.candidates.add(n != null ? n : (i + 1) + "\uBC88\uC9F8 \uD56D\uBAA9(\uBCC4\uCE6D \uC5C6\uC74C, \uC774\uB984 \uD655\uC778 \uBD88\uAC00): " + exprFmt.renderExprText(it.expr));
             }
             return r;
         }
         for (int b = 0; b < branches.size(); b++) {
             Trace t = new Trace();
             if (branches.size() > 1) {
-                t.branchLabel = "UNION 블록 " + (b + 1);
+                t.branchLabel = "UNION \uBE14\uB85D " + (b + 1);
             }
             SqlParser.SelectBlock blk = branches.get(b);
             Ctx bctx = new Ctx(ctx);
             bctx.block = blk;
-            String loc = "[메인 쿼리]";
+            String loc = "[\uBA54\uC778 \uCFFC\uB9AC]";
             guard = 0;
             if (!matches.isEmpty()) {
                 int idx = matches.get(0);
                 if (idx < blk.items.size()) {
                     traceItem(t, blk, blk.items.get(idx), 1, loc, bctx);
                 } else {
-                    t.origins.add("확인 불가 (UNION 블록 " + (b + 1) + "의 항목 수가 첫 블록과 다릅니다)");
+                    t.origins.add("\uD655\uC778 \uBD88\uAC00 (UNION \uBE14\uB85D " + (b + 1) + "\uC758 \uD56D\uBAA9 \uC218\uAC00 \uCCAB \uBE14\uB85D\uACFC \uB2E4\uB985\uB2C8\uB2E4)");
                 }
             } else {
                 traceThroughStar(t, blk, want, 1, loc, bctx);
@@ -262,7 +262,7 @@ public class SqlLineage {
                 Ctx sctx = new Ctx(ctx);
                 addCtes(sctx, q);
                 sctx.block = sb;
-                String sloc = "[" + strip(loc) + " / 서브쿼리 " + k + "]";
+                String sloc = "[" + strip(loc) + " / \uC11C\uBE0C\uCFFC\uB9AC " + k + "]";
                 traceItem(t, sb, sb.items.get(0), depth + 1, sloc, sctx);
             }
         }
@@ -280,7 +280,7 @@ public class SqlLineage {
                 }
             }
             if (src == null) {
-                t.origins.add("확인 불가 (" + ref + ": 별칭 " + ref.qualifier + " 을(를) FROM 절에서 찾을 수 없음)");
+                t.origins.add("\uD655\uC778 \uBD88\uAC00 (" + ref + ": \uBCC4\uCE6D " + ref.qualifier + " \uC744(\uB97C) FROM \uC808\uC5D0\uC11C \uCC3E\uC744 \uC218 \uC5C6\uC74C)");
                 return;
             }
         } else {
@@ -289,8 +289,8 @@ public class SqlLineage {
                 src = cands.get(0);
             } else {
                 // 같은 블록의 SELECT 별칭을 ORDER BY 등에서 참조하는 경우는 여기서 다루지 않는다.
-                t.origins.add("확인 불가 (" + ref.column + ": 별칭 없이 쓰여 소속 테이블을 알 수 없음"
-                        + (spec == null ? ", 명세를 주면 확인 가능" : "") + ")");
+                t.origins.add("\uD655\uC778 \uBD88\uAC00 (" + ref.column + ": \uBCC4\uCE6D \uC5C6\uC774 \uC4F0\uC5EC \uC18C\uC18D \uD14C\uC774\uBE14\uC744 \uC54C \uC218 \uC5C6\uC74C"
+                        + (spec == null ? ", \uBA85\uC138\uB97C \uC8FC\uBA74 \uD655\uC778 \uAC00\uB2A5" : "") + ")");
                 return;
             }
         }
@@ -305,11 +305,11 @@ public class SqlLineage {
         if (src.kind == SqlParser.FromKind.SUBQUERY) {
             Ctx sub = new Ctx(ctx.parent);
             sub.ctes.putAll(ctx.ctes);
-            traceInto(t, src.subquery, column, depth + 1, "[인라인 뷰 " + name + "]", sub);
+            traceInto(t, src.subquery, column, depth + 1, "[\uC778\uB77C\uC778 \uBDF0 " + name + "]", sub);
         } else if (src.kind == SqlParser.FromKind.TABLE && ctx.ctes.containsKey(src.tableName)) {
             SqlParser.Cte cte = ctx.ctes.get(src.tableName);
             if (cte.body.query == null) {
-                t.origins.add("확인 불가 (WITH절 " + src.tableName + " 을(를) 해석할 수 없음)");
+                t.origins.add("\uD655\uC778 \uBD88\uAC00 (WITH\uC808 " + src.tableName + " \uC744(\uB97C) \uD574\uC11D\uD560 \uC218 \uC5C6\uC74C)");
                 return;
             }
             String col = column;
@@ -328,16 +328,16 @@ public class SqlLineage {
             }
             Ctx sub = new Ctx(null);
             sub.ctes.putAll(ctx.ctes);
-            traceInto(t, cte.body.query, col, depth + 1, "[WITH절 " + src.tableName + "]", sub);
+            traceInto(t, cte.body.query, col, depth + 1, "[WITH\uC808 " + src.tableName + "]", sub);
         } else if (src.kind == SqlParser.FromKind.TABLE) {
             String table = src.tableName;
             if (spec != null && spec.hasTable(table) && !spec.hasColumn(table, column)) {
-                t.origins.add(table + "." + column + " (명세에 없는 컬럼)");
+                t.origins.add(table + "." + column + " (\uBA85\uC138\uC5D0 \uC5C6\uB294 \uCEEC\uB7FC)");
             } else {
                 t.origins.add(table + "." + column);
             }
         } else {
-            t.origins.add("확인 불가 (" + (name == null ? "FROM 항목" : name) + "." + column + ": FROM 항목을 해석할 수 없음)");
+            t.origins.add("\uD655\uC778 \uBD88\uAC00 (" + (name == null ? "FROM \uD56D\uBAA9" : name) + "." + column + ": FROM \uD56D\uBAA9\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC74C)");
         }
     }
 
@@ -359,7 +359,7 @@ public class SqlLineage {
         }
         for (int i = 0; i < bs.size(); i++) {
             SqlParser.SelectBlock b = bs.get(i);
-            String l = bs.size() > 1 ? "[" + strip(loc) + " / UNION 블록 " + (i + 1) + "]" : loc;
+            String l = bs.size() > 1 ? "[" + strip(loc) + " / UNION \uBE14\uB85D " + (i + 1) + "]" : loc;
             Ctx c = new Ctx(base);
             c.block = b;
             if (pos >= 0 && pos < b.items.size()) {
@@ -367,15 +367,15 @@ public class SqlLineage {
             } else if (hasStar(b)) {
                 traceThroughStar(t, b, column, depth, l, c);
             } else {
-                t.steps.add(new Step(depth, l, "(" + column + " 컬럼 없음)"));
-                t.origins.add("확인 불가 (" + strip(l) + " 에서 " + column + " 컬럼을 찾을 수 없음)");
+                t.steps.add(new Step(depth, l, "(" + column + " \uCEEC\uB7FC \uC5C6\uC74C)"));
+                t.origins.add("\uD655\uC778 \uBD88\uAC00 (" + strip(l) + " \uC5D0\uC11C " + column + " \uCEEC\uB7FC\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC74C)");
             }
         }
     }
 
     /** SELECT * / A.* 를 통해 전달되는 컬럼 */
     private void traceThroughStar(Trace t, SqlParser.SelectBlock b, String column, int depth, String loc, Ctx ctx) {
-        t.steps.add(new Step(depth, loc, "* (SELECT * 로 전달)"));
+        t.steps.add(new Step(depth, loc, "* (SELECT * \uB85C \uC804\uB2EC)"));
         Visit v = new Visit();
         v.block = b;
         v.location = loc;
@@ -386,15 +386,15 @@ public class SqlLineage {
             SqlParser.FromItem src = cands.get(0);
             if (src.kind == SqlParser.FromKind.TABLE && !ctx.ctes.containsKey(src.tableName)
                     && (spec == null || !spec.hasColumn(src.tableName, column))) {
-                t.origins.add("확인 불가 (SELECT * 로 전달됨: " + src.tableName + " 에 " + column
-                        + " 컬럼이 있는지 " + (spec == null ? "명세 없이 확인할 수 없음" : "명세에서 찾을 수 없음") + ")");
+                t.origins.add("\uD655\uC778 \uBD88\uAC00 (SELECT * \uB85C \uC804\uB2EC\uB428: " + src.tableName + " \uC5D0 " + column
+                        + " \uCEEC\uB7FC\uC774 \uC788\uB294\uC9C0 " + (spec == null ? "\uBA85\uC138 \uC5C6\uC774 \uD655\uC778\uD560 \uC218 \uC5C6\uC74C" : "\uBA85\uC138\uC5D0\uC11C \uCC3E\uC744 \uC218 \uC5C6\uC74C") + ")");
                 return;
             }
             v.usedQualifiers.add(src.refName());
             followSource(t, src, column, depth, ctx);
         } else {
-            t.origins.add("확인 불가 (SELECT * 로 전달되어 " + column + " 의 출처 테이블을 알 수 없음"
-                    + (spec == null ? ", 명세를 주면 확인 가능" : "") + ")");
+            t.origins.add("\uD655\uC778 \uBD88\uAC00 (SELECT * \uB85C \uC804\uB2EC\uB418\uC5B4 " + column + " \uC758 \uCD9C\uCC98 \uD14C\uC774\uBE14\uC744 \uC54C \uC218 \uC5C6\uC74C"
+                    + (spec == null ? ", \uBA85\uC138\uB97C \uC8FC\uBA74 \uD655\uC778 \uAC00\uB2A5" : "") + ")");
         }
     }
 
@@ -571,17 +571,17 @@ public class SqlLineage {
                 if (jt.startsWith("LEFT") || jt.startsWith("RIGHT") || jt.startsWith("FULL")) {
                     boolean nullable = jt.startsWith("LEFT") || jt.startsWith("FULL");
                     if (used && nullable) {
-                        note = "조인 조건에 맞는 " + name + " 행이 없으면 " + name + " 쪽 값이 NULL이 됩니다."
+                        note = "\uC870\uC778 \uC870\uAC74\uC5D0 \uB9DE\uB294 " + name + " \uD589\uC774 \uC5C6\uC73C\uBA74 " + name + " \uCABD \uAC12\uC774 NULL\uC774 \uB429\uB2C8\uB2E4."
                                 + nvlNote(v, fi.refName());
                     } else {
-                        note = "아우터 조인: 조인 조건에 맞는 행이 없어도 기준 쪽 행은 유지됩니다.";
+                        note = "\uC544\uC6B0\uD130 \uC870\uC778: \uC870\uC778 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uD589\uC774 \uC5C6\uC5B4\uB3C4 \uAE30\uC900 \uCABD \uD589\uC740 \uC720\uC9C0\uB429\uB2C8\uB2E4.";
                     }
                 } else if (jt.startsWith("CROSS")) {
-                    note = "모든 행의 조합(카테시안 곱)이 만들어집니다.";
+                    note = "\uBAA8\uB4E0 \uD589\uC758 \uC870\uD569(\uCE74\uD14C\uC2DC\uC548 \uACF1)\uC774 \uB9CC\uB4E4\uC5B4\uC9D1\uB2C8\uB2E4.";
                 } else {
-                    note = "조인 조건에 맞는 행만 남습니다.";
+                    note = "\uC870\uC778 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uD589\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4.";
                 }
-                out.add(new String[]{v.location, text, "\n  → " + note});
+                out.add(new String[]{v.location, text, "\n  \u2192 " + note});
             }
         }
         for (SqlParser.Clause c : b.clauses) {
@@ -591,13 +591,13 @@ public class SqlLineage {
                         if (isConstantPredicate(p)) {
                             continue; // 1 = 1 같은 항상 참인 조건은 생략
                         }
-                        out.add(new String[]{v.location, "WHERE " + exprFmt.renderExprText(p), " → " + whereNote(p, v)});
+                        out.add(new String[]{v.location, "WHERE " + exprFmt.renderExprText(p), " \u2192 " + whereNote(p, v)});
                     }
                     break;
                 case START_WITH:
                 case CONNECT_BY:
                     out.add(new String[]{v.location, c.keywordText() + " " + exprFmt.renderExprText(c.cond),
-                            " → 계층 구조를 펼치는 조건입니다."});
+                            " \u2192 \uACC4\uCE35 \uAD6C\uC870\uB97C \uD3BC\uCE58\uB294 \uC870\uAC74\uC785\uB2C8\uB2E4."});
                     break;
                 case GROUP_BY: {
                     StringBuilder sb = new StringBuilder();
@@ -607,12 +607,12 @@ public class SqlLineage {
                         }
                         sb.append(exprFmt.renderExprText(it.expr));
                     }
-                    out.add(new String[]{v.location, "GROUP BY " + sb, " → 이 기준으로 행을 묶어 집계합니다."});
+                    out.add(new String[]{v.location, "GROUP BY " + sb, " \u2192 \uC774 \uAE30\uC900\uC73C\uB85C \uD589\uC744 \uBB36\uC5B4 \uC9D1\uACC4\uD569\uB2C8\uB2E4."});
                     break;
                 }
                 case HAVING:
                     out.add(new String[]{v.location, "HAVING " + exprFmt.renderExprText(c.cond),
-                            " → 집계한 뒤 이 조건을 만족하는 그룹만 남습니다."});
+                            " \u2192 \uC9D1\uACC4\uD55C \uB4A4 \uC774 \uC870\uAC74\uC744 \uB9CC\uC871\uD558\uB294 \uADF8\uB8F9\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4."});
                     break;
                 default:
                     break;
@@ -649,20 +649,20 @@ public class SqlLineage {
         }
         if (outer) {
             boolean used = outerQual != null && v.usedQualifiers.contains(outerQual);
-            return "아우터 조인(+): 짝이 없어도 기준 행은 유지되고, " + (used ? "추적 중인 값이 오는 " : "")
-                    + "(+) 쪽(" + (outerQual == null ? "?" : outerQual) + ") 컬럼은 NULL이 됩니다."
+            return "\uC544\uC6B0\uD130 \uC870\uC778(+): \uC9DD\uC774 \uC5C6\uC5B4\uB3C4 \uAE30\uC900 \uD589\uC740 \uC720\uC9C0\uB418\uACE0, " + (used ? "\uCD94\uC801 \uC911\uC778 \uAC12\uC774 \uC624\uB294 " : "")
+                    + "(+) \uCABD(" + (outerQual == null ? "?" : outerQual) + ") \uCEEC\uB7FC\uC740 NULL\uC774 \uB429\uB2C8\uB2E4."
                     + (used ? nvlNote(v, outerQual) : "");
         }
         if (rownum) {
-            return "ROWNUM 조건으로 결과 행 수가 제한됩니다.";
+            return "ROWNUM \uC870\uAC74\uC73C\uB85C \uACB0\uACFC \uD589 \uC218\uAC00 \uC81C\uD55C\uB429\uB2C8\uB2E4.";
         }
         if (quals.size() >= 2) {
-            return "조인 조건: 짝이 맞는 행만 남습니다.";
+            return "\uC870\uC778 \uC870\uAC74: \uC9DD\uC774 \uB9DE\uB294 \uD589\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4.";
         }
         if (sub) {
-            return "서브쿼리 조건을 만족하는 행만 대상입니다.";
+            return "\uC11C\uBE0C\uCFFC\uB9AC \uC870\uAC74\uC744 \uB9CC\uC871\uD558\uB294 \uD589\uB9CC \uB300\uC0C1\uC785\uB2C8\uB2E4.";
         }
-        return "이 조건을 만족하는 행만 대상입니다.";
+        return "\uC774 \uC870\uAC74\uC744 \uB9CC\uC871\uD558\uB294 \uD589\uB9CC \uB300\uC0C1\uC785\uB2C8\uB2E4.";
     }
 
     private static boolean isConstantPredicate(SqlParser.Expr p) {
@@ -696,7 +696,7 @@ public class SqlLineage {
                 for (SqlParser.ColumnRef r : refs) {
                     if (qualifier.equals(r.qualifier)) {
                         String d = exprFmt.renderExprText(g.args.get(1));
-                        return " 이때 " + fn + "에 의해 " + d + ro(d) + " 처리됩니다.";
+                        return " \uC774\uB54C " + fn + "\uC5D0 \uC758\uD574 " + d + ro(d) + " \uCC98\uB9AC\uB429\uB2C8\uB2E4.";
                     }
                 }
             }
@@ -797,10 +797,10 @@ public class SqlLineage {
             }
         }
         if (ps.size() == 1 && ps.get(0) instanceof SqlParser.GroupNode && ((SqlParser.GroupNode) ps.get(0)).query != null) {
-            return "스칼라 서브쿼리 결과 값을 사용합니다.";
+            return "\uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC \uACB0\uACFC \uAC12\uC744 \uC0AC\uC6A9\uD569\uB2C8\uB2E4.";
         }
         if (ps.size() == 1 && ps.get(0) instanceof SqlParser.TokNode) {
-            return "상수 " + ((SqlParser.TokNode) ps.get(0)).tok.display() + " 값을 사용합니다.";
+            return "\uC0C1\uC218 " + ((SqlParser.TokNode) ps.get(0)).tok.display() + " \uAC12\uC744 \uC0AC\uC6A9\uD569\uB2C8\uB2E4.";
         }
         // 연산식: 안쪽 함수 설명 + 연산
         List<String> inner = new ArrayList<String>();
@@ -814,7 +814,7 @@ public class SqlLineage {
                 inner.add(describeCase((SqlParser.CaseNode) n));
             }
         }
-        String op = "식 「" + exprFmt.renderExprText(e) + "」 으로 계산합니다.";
+        String op = "\uC2DD \u300C" + exprFmt.renderExprText(e) + "\u300D \uC73C\uB85C \uACC4\uC0B0\uD569\uB2C8\uB2E4.";
         boolean concat = false;
         for (SqlParser.Node n : ps) {
             if (n instanceof SqlParser.TokNode && ((SqlParser.TokNode) n).tok.isSym("||")) {
@@ -822,7 +822,7 @@ public class SqlLineage {
             }
         }
         if (concat) {
-            op = "값을 이어 붙여(||) 「" + exprFmt.renderExprText(e) + "」 문자열을 만듭니다.";
+            op = "\uAC12\uC744 \uC774\uC5B4 \uBD99\uC5EC(||) \u300C" + exprFmt.renderExprText(e) + "\u300D \uBB38\uC790\uC5F4\uC744 \uB9CC\uB4ED\uB2C8\uB2E4.";
         }
         if (inner.isEmpty()) {
             return op;
@@ -844,88 +844,88 @@ public class SqlLineage {
             String d = describeExpr(a.get(0));
             if (d != null && !fn.equals("COUNT")) {
                 pre = connective(d) + " ";
-                x = "그 결과";
+                x = "\uADF8 \uACB0\uACFC";
             }
         }
         String s;
         if (fn.equals("NVL") && a.size() == 2) {
-            s = x + " 값이 NULL이면 " + val(a.get(1)) + ro(val(a.get(1))) + " 바꿉니다.";
+            s = x + " \uAC12\uC774 NULL\uC774\uBA74 " + val(a.get(1)) + ro(val(a.get(1))) + " \uBC14\uAFC9\uB2C8\uB2E4.";
         } else if (fn.equals("NVL2") && a.size() == 3) {
-            s = x + " 값이 NULL이 아니면 " + val(a.get(1)) + ", NULL이면 " + val(a.get(2)) + ro(val(a.get(2))) + " 바꿉니다.";
+            s = x + " \uAC12\uC774 NULL\uC774 \uC544\uB2C8\uBA74 " + val(a.get(1)) + ", NULL\uC774\uBA74 " + val(a.get(2)) + ro(val(a.get(2))) + " \uBC14\uAFC9\uB2C8\uB2E4.";
         } else if (fn.equals("COALESCE")) {
-            s = "앞에서부터 NULL이 아닌 첫 값을 사용합니다 (" + argList(a) + ").";
+            s = "\uC55E\uC5D0\uC11C\uBD80\uD130 NULL\uC774 \uC544\uB2CC \uCCAB \uAC12\uC744 \uC0AC\uC6A9\uD569\uB2C8\uB2E4 (" + argList(a) + ").";
         } else if (fn.equals("DECODE") && a.size() >= 3) {
-            StringBuilder sb = new StringBuilder(x + " 값이 ");
+            StringBuilder sb = new StringBuilder(x + " \uAC12\uC774 ");
             int i = 1;
             for (; i + 1 < a.size(); i += 2) {
                 if (i > 1) {
                     sb.append(", ");
                 }
-                sb.append(val(a.get(i))).append(" 이면 ").append(val(a.get(i + 1)));
+                sb.append(val(a.get(i))).append(" \uC774\uBA74 ").append(val(a.get(i + 1)));
             }
             String def = i < a.size() ? val(a.get(i)) : "NULL";
-            sb.append(", 그 밖에는 ").append(def).append(ro(def)).append(" 바꿉니다.");
+            sb.append(", \uADF8 \uBC16\uC5D0\uB294 ").append(def).append(ro(def)).append(" \uBC14\uAFC9\uB2C8\uB2E4.");
             s = sb.toString();
         } else if (fn.equals("SUM")) {
-            s = x + "의 합계를 구합니다." + groupNote();
+            s = x + "\uC758 \uD569\uACC4\uB97C \uAD6C\uD569\uB2C8\uB2E4." + groupNote();
         } else if (fn.equals("AVG")) {
-            s = x + "의 평균을 구합니다." + groupNote();
+            s = x + "\uC758 \uD3C9\uADE0\uC744 \uAD6C\uD569\uB2C8\uB2E4." + groupNote();
         } else if (fn.equals("COUNT")) {
-            s = (a.size() == 1 && exprFmt.renderExprText(a.get(0)).equals("*") ? "행" : x) + " 건수를 셉니다." + groupNote();
+            s = (a.size() == 1 && exprFmt.renderExprText(a.get(0)).equals("*") ? "\uD589" : x) + " \uAC74\uC218\uB97C \uC149\uB2C8\uB2E4." + groupNote();
         } else if (fn.equals("MAX")) {
-            s = x + "의 최댓값을 구합니다." + groupNote();
+            s = x + "\uC758 \uCD5C\uB313\uAC12\uC744 \uAD6C\uD569\uB2C8\uB2E4." + groupNote();
         } else if (fn.equals("MIN")) {
-            s = x + "의 최솟값을 구합니다." + groupNote();
+            s = x + "\uC758 \uCD5C\uC19F\uAC12\uC744 \uAD6C\uD569\uB2C8\uB2E4." + groupNote();
         } else if (fn.equals("LISTAGG") || fn.equals("WM_CONCAT")) {
-            s = x + " 값들을 하나의 문자열로 이어 붙입니다." + groupNote();
+            s = x + " \uAC12\uB4E4\uC744 \uD558\uB098\uC758 \uBB38\uC790\uC5F4\uB85C \uC774\uC5B4 \uBD99\uC785\uB2C8\uB2E4." + groupNote();
         } else if (fn.equals("ROW_NUMBER")) {
-            s = "순번을 매깁니다.";
+            s = "\uC21C\uBC88\uC744 \uB9E4\uAE41\uB2C8\uB2E4.";
         } else if (fn.equals("RANK")) {
-            s = "순위를 매깁니다 (같은 값은 같은 순위, 다음 순위는 건너뜀).";
+            s = "\uC21C\uC704\uB97C \uB9E4\uAE41\uB2C8\uB2E4 (\uAC19\uC740 \uAC12\uC740 \uAC19\uC740 \uC21C\uC704, \uB2E4\uC74C \uC21C\uC704\uB294 \uAC74\uB108\uB700).";
         } else if (fn.equals("DENSE_RANK")) {
-            s = "순위를 매깁니다 (같은 값은 같은 순위, 다음 순위는 이어짐).";
+            s = "\uC21C\uC704\uB97C \uB9E4\uAE41\uB2C8\uB2E4 (\uAC19\uC740 \uAC12\uC740 \uAC19\uC740 \uC21C\uC704, \uB2E4\uC74C \uC21C\uC704\uB294 \uC774\uC5B4\uC9D0).";
         } else if (fn.equals("LAG")) {
-            s = "이전 행의 " + x + " 값을 가져옵니다.";
+            s = "\uC774\uC804 \uD589\uC758 " + x + " \uAC12\uC744 \uAC00\uC838\uC635\uB2C8\uB2E4.";
         } else if (fn.equals("LEAD")) {
-            s = "다음 행의 " + x + " 값을 가져옵니다.";
+            s = "\uB2E4\uC74C \uD589\uC758 " + x + " \uAC12\uC744 \uAC00\uC838\uC635\uB2C8\uB2E4.";
         } else if (fn.equals("TO_CHAR")) {
-            s = x + " 값을 " + (a.size() > 1 ? val(a.get(1)) + " 형식의 " : "") + "문자로 바꿉니다.";
+            s = x + " \uAC12\uC744 " + (a.size() > 1 ? val(a.get(1)) + " \uD615\uC2DD\uC758 " : "") + "\uBB38\uC790\uB85C \uBC14\uAFC9\uB2C8\uB2E4.";
         } else if (fn.equals("TO_DATE")) {
-            s = x + " 값을 " + (a.size() > 1 ? val(a.get(1)) + " 형식으로 읽어 " : "") + "날짜로 바꿉니다.";
+            s = x + " \uAC12\uC744 " + (a.size() > 1 ? val(a.get(1)) + " \uD615\uC2DD\uC73C\uB85C \uC77D\uC5B4 " : "") + "\uB0A0\uC9DC\uB85C \uBC14\uAFC9\uB2C8\uB2E4.";
         } else if (fn.equals("TO_NUMBER")) {
-            s = x + " 값을 숫자로 바꿉니다.";
+            s = x + " \uAC12\uC744 \uC22B\uC790\uB85C \uBC14\uAFC9\uB2C8\uB2E4.";
         } else if ((fn.equals("SUBSTR") || fn.equals("SUBSTRB")) && a.size() >= 2) {
-            s = x + " 값의 " + val(a.get(1)) + "번째 글자부터 " + (a.size() > 2 ? val(a.get(2)) + "글자를" : "끝까지") + " 잘라냅니다.";
+            s = x + " \uAC12\uC758 " + val(a.get(1)) + "\uBC88\uC9F8 \uAE00\uC790\uBD80\uD130 " + (a.size() > 2 ? val(a.get(2)) + "\uAE00\uC790\uB97C" : "\uB05D\uAE4C\uC9C0") + " \uC798\uB77C\uB0C5\uB2C8\uB2E4.";
         } else if (fn.equals("TRIM") || fn.equals("LTRIM") || fn.equals("RTRIM")) {
-            s = x + " 값의 " + (fn.equals("TRIM") ? "앞뒤" : fn.equals("LTRIM") ? "왼쪽" : "오른쪽") + " 공백(또는 지정 문자)을 없앱니다.";
+            s = x + " \uAC12\uC758 " + (fn.equals("TRIM") ? "\uC55E\uB4A4" : fn.equals("LTRIM") ? "\uC67C\uCABD" : "\uC624\uB978\uCABD") + " \uACF5\uBC31(\uB610\uB294 \uC9C0\uC815 \uBB38\uC790)\uC744 \uC5C6\uC571\uB2C8\uB2E4.";
         } else if (fn.equals("UPPER") || fn.equals("LOWER")) {
-            s = x + " 값을 " + (fn.equals("UPPER") ? "대문자" : "소문자") + "로 바꿉니다.";
+            s = x + " \uAC12\uC744 " + (fn.equals("UPPER") ? "\uB300\uBB38\uC790" : "\uC18C\uBB38\uC790") + "\uB85C \uBC14\uAFC9\uB2C8\uB2E4.";
         } else if (fn.equals("ROUND") || fn.equals("TRUNC")) {
-            s = x + " 값을 " + (a.size() > 1 ? val(a.get(1)) + " 자리에서 " : "") + (fn.equals("ROUND") ? "반올림합니다." : "버림합니다.");
+            s = x + " \uAC12\uC744 " + (a.size() > 1 ? val(a.get(1)) + " \uC790\uB9AC\uC5D0\uC11C " : "") + (fn.equals("ROUND") ? "\uBC18\uC62C\uB9BC\uD569\uB2C8\uB2E4." : "\uBC84\uB9BC\uD569\uB2C8\uB2E4.");
         } else if ((fn.equals("LPAD") || fn.equals("RPAD")) && a.size() >= 2) {
-            s = x + " 값의 " + (fn.equals("LPAD") ? "왼쪽" : "오른쪽") + "을 " + (a.size() > 2 ? val(a.get(2)) : "' '")
-                    + ro(a.size() > 2 ? val(a.get(2)) : "' '") + " 채워 " + val(a.get(1)) + "자리로 만듭니다.";
+            s = x + " \uAC12\uC758 " + (fn.equals("LPAD") ? "\uC67C\uCABD" : "\uC624\uB978\uCABD") + "\uC744 " + (a.size() > 2 ? val(a.get(2)) : "' '")
+                    + ro(a.size() > 2 ? val(a.get(2)) : "' '") + " \uCC44\uC6CC " + val(a.get(1)) + "\uC790\uB9AC\uB85C \uB9CC\uB4ED\uB2C8\uB2E4.";
         } else if (fn.equals("REPLACE") && a.size() >= 2) {
             String r = a.size() > 2 ? val(a.get(2)) : "''";
-            s = x + " 값 안의 " + val(a.get(1)) + " 을(를) " + r + ro(r) + " 바꿉니다.";
+            s = x + " \uAC12 \uC548\uC758 " + val(a.get(1)) + " \uC744(\uB97C) " + r + ro(r) + " \uBC14\uAFC9\uB2C8\uB2E4.";
         } else if (fn.equals("ABS")) {
-            s = x + " 값의 절댓값을 구합니다.";
+            s = x + " \uAC12\uC758 \uC808\uB313\uAC12\uC744 \uAD6C\uD569\uB2C8\uB2E4.";
         } else if (fn.equals("GREATEST") || fn.equals("LEAST")) {
-            s = "(" + argList(a) + ") 중 " + (fn.equals("GREATEST") ? "가장 큰" : "가장 작은") + " 값을 사용합니다.";
+            s = "(" + argList(a) + ") \uC911 " + (fn.equals("GREATEST") ? "\uAC00\uC7A5 \uD070" : "\uAC00\uC7A5 \uC791\uC740") + " \uAC12\uC744 \uC0AC\uC6A9\uD569\uB2C8\uB2E4.";
         } else {
-            s = fn + " 함수를 적용합니다 (" + argList(a) + ").";
+            s = fn + " \uD568\uC218\uB97C \uC801\uC6A9\uD569\uB2C8\uB2E4 (" + argList(a) + ").";
         }
         return pre + s;
     }
 
     private String describeOver(SqlParser.GroupNode over) {
         String text = exprFmt.renderExprText(over.args.isEmpty() ? new SqlParser.Expr() : over.args.get(0));
-        return "분석 함수: (" + text + ") 범위에서 ";
+        return "\uBD84\uC11D \uD568\uC218: (" + text + ") \uBC94\uC704\uC5D0\uC11C ";
     }
 
     private String groupNote() {
         if (curVisit != null && curVisit.block.get(SqlParser.ClauseKind.GROUP_BY) != null) {
-            return " (GROUP BY 기준 그룹별)";
+            return " (GROUP BY \uAE30\uC900 \uADF8\uB8F9\uBCC4)";
         }
         return "";
     }
@@ -936,7 +936,7 @@ public class SqlLineage {
         String subj = null;
         if (c.subject != null) {
             subj = subject(c.subject);
-            sb.append(subj).append(" 값이 ");
+            sb.append(subj).append(" \uAC12\uC774 ");
         } else {
             // 조건 안의 NVL(x, v) 를 먼저 설명: "x 값이 NULL이면 v 로 바꾼 뒤,"
             for (SqlParser.When w : c.whens) {
@@ -945,7 +945,7 @@ public class SqlLineage {
                 for (SqlParser.GroupNode g : calls) {
                     if ("NVL".equals(g.functionName) && g.args.size() == 2 && isSimpleColumn(g.args.get(0))) {
                         String v = val(g.args.get(1));
-                        pre = subject(g.args.get(0)) + " 값이 NULL이면 " + v + ro(v) + " 바꾼 뒤, ";
+                        pre = subject(g.args.get(0)) + " \uAC12\uC774 NULL\uC774\uBA74 " + v + ro(v) + " \uBC14\uAFBC \uB4A4, ";
                         break;
                     }
                 }
@@ -961,11 +961,11 @@ public class SqlLineage {
                 sb.append(", ");
             }
             if (c.subject != null) {
-                sb.append(val(w.cond)).append(" 이면 ");
+                sb.append(val(w.cond)).append(" \uC774\uBA74 ");
             } else {
                 String[] cs = condPhrase(w.cond);
                 if (cs[0] != null && !cs[0].equals(lastSubj) && !(pre.length() > 0 && i == 0 && cs[2] != null)) {
-                    sb.append(cs[0]).append(" 값이 ");
+                    sb.append(cs[0]).append(" \uAC12\uC774 ");
                 }
                 lastSubj = cs[0];
                 sb.append(cs[1]).append(' ');
@@ -973,7 +973,7 @@ public class SqlLineage {
             sb.append(val(w.result));
         }
         String def = c.elseExpr != null ? val(c.elseExpr) : "NULL";
-        sb.append(", 그 밖에는 ").append(def).append(ro(def)).append(" 바꿉니다.");
+        sb.append(", \uADF8 \uBC16\uC5D0\uB294 ").append(def).append(ro(def)).append(" \uBC14\uAFC9\uB2C8\uB2E4.");
         return pre + sb;
     }
 
@@ -987,7 +987,7 @@ public class SqlLineage {
             if (ps.get(i) instanceof SqlParser.TokNode) {
                 SqlTokenizer.Token t = ((SqlParser.TokNode) ps.get(i)).tok;
                 if ((t.is("AND") || t.is("OR")) && !t.betweenAnd) {
-                    return new String[]{null, "「" + exprFmt.renderExprText(cond) + "」 조건이 참이면", null};
+                    return new String[]{null, "\u300C" + exprFmt.renderExprText(cond) + "\u300D \uC870\uAC74\uC774 \uCC38\uC774\uBA74", null};
                 }
                 if (opIdx < 0 && ((t.type == SqlTokenizer.Type.OPERATOR && SqlParser.COMPARE_OPS.contains(t.text))
                         || t.is("IS") || t.is("IN") || t.is("LIKE") || t.is("BETWEEN") || t.is("NOT"))) {
@@ -996,7 +996,7 @@ public class SqlLineage {
             }
         }
         if (opIdx <= 0) {
-            return new String[]{null, "「" + exprFmt.renderExprText(cond) + "」 조건이 참이면", null};
+            return new String[]{null, "\u300C" + exprFmt.renderExprText(cond) + "\u300D \uC870\uAC74\uC774 \uCC38\uC774\uBA74", null};
         }
         SqlParser.Expr left = cond.sub(0, opIdx);
         String nvl = null;
@@ -1009,7 +1009,7 @@ public class SqlLineage {
         } else if (isSimpleColumn(left)) {
             subj = subject(left);
         } else {
-            subj = "「" + exprFmt.renderExprText(left) + "」";
+            subj = "\u300C" + exprFmt.renderExprText(left) + "\u300D";
         }
         // 연산자 이후
         List<String> opWords = new ArrayList<String>();
@@ -1029,31 +1029,31 @@ public class SqlLineage {
         String r = exprFmt.renderExprText(right);
         String phrase;
         if (op.equals("=")) {
-            phrase = r + " 이면";
+            phrase = r + " \uC774\uBA74";
         } else if (op.equals("<>") || op.equals("!=") || op.equals("^=") || op.equals("&LT;&GT;")) {
-            phrase = r + " 이(가) 아니면";
+            phrase = r + " \uC774(\uAC00) \uC544\uB2C8\uBA74";
         } else if (op.equals(">=") || op.equals("&GT;=")) {
-            phrase = r + " 이상이면";
+            phrase = r + " \uC774\uC0C1\uC774\uBA74";
         } else if (op.equals(">") || op.equals("&GT;")) {
-            phrase = r + " 초과이면";
+            phrase = r + " \uCD08\uACFC\uC774\uBA74";
         } else if (op.equals("<=") || op.equals("&LT;=")) {
-            phrase = r + " 이하이면";
+            phrase = r + " \uC774\uD558\uC774\uBA74";
         } else if (op.equals("<") || op.equals("&LT;")) {
-            phrase = r + " 미만이면";
+            phrase = r + " \uBBF8\uB9CC\uC774\uBA74";
         } else if (op.equals("IS") && r.equalsIgnoreCase("NULL")) {
-            phrase = "NULL이면";
+            phrase = "NULL\uC774\uBA74";
         } else if (op.equals("IS NOT") && r.equalsIgnoreCase("NULL")) {
-            phrase = "NULL이 아니면";
+            phrase = "NULL\uC774 \uC544\uB2C8\uBA74";
         } else if (op.equals("IN")) {
-            phrase = r + " 중 하나이면";
+            phrase = r + " \uC911 \uD558\uB098\uC774\uBA74";
         } else if (op.equals("NOT IN")) {
-            phrase = r + " 에 없으면";
+            phrase = r + " \uC5D0 \uC5C6\uC73C\uBA74";
         } else if (op.equals("LIKE")) {
-            phrase = r + " 패턴과 일치하면";
+            phrase = r + " \uD328\uD134\uACFC \uC77C\uCE58\uD558\uBA74";
         } else if (op.equals("BETWEEN")) {
-            phrase = r.replaceFirst("(?i) AND ", " ~ ") + " 사이이면";
+            phrase = r.replaceFirst("(?i) AND ", " ~ ") + " \uC0AC\uC774\uC774\uBA74";
         } else {
-            phrase = "「" + exprFmt.renderExprText(cond) + "」 조건이 참이면";
+            phrase = "\u300C" + exprFmt.renderExprText(cond) + "\u300D \uC870\uAC74\uC774 \uCC38\uC774\uBA74";
             subj = null;
         }
         return new String[]{subj, phrase, nvl};
@@ -1061,18 +1061,18 @@ public class SqlLineage {
 
     /** 문장 연결형: "바꿉니다." → "바꾼 뒤," */
     private static String connective(String s) {
-        String[][] rep = {{"바꿉니다.", "바꾼 뒤,"}, {"구합니다.", "구한 뒤,"}, {"셉니다.", "센 뒤,"},
-                {"붙입니다.", "붙인 뒤,"}, {"잘라냅니다.", "잘라낸 뒤,"}, {"없앱니다.", "없앤 뒤,"},
-                {"사용합니다.", "사용한 뒤,"}, {"반올림합니다.", "반올림한 뒤,"}, {"버림합니다.", "버림한 뒤,"},
-                {"만듭니다.", "만든 뒤,"}, {"계산합니다.", "계산한 뒤,"}, {"가져옵니다.", "가져온 뒤,"},
-                {"매깁니다.", "매긴 뒤,"}, {"적용합니다.", "적용한 뒤,"}};
+        String[][] rep = {{"\uBC14\uAFC9\uB2C8\uB2E4.", "\uBC14\uAFBC \uB4A4,"}, {"\uAD6C\uD569\uB2C8\uB2E4.", "\uAD6C\uD55C \uB4A4,"}, {"\uC149\uB2C8\uB2E4.", "\uC13C \uB4A4,"},
+                {"\uBD99\uC785\uB2C8\uB2E4.", "\uBD99\uC778 \uB4A4,"}, {"\uC798\uB77C\uB0C5\uB2C8\uB2E4.", "\uC798\uB77C\uB0B8 \uB4A4,"}, {"\uC5C6\uC571\uB2C8\uB2E4.", "\uC5C6\uC564 \uB4A4,"},
+                {"\uC0AC\uC6A9\uD569\uB2C8\uB2E4.", "\uC0AC\uC6A9\uD55C \uB4A4,"}, {"\uBC18\uC62C\uB9BC\uD569\uB2C8\uB2E4.", "\uBC18\uC62C\uB9BC\uD55C \uB4A4,"}, {"\uBC84\uB9BC\uD569\uB2C8\uB2E4.", "\uBC84\uB9BC\uD55C \uB4A4,"},
+                {"\uB9CC\uB4ED\uB2C8\uB2E4.", "\uB9CC\uB4E0 \uB4A4,"}, {"\uACC4\uC0B0\uD569\uB2C8\uB2E4.", "\uACC4\uC0B0\uD55C \uB4A4,"}, {"\uAC00\uC838\uC635\uB2C8\uB2E4.", "\uAC00\uC838\uC628 \uB4A4,"},
+                {"\uB9E4\uAE41\uB2C8\uB2E4.", "\uB9E4\uAE34 \uB4A4,"}, {"\uC801\uC6A9\uD569\uB2C8\uB2E4.", "\uC801\uC6A9\uD55C \uB4A4,"}};
         for (String[] r : rep) {
             int i = s.lastIndexOf(r[0]);
             if (i >= 0) {
                 return s.substring(0, i) + r[1] + s.substring(i + r[0].length());
             }
         }
-        return s + " 그 다음,";
+        return s + " \uADF8 \uB2E4\uC74C,";
     }
 
     /** 컬럼 참조를 사람이 읽기 쉬운 이름으로 (명세가 있으면 "설명(컬럼)") */
@@ -1098,7 +1098,7 @@ public class SqlLineage {
                 return desc != null && !desc.isEmpty() ? desc + "(" + r.column + ")" : r.column;
             }
         }
-        return "「" + exprFmt.renderExprText(e) + "」";
+        return "\u300C" + exprFmt.renderExprText(e) + "\u300D";
     }
 
     private String val(SqlParser.Expr e) {
@@ -1123,18 +1123,18 @@ public class SqlLineage {
             w = w.substring(0, w.length() - 1);
         }
         if (w.isEmpty()) {
-            return "로";
+            return "\uB85C";
         }
         char c = w.charAt(w.length() - 1);
         if (c >= 0xAC00 && c <= 0xD7A3) {
             int jong = (c - 0xAC00) % 28;
-            return (jong == 0 || jong == 8) ? "로" : "으로";
+            return (jong == 0 || jong == 8) ? "\uB85C" : "\uC73C\uB85C";
         }
         if (Character.isDigit(c)) {
-            return "036".indexOf(c) >= 0 ? "으로" : "로";
+            return "036".indexOf(c) >= 0 ? "\uC73C\uB85C" : "\uB85C";
         }
         char u = Character.toUpperCase(c);
-        return (u == 'M' || u == 'N') ? "으로" : "로";
+        return (u == 'M' || u == 'N') ? "\uC73C\uB85C" : "\uB85C";
     }
 
     // =====================================================================

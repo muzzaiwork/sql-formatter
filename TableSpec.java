@@ -37,7 +37,7 @@ public class TableSpec {
         try {
             s.load(new StringReader(text));
         } catch (IOException e) {
-            s.warnings.add("명세 읽기 실패: " + e.getMessage());
+            s.warnings.add("\uBA85\uC138 \uC77D\uAE30 \uC2E4\uD328: " + e.getMessage());
         }
         return s;
     }
@@ -59,7 +59,7 @@ public class TableSpec {
         int no = 0;
         while ((line = br.readLine()) != null) {
             no++;
-            if (no == 1 && line.length() > 0 && line.charAt(0) == '﻿') {
+            if (no == 1 && line.length() > 0 && line.charAt(0) == 0xFEFF) {
                 line = line.substring(1); // UTF-8 BOM 제거
             }
             String t = line.trim();
@@ -68,17 +68,17 @@ public class TableSpec {
             }
             String[] f = splitLine(t);
             if (f == null) {
-                warnings.add("명세 " + no + "번째 줄을 해석할 수 없습니다: " + t);
+                warnings.add("\uBA85\uC138 " + no + "\uBC88\uC9F8 \uC904\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: " + t);
                 continue;
             }
             String table = f[0].trim().toUpperCase(Locale.ROOT);
             String col = f[1].trim().toUpperCase(Locale.ROOT);
             String desc = f[2].trim();
-            if (no == 1 && (table.equals("TABLE") || table.equals("TABLE_NAME") || table.startsWith("테이블"))) {
+            if (no == 1 && (table.equals("TABLE") || table.equals("TABLE_NAME") || table.startsWith("\uD14C\uC774\uBE14"))) {
                 continue; // 헤더
             }
             if (table.isEmpty()) {
-                warnings.add("명세 " + no + "번째 줄에 테이블명이 없습니다.");
+                warnings.add("\uBA85\uC138 " + no + "\uBC88\uC9F8 \uC904\uC5D0 \uD14C\uC774\uBE14\uBA85\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 continue;
             }
             if (!columns.containsKey(table)) {

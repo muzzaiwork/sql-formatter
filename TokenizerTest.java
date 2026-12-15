@@ -14,8 +14,8 @@ public class TokenizerTest {
         expect("select a.emp_id,'it''s' from emp where x>=1",
                 "WORD[select] WORD[a] DOT[.] WORD[emp_id] COMMA[,] STRING['it''s'] WORD[from] WORD[emp] WORD[where] WORD[x] OPERATOR[>=] NUMBER[1]");
         // 2. 주석과 힌트
-        expect("select /*+ index(a) */ a -- 주석\n/* 블록 */ from t",
-                "WORD[select] HINT[/*+ index(a) */] WORD[a] LINE_COMMENT[-- 주석] BLOCK_COMMENT[/* 블록 */] WORD[from] WORD[t]");
+        expect("select /*+ index(a) */ a -- \uC8FC\uC11D\n/* \uBE14\uB85D */ from t",
+                "WORD[select] HINT[/*+ index(a) */] WORD[a] LINE_COMMENT[-- \uC8FC\uC11D] BLOCK_COMMENT[/* \uBE14\uB85D */] WORD[from] WORD[t]");
         // 3. 바인드 변수 3종
         expect("where a = :v1 and b = #empNm# and c = $col$ and d = #list[]#",
                 "WORD[where] WORD[a] OPERATOR[=] BIND[:v1] WORD[and] WORD[b] OPERATOR[=] BIND[#empNm#] WORD[and] WORD[c] OPERATOR[=] BIND[$col$] WORD[and] WORD[d] OPERATOR[=] BIND[#list[]#]");
@@ -31,26 +31,26 @@ public class TokenizerTest {
         // 8. 닫히지 않은 따옴표 → 오류 위치
         SqlTokenizer tz = new SqlTokenizer("select a\n  from t where b = 'abc");
         tz.run();
-        check("닫히지 않은 따옴표 감지", tz.getIssues().size() == 1
+        check("\uB2EB\uD788\uC9C0 \uC54A\uC740 \uB530\uC634\uD45C \uAC10\uC9C0", tz.getIssues().size() == 1
                 && tz.getIssues().get(0).line == 2 && tz.getIssues().get(0).col == 20);
 
         // 9. 닫히지 않은 블록 주석
         tz = new SqlTokenizer("select /* abc from t");
         tz.run();
-        check("닫히지 않은 블록 주석 감지", tz.getIssues().size() == 1 && tz.getIssues().get(0).col == 8);
+        check("\uB2EB\uD788\uC9C0 \uC54A\uC740 \uBE14\uB85D \uC8FC\uC11D \uAC10\uC9C0", tz.getIssues().size() == 1 && tz.getIssues().get(0).col == 8);
 
         // 10. 공백만 다른 두 SQL 은 비교 결과가 같아야 한다
         String a = "select a.x,b.y from t a ,u b where a.x=b.x";
         String b = "SELECT A.X\n     , B.Y\n  FROM T A\n     , U B\n WHERE A.X = B.X";
-        check("공백 무시 비교(같음)", SqlTokenizer.verifySame(SqlTokenizer.tokenize(a), SqlTokenizer.tokenize(b)) == null);
+        check("\uACF5\uBC31 \uBB34\uC2DC \uBE44\uAD50(\uAC19\uC74C)", SqlTokenizer.verifySame(SqlTokenizer.tokenize(a), SqlTokenizer.tokenize(b)) == null);
         // 11. 문자열 대소문자가 바뀌면 다르다고 판단해야 한다
-        check("문자열 변경 감지", SqlTokenizer.verifySame(SqlTokenizer.tokenize("x = 'y'"),
+        check("\uBB38\uC790\uC5F4 \uBCC0\uACBD \uAC10\uC9C0", SqlTokenizer.verifySame(SqlTokenizer.tokenize("x = 'y'"),
                 SqlTokenizer.tokenize("X = 'Y'")) != null);
         // 12. 바인드 변수 대소문자 변경 감지
-        check("바인드 변수 변경 감지", SqlTokenizer.verifySame(SqlTokenizer.tokenize("x = #empNm#"),
+        check("\uBC14\uC778\uB4DC \uBCC0\uC218 \uBCC0\uACBD \uAC10\uC9C0", SqlTokenizer.verifySame(SqlTokenizer.tokenize("x = #empNm#"),
                 SqlTokenizer.tokenize("X = #EMPNM#")) != null);
 
-        System.out.println("TokenizerTest: 성공 " + pass + " / 실패 " + fail);
+        System.out.println("TokenizerTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
         }
@@ -67,8 +67,8 @@ public class TokenizerTest {
         }
         check(sql, sb.toString().equals(expected));
         if (!sb.toString().equals(expected)) {
-            System.out.println("   기대: " + expected);
-            System.out.println("   실제: " + sb);
+            System.out.println("   \uAE30\uB300: " + expected);
+            System.out.println("   \uC2E4\uC81C: " + sb);
         }
     }
 
@@ -77,7 +77,7 @@ public class TokenizerTest {
             pass++;
         } else {
             fail++;
-            System.out.println("[실패] " + name);
+            System.out.println("[\uC2E4\uD328] " + name);
         }
     }
 }

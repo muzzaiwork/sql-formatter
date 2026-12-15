@@ -106,7 +106,7 @@ public class SqlFormatter {
         String text = o.finish();
         String diff = verify(toks, text, o.annos);
         if (diff != null) {
-            r.warnings.add("포매팅 전후 토큰이 달라 원본을 그대로 돌려줍니다. (" + diff + ")");
+            r.warnings.add("\uD3EC\uB9E4\uD305 \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB3CC\uB824\uC90D\uB2C8\uB2E4. (" + diff + ")");
             r.output = sql;
             r.verified = false;
         } else {
@@ -1379,7 +1379,7 @@ public class SqlFormatter {
                 }
                 if (!opt.spec.hasTable(fi.tableName)) {
                     SqlTokenizer.Token t = fi.body.firstToken();
-                    issues.add(new SqlTokenizer.Issue(t.line, t.col, "명세에 없는 테이블입니다: " + fi.tableName, true));
+                    issues.add(new SqlTokenizer.Issue(t.line, t.col, "\uBA85\uC138\uC5D0 \uC5C6\uB294 \uD14C\uC774\uBE14\uC785\uB2C8\uB2E4: " + fi.tableName, true));
                 } else {
                     scope.put(fi.refName(), fi.tableName);
                 }
@@ -1403,7 +1403,7 @@ public class SqlFormatter {
                 for (SqlParser.ColumnRef r : refs) {
                     if (r.qualifier != null && scope.containsKey(r.qualifier)
                             && !opt.spec.hasColumn(scope.get(r.qualifier), r.column)) {
-                        issues.add(new SqlTokenizer.Issue(r.token.line, r.token.col, "명세에 없는 컬럼입니다: "
+                        issues.add(new SqlTokenizer.Issue(r.token.line, r.token.col, "\uBA85\uC138\uC5D0 \uC5C6\uB294 \uCEEC\uB7FC\uC785\uB2C8\uB2E4: "
                                 + scope.get(r.qualifier) + "." + r.column, true));
                     }
                 }

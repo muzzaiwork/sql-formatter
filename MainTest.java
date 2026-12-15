@@ -15,10 +15,10 @@ public class MainTest {
         String out = SqlFormatterMain.process(
                 "select a.emp_id,a.emp_nm,b.dept_nm from emp a,dept b where a.dept_id=b.dept_id and a.use_yn='Y'",
                 null, new ArrayList<String>()).text;
-        String expected = "입력 쿼리 유형: Oracle SQL\n"
-                + "오류 감지 결과:\n"
-                + "- 오류 없음\n"
-                + "포매팅 결과:\n"
+        String expected = "\uC785\uB825 \uCFFC\uB9AC \uC720\uD615: Oracle SQL\n"
+                + "\uC624\uB958 \uAC10\uC9C0 \uACB0\uACFC:\n"
+                + "- \uC624\uB958 \uC5C6\uC74C\n"
+                + "\uD3EC\uB9E4\uD305 \uACB0\uACFC:\n"
                 + "SELECT A.EMP_ID\n"
                 + "     , A.EMP_NM\n"
                 + "     , B.DEPT_NM\n"
@@ -26,7 +26,7 @@ public class MainTest {
                 + "     , DEPT B\n"
                 + " WHERE A.DEPT_ID = B.DEPT_ID\n"
                 + "   AND A.USE_YN  = 'Y'\n";
-        check("예시 1 전체 출력", out.equals(expected));
+        check("\uC608\uC2DC 1 \uC804\uCCB4 \uCD9C\uB825", out.equals(expected));
         if (!out.equals(expected)) {
             System.out.println(out);
         }
@@ -35,22 +35,22 @@ public class MainTest {
         out = SqlFormatterMain.process("select x.emp_nm, x.sal_grade from (select a.emp_nm, case when nvl(b.sal,0) >= 5000 then 'H' "
                 + "else 'L' end as sal_grade from emp a left join salary b on a.emp_id=b.emp_id and b.year='2026' "
                 + "where a.use_yn='Y') x", null, Arrays.asList("sal_grade")).text;
-        check("예시 2 추적 경로", out.contains("대상 컬럼: SAL_GRADE\n추적 경로 (최종 결과 → 원천):\n1단계: [메인 쿼리] X.SAL_GRADE\n"
-                + "2단계: [인라인 뷰 X] CASE WHEN NVL(B.SAL, 0) >= 5000 THEN 'H' ELSE 'L' END\n원천: SALARY.SAL\n"));
+        check("\uC608\uC2DC 2 \uCD94\uC801 \uACBD\uB85C", out.contains("\uB300\uC0C1 \uCEEC\uB7FC: SAL_GRADE\n\uCD94\uC801 \uACBD\uB85C (\uCD5C\uC885 \uACB0\uACFC \u2192 \uC6D0\uCC9C):\n1\uB2E8\uACC4: [\uBA54\uC778 \uCFFC\uB9AC] X.SAL_GRADE\n"
+                + "2\uB2E8\uACC4: [\uC778\uB77C\uC778 \uBDF0 X] CASE WHEN NVL(B.SAL, 0) >= 5000 THEN 'H' ELSE 'L' END\n\uC6D0\uCC9C: SALARY.SAL\n"));
         System.out.println(out);
 
         // 오류: 위치와 원인만 출력하고 포매팅하지 않음
         SqlFormatterMain.Report rep = SqlFormatterMain.process("select a, b from emp where (a = 1", null, null);
-        check("오류 출력", rep.hasErrors && rep.text.contains("- Line 1, Column 28: 괄호 불일치"));
+        check("\uC624\uB958 \uCD9C\uB825", rep.hasErrors && rep.text.contains("- Line 1, Column 28: \uAD04\uD638 \uBD88\uC77C\uCE58"));
         System.out.println(rep.text);
 
         // iBatis
         rep = SqlFormatterMain.process("<select id=\"x\">select a.x from t a where 1=1"
                 + "<isNotEmpty prepend=\"AND\" property=\"y\">a.y = #y#</isNotEmpty></select>", null, Arrays.asList("x"));
-        check("iBatis 판별/추적", rep.ibatis && rep.verified && rep.text.contains("원천: T.X"));
+        check("iBatis \uD310\uBCC4/\uCD94\uC801", rep.ibatis && rep.verified && rep.text.contains("\uC6D0\uCC9C: T.X"));
         System.out.println(rep.text);
 
-        System.out.println("MainTest: 성공 " + pass + " / 실패 " + fail);
+        System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
         }
@@ -61,7 +61,7 @@ public class MainTest {
             pass++;
         } else {
             fail++;
-            System.out.println("[실패] " + name);
+            System.out.println("[\uC2E4\uD328] " + name);
         }
     }
 }

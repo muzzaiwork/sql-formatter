@@ -19,7 +19,7 @@ public class FuzzTest {
                 if (!rep.hasErrors) { formatted++; if (!rep.verified) { unverified++; if (unverified < 4) System.out.println("UNVERIFIED: " + s + "\n" + rep.warnings); } }
             } catch (Throwable t) { exc++; if (exc < 4) { System.out.println("EXC: " + s); t.printStackTrace(System.out);} }
         }
-        System.out.println("FuzzTest: 무작위 입력 5000건, 예외 " + exc + "건, 포매팅 " + formatted + "건 중 검증 실패 " + unverified + "건");
+        System.out.println("FuzzTest: \uBB34\uC791\uC704 \uC785\uB825 5000\uAC74, \uC608\uC678 " + exc + "\uAC74, \uD3EC\uB9E4\uD305 " + formatted + "\uAC74 \uC911 \uAC80\uC99D \uC2E4\uD328 " + unverified + "\uAC74");
         if (exc > 0 || unverified > 0) {
             System.exit(1);
         }

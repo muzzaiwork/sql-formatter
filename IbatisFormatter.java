@@ -198,7 +198,7 @@ public class IbatisFormatter {
                 int end = src.indexOf("-->", pos + 4);
                 XNode n = leaf(Kind.COMMENT, start);
                 if (end < 0) {
-                    err(start, "XML 주석(<!-- -->)이 닫히지 않았습니다.");
+                    err(start, "XML \uC8FC\uC11D(<!-- -->)\uC774 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
                     end = src.length() - 3;
                 }
                 pos = Math.min(src.length(), end + 3);
@@ -208,7 +208,7 @@ public class IbatisFormatter {
                 int end = src.indexOf("]]>", pos + 9);
                 XNode n = leaf(Kind.CDATA, start + 9);
                 if (end < 0) {
-                    err(start, "CDATA 구간(<![CDATA[ ... ]]>)이 닫히지 않았습니다.");
+                    err(start, "CDATA \uAD6C\uAC04(<![CDATA[ ... ]]>)\uC774 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
                     end = src.length();
                     n.text = src.substring(start + 9);
                     pos = src.length();
@@ -220,7 +220,7 @@ public class IbatisFormatter {
             } else if (src.startsWith("<?", pos) || src.startsWith("<!", pos)) {
                 int end = src.startsWith("<?", pos) ? src.indexOf("?>", pos) : declEnd(pos);
                 if (end < 0) {
-                    err(start, "선언 태그가 닫히지 않았습니다.");
+                    err(start, "\uC120\uC5B8 \uD0DC\uADF8\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
                     end = src.length() - 1;
                 }
                 pos = src.startsWith("<?", start) ? Math.min(src.length(), end + 2) : Math.min(src.length(), end + 1);
@@ -244,7 +244,7 @@ public class IbatisFormatter {
                 if (p < src.length() && src.charAt(p) == '>') {
                     p++;
                 } else {
-                    err(start, "닫는 태그 </" + name + "> 의 '>' 가 없습니다.");
+                    err(start, "\uB2EB\uB294 \uD0DC\uADF8 </" + name + "> \uC758 '>' \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 }
                 pos = p;
                 closeTag(stack, name, start);
@@ -260,7 +260,7 @@ public class IbatisFormatter {
         addText(stack.get(stack.size() - 1), textStart, src.length());
         for (int i = stack.size() - 1; i >= 1; i--) {
             XNode n = stack.get(i);
-            err(n.start, "태그 미닫힘: <" + n.name + "> 이(가) 닫히지 않았습니다.");
+            err(n.start, "\uD0DC\uADF8 \uBBF8\uB2EB\uD798: <" + n.name + "> \uC774(\uAC00) \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
         }
         return root;
     }
@@ -376,7 +376,7 @@ public class IbatisFormatter {
         }
         n.name = src.substring(ns, p);
         if (!isKnownTag(n.name)) {
-            warn(start, "알 수 없는 태그입니다: <" + n.name + ">");
+            warn(start, "\uC54C \uC218 \uC5C6\uB294 \uD0DC\uADF8\uC785\uB2C8\uB2E4: <" + n.name + ">");
         }
         Set<String> seen = new HashSet<String>();
         while (true) {
@@ -384,7 +384,7 @@ public class IbatisFormatter {
                 p++;
             }
             if (p >= src.length()) {
-                err(start, "태그 <" + n.name + "> 의 '>' 가 없습니다.");
+                err(start, "\uD0DC\uADF8 <" + n.name + "> \uC758 '>' \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 break;
             }
             char c = src.charAt(p);
@@ -398,7 +398,7 @@ public class IbatisFormatter {
                 break;
             }
             if (c == '<') {
-                err(start, "태그 <" + n.name + "> 의 '>' 가 없습니다.");
+                err(start, "\uD0DC\uADF8 <" + n.name + "> \uC758 '>' \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 break;
             }
             // 속성
@@ -407,7 +407,7 @@ public class IbatisFormatter {
                 p++;
             }
             if (p == as) {
-                err(p, "태그 <" + n.name + "> 안에 잘못된 문자 '" + c + "' 가 있습니다.");
+                err(p, "\uD0DC\uADF8 <" + n.name + "> \uC548\uC5D0 \uC798\uBABB\uB41C \uBB38\uC790 '" + c + "' \uAC00 \uC788\uC2B5\uB2C8\uB2E4.");
                 p++;
                 continue;
             }
@@ -419,7 +419,7 @@ public class IbatisFormatter {
                 p++;
             }
             if (p >= src.length() || src.charAt(p) != '=') {
-                err(as, "속성 '" + a.name + "' 에 값(=\"...\")이 없습니다.");
+                err(as, "\uC18D\uC131 '" + a.name + "' \uC5D0 \uAC12(=\"...\")\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 continue;
             }
             p++;
@@ -427,7 +427,7 @@ public class IbatisFormatter {
                 p++;
             }
             if (p >= src.length() || (src.charAt(p) != '"' && src.charAt(p) != '\'')) {
-                err(as, "속성 '" + a.name + "' 의 값이 따옴표로 감싸져 있지 않습니다.");
+                err(as, "\uC18D\uC131 '" + a.name + "' \uC758 \uAC12\uC774 \uB530\uC634\uD45C\uB85C \uAC10\uC2F8\uC838 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
                 int vs = p;
                 while (p < src.length() && !Character.isWhitespace(src.charAt(p)) && src.charAt(p) != '>') {
                     p++;
@@ -437,14 +437,14 @@ public class IbatisFormatter {
                 char q = src.charAt(p);
                 int ve = src.indexOf(q, p + 1);
                 if (ve < 0) {
-                    err(as, "속성 '" + a.name + "' 의 따옴표가 닫히지 않았습니다.");
+                    err(as, "\uC18D\uC131 '" + a.name + "' \uC758 \uB530\uC634\uD45C\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
                     ve = src.length() - 1;
                 }
                 a.value = src.substring(p + 1, ve);
                 p = ve + 1;
             }
             if (!seen.add(a.name)) {
-                err(as, "속성 '" + a.name + "' 이(가) 중복되었습니다.");
+                err(as, "\uC18D\uC131 '" + a.name + "' \uC774(\uAC00) \uC911\uBCF5\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
             }
             n.attrs.add(a);
         }
@@ -461,28 +461,28 @@ public class IbatisFormatter {
         }
         for (Attr a : n.attrs) {
             if (!allowed.contains(a.name)) {
-                issues.add(new SqlTokenizer.Issue(a.line, a.col, "잘못된 속성: <" + n.name + "> 에는 '" + a.name
-                        + "' 속성을 쓸 수 없습니다. (사용 가능: " + new java.util.TreeSet<String>(allowed) + ")", false));
+                issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: <" + n.name + "> \uC5D0\uB294 '" + a.name
+                        + "' \uC18D\uC131\uC744 \uC4F8 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. (\uC0AC\uC6A9 \uAC00\uB2A5: " + new java.util.TreeSet<String>(allowed) + ")", false));
             }
         }
         if ((STATEMENT_TAGS.contains(n.name) && !n.name.equals("selectKey")) && attr(n, "id") == null) {
-            err(n.start, "속성 누락: <" + n.name + "> 에 id 속성이 필요합니다.");
+            err(n.start, "\uC18D\uC131 \uB204\uB77D: <" + n.name + "> \uC5D0 id \uC18D\uC131\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
         }
         if (n.name.equals("include") && attr(n, "refid") == null) {
-            err(n.start, "속성 누락: <include> 에 refid 속성이 필요합니다.");
+            err(n.start, "\uC18D\uC131 \uB204\uB77D: <include> \uC5D0 refid \uC18D\uC131\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
         }
         if ((UNARY_TAGS.contains(n.name) || BINARY_TAGS.contains(n.name)) && attr(n, "property") == null) {
-            err(n.start, "속성 누락: <" + n.name + "> 에 property 속성이 필요합니다.");
+            err(n.start, "\uC18D\uC131 \uB204\uB77D: <" + n.name + "> \uC5D0 property \uC18D\uC131\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
         }
         if (BINARY_TAGS.contains(n.name) && attr(n, "compareValue") == null && attr(n, "compareProperty") == null) {
-            err(n.start, "속성 누락: <" + n.name + "> 에 compareValue 또는 compareProperty 속성이 필요합니다.");
+            err(n.start, "\uC18D\uC131 \uB204\uB77D: <" + n.name + "> \uC5D0 compareValue \uB610\uB294 compareProperty \uC18D\uC131\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
         }
         for (Attr a : n.attrs) {
             if (a.name.equals("property") && a.value.trim().isEmpty()) {
-                issues.add(new SqlTokenizer.Issue(a.line, a.col, "잘못된 속성: property 값이 비어 있습니다.", false));
+                issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: property \uAC12\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.", false));
             }
             if (a.name.equals("removeFirstPrepend") && !a.value.equals("true") && !a.value.equals("false")) {
-                issues.add(new SqlTokenizer.Issue(a.line, a.col, "잘못된 속성: removeFirstPrepend 는 true/false 만 가능합니다.", false));
+                issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: removeFirstPrepend \uB294 true/false \uB9CC \uAC00\uB2A5\uD569\uB2C8\uB2E4.", false));
             }
         }
     }
@@ -511,14 +511,14 @@ public class IbatisFormatter {
             }
         }
         if (found < 0) {
-            err(at, "태그 짝 불일치: 여는 태그 없이 </" + name + "> 가 나왔습니다."
-                    + (top.kind == Kind.ELEMENT ? " (현재 열린 태그: <" + top.name + ">)" : ""));
+            err(at, "\uD0DC\uADF8 \uC9DD \uBD88\uC77C\uCE58: \uC5EC\uB294 \uD0DC\uADF8 \uC5C6\uC774 </" + name + "> \uAC00 \uB098\uC654\uC2B5\uB2C8\uB2E4."
+                    + (top.kind == Kind.ELEMENT ? " (\uD604\uC7AC \uC5F4\uB9B0 \uD0DC\uADF8: <" + top.name + ">)" : ""));
             return;
         }
         for (int i = stack.size() - 1; i > found; i--) {
             XNode n = stack.get(i);
-            err(at, "태그 짝 불일치: <" + n.name + "> (Line " + n.line + ", Column " + n.col + ") 를 닫기 전에 </"
-                    + name + "> 가 나왔습니다.");
+            err(at, "\uD0DC\uADF8 \uC9DD \uBD88\uC77C\uCE58: <" + n.name + "> (Line " + n.line + ", Column " + n.col + ") \uB97C \uB2EB\uAE30 \uC804\uC5D0 </"
+                    + name + "> \uAC00 \uB098\uC654\uC2B5\uB2C8\uB2E4.");
             stack.remove(i);
         }
         stack.get(found).closed = true;
@@ -562,7 +562,7 @@ public class IbatisFormatter {
         String out = trimEnd(sb.toString());
         String diff = verify(text, out, annos);
         if (diff != null) {
-            r.warnings.add("포매팅 전후 토큰이 달라 원본을 그대로 돌려줍니다. (" + diff + ")");
+            r.warnings.add("\uD3EC\uB9E4\uD305 \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB3CC\uB824\uC90D\uB2C8\uB2E4. (" + diff + ")");
             r.output = text;
         } else {
             r.output = out;
@@ -583,13 +583,13 @@ public class IbatisFormatter {
                 stack.add(p);
             } else if (stack.isEmpty()) {
                 out.add(new SqlTokenizer.Issue((Integer) p[0], (Integer) p[1],
-                        "괄호 불일치: 여는 괄호 '(' 없이 닫는 괄호 ')'가 나왔습니다.", false));
+                        "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '(' \uC5C6\uC774 \uB2EB\uB294 \uAD04\uD638 ')'\uAC00 \uB098\uC654\uC2B5\uB2C8\uB2E4.", false));
             } else {
                 stack.remove(stack.size() - 1);
             }
         }
         for (Object[] p : stack) {
-            out.add(new SqlTokenizer.Issue((Integer) p[0], (Integer) p[1], "괄호 불일치: 여는 괄호 '('가 닫히지 않았습니다.", false));
+            out.add(new SqlTokenizer.Issue((Integer) p[0], (Integer) p[1], "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '('\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
         }
     }
 
@@ -760,14 +760,14 @@ public class IbatisFormatter {
         int n = Math.min(a.size(), b.size());
         for (int i = 0; i < n; i++) {
             if (!a.get(i).equals(b.get(i))) {
-                return "항목 #" + (i + 1) + " 불일치: 원본 " + a.get(i) + " / 결과 " + b.get(i);
+                return "\uD56D\uBAA9 #" + (i + 1) + " \uBD88\uC77C\uCE58: \uC6D0\uBCF8 " + a.get(i) + " / \uACB0\uACFC " + b.get(i);
             }
         }
         if (a.size() != b.size()) {
-            return "항목 개수 불일치: 원본 " + a.size() + " / 결과 " + b.size();
+            return "\uD56D\uBAA9 \uAC1C\uC218 \uBD88\uC77C\uCE58: \uC6D0\uBCF8 " + a.size() + " / \uACB0\uACFC " + b.size();
         }
         if (!ac.equals(bc)) {
-            return "주석이 달라졌습니다.";
+            return "\uC8FC\uC11D\uC774 \uB2EC\uB77C\uC84C\uC2B5\uB2C8\uB2E4.";
         }
         return null;
     }

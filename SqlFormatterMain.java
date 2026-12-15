@@ -71,9 +71,9 @@ public class SqlFormatterMain {
                 List<SqlParser.Statement> sts = p.parseStatements();
                 if (!p.hasErrors() && !sts.isEmpty()) {
                     traceTarget = sts.get(0);
-                    traceNote = "※ iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정하고 추적했습니다.";
+                    traceNote = "\u203B iBatis \uB3D9\uC801 \uC870\uAC74\uC740 \uBAA8\uB450 \uCC38(\uD0DC\uADF8 \uB0B4\uC6A9\uC774 \uBAA8\uB450 \uD3EC\uD568)\uC774\uB77C\uACE0 \uAC00\uC815\uD558\uACE0 \uCD94\uC801\uD588\uC2B5\uB2C8\uB2E4.";
                 } else {
-                    traceNote = "※ 동적 태그를 펼친 SQL 을 해석할 수 없어 컬럼 추적을 하지 못했습니다(확인 불가).";
+                    traceNote = "\u203B \uB3D9\uC801 \uD0DC\uADF8\uB97C \uD3BC\uCE5C SQL \uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC5B4 \uCEEC\uB7FC \uCD94\uC801\uC744 \uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uD655\uC778 \uBD88\uAC00).";
                 }
             }
         } else {
@@ -100,8 +100,8 @@ public class SqlFormatterMain {
                     sb.append(traceNote).append('\n');
                 }
                 if (traceTarget == null) {
-                    sb.append("대상 컬럼: ").append(col.toUpperCase()).append('\n')
-                            .append("컬럼 추적은 SELECT 문에서만 할 수 있습니다.\n");
+                    sb.append("\uB300\uC0C1 \uCEEC\uB7FC: ").append(col.toUpperCase()).append('\n')
+                            .append("\uCEEC\uB7FC \uCD94\uC801\uC740 SELECT \uBB38\uC5D0\uC11C\uB9CC \uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.\n");
                 } else {
                     sb.append(lin.trace(traceTarget, col).toText());
                 }
@@ -119,8 +119,8 @@ public class SqlFormatterMain {
             }
         });
         StringBuilder out = new StringBuilder();
-        out.append("입력 쿼리 유형: ").append(rep.ibatis ? "iBatis" : "Oracle SQL").append('\n');
-        out.append("오류 감지 결과:\n");
+        out.append("\uC785\uB825 \uCFFC\uB9AC \uC720\uD615: ").append(rep.ibatis ? "iBatis" : "Oracle SQL").append('\n');
+        out.append("\uC624\uB958 \uAC10\uC9C0 \uACB0\uACFC:\n");
         boolean anyError = false;
         for (SqlTokenizer.Issue i : rep.issues) {
             if (!i.warning) {
@@ -129,25 +129,25 @@ public class SqlFormatterMain {
             }
         }
         if (!anyError) {
-            out.append("- 오류 없음\n");
+            out.append("- \uC624\uB958 \uC5C6\uC74C\n");
         }
         for (SqlTokenizer.Issue i : rep.issues) {
             if (i.warning) {
-                out.append("- [경고] Line ").append(i.line).append(", Column ").append(i.col).append(": ").append(i.message).append('\n');
+                out.append("- [\uACBD\uACE0] Line ").append(i.line).append(", Column ").append(i.col).append(": ").append(i.message).append('\n');
             }
         }
         // 6. 동일성 검증 실패 경고 (성공하면 따로 표시하지 않는다)
         for (String w : rep.warnings) {
-            out.append("- [경고] ").append(w).append('\n');
+            out.append("- [\uACBD\uACE0] ").append(w).append('\n');
         }
         if (rep.hasErrors) {
-            out.append("포매팅 결과:\n(오류가 있어 포매팅하지 않았습니다. 위 위치를 수정한 뒤 다시 실행하세요.)\n");
+            out.append("\uD3EC\uB9E4\uD305 \uACB0\uACFC:\n(\uC624\uB958\uAC00 \uC788\uC5B4 \uD3EC\uB9E4\uD305\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC704 \uC704\uCE58\uB97C \uC218\uC815\uD55C \uB4A4 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.)\n");
             rep.text = out.toString();
             return rep;
         }
-        out.append("포매팅 결과:\n").append(rep.formatted).append('\n');
+        out.append("\uD3EC\uB9E4\uD305 \uACB0\uACFC:\n").append(rep.formatted).append('\n');
         for (String t : rep.traces) {
-            out.append("\n[컬럼 추적 결과]\n").append(t);
+            out.append("\n[\uCEEC\uB7FC \uCD94\uC801 \uACB0\uACFC]\n").append(t);
         }
         rep.text = out.toString();
         return rep;
@@ -199,9 +199,9 @@ public class SqlFormatterMain {
     }
 
     private static void usage() {
-        System.out.println("사용법: java SqlFormatterMain [-spec 명세.csv] [-trace 컬럼명]... [-encoding UTF-8] [-o 결과파일] [SQL파일]");
-        System.out.println("  SQL 파일을 주지 않으면 표준 입력에서 읽습니다.");
-        System.out.println("  명세 형식: 테이블,컬럼,설명 (CSV/TSV/공백). 테이블 설명은 컬럼을 비웁니다: EMP,,사원");
+        System.out.println("\uC0AC\uC6A9\uBC95: java SqlFormatterMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
+        System.out.println("  SQL \uD30C\uC77C\uC744 \uC8FC\uC9C0 \uC54A\uC73C\uBA74 \uD45C\uC900 \uC785\uB825\uC5D0\uC11C \uC77D\uC2B5\uB2C8\uB2E4.");
+        System.out.println("  \uBA85\uC138 \uD615\uC2DD: \uD14C\uC774\uBE14,\uCEEC\uB7FC,\uC124\uBA85 (CSV/TSV/\uACF5\uBC31). \uD14C\uC774\uBE14 \uC124\uBA85\uC740 \uCEEC\uB7FC\uC744 \uBE44\uC6C1\uB2C8\uB2E4: EMP,,\uC0AC\uC6D0");
     }
 
     static String readAll(InputStream in, String enc) throws IOException {
@@ -213,7 +213,7 @@ public class SqlFormatterMain {
                 bo.write(buf, 0, n);
             }
             String s = new String(bo.toByteArray(), enc);
-            if (s.length() > 0 && s.charAt(0) == '﻿') {
+            if (s.length() > 0 && s.charAt(0) == 0xFEFF) {
                 s = s.substring(1);
             }
             return s;

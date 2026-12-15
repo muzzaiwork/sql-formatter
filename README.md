@@ -55,7 +55,16 @@ javac -encoding UTF-8 -d classes SqlTokenizer.java TokenizerTest.java
 java -cp classes TokenizerTest
 ```
 
-소스에 한글 주석이 있으므로 `-encoding UTF-8` 은 꼭 넣어 주세요.
+소스에 한글 주석이 있으므로 `-encoding UTF-8` 은 꼭 넣어 주세요. (제공한 `build.sh`/`build.bat` 에는 이미 들어 있습니다.)
+
+## 인코딩 안내 (Eclipse / MS949 환경)
+
+- 소스 파일은 **UTF-8** 로 저장돼 있습니다.
+- **한글 문자열은 모두 `\uXXXX` 유니코드 이스케이프로 넣어** 두었습니다. 그래서 어떤 인코딩으로 컴파일하든 프로그램이 출력하는 한글(오류 메시지, '성공'/'실패' 등)은 깨지지 않습니다.
+- `s.charAt(0) == 0xFEFF` 처럼 **비ASCII 문자 리터럴을 쓰지 않습니다.** 예전에 BOM 문자가 char 리터럴 안에 들어 있어 MS949 로 열면 "Invalid character constant" 오류가 났는데, 이를 없앴습니다.
+- 남은 비ASCII는 **주석의 한글**뿐입니다. 주석은 컴파일에는 영향을 주지 않지만, 편집기에서 읽으려면 인코딩을 UTF-8 로 맞춰야 합니다.
+  - Eclipse: `Window > Preferences > General > Workspace > Text file encoding` 을 **UTF-8** 로, 또는 프로젝트 `Properties > Resource > Text file encoding` 을 UTF-8 로 설정하세요.
+  - 명령행 컴파일은 `build.sh`/`build.bat`(또는 `javac -encoding UTF-8`)을 쓰면 됩니다. 인코딩 옵션 없이 `javac` 만 쓰고 OS 기본값이 MS949 이면 주석의 한글에서 오류가 날 수 있으니, 꼭 `-encoding UTF-8` 을 넣어 주세요.
 
 ## 실행 방식 두 가지
 

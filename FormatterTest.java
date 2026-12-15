@@ -9,7 +9,7 @@ public class FormatterTest {
 
     public static void main(String[] args) {
         // ---- 예시 1: 기본 포매팅 (요구사항 문서의 기대 출력과 글자 단위로 같아야 함)
-        expect("예시 1",
+        expect("\uC608\uC2DC 1",
                 "select a.emp_id,a.emp_nm,b.dept_nm from emp a,dept b where a.dept_id=b.dept_id and a.use_yn='Y'",
                 "SELECT A.EMP_ID\n"
                         + "     , A.EMP_NM\n"
@@ -20,7 +20,7 @@ public class FormatterTest {
                         + "   AND A.USE_YN  = 'Y'");
 
         // ---- 인라인 뷰 + CASE + LEFT JOIN (예시 2 의 입력)
-        expect("인라인 뷰/CASE/JOIN",
+        expect("\uC778\uB77C\uC778 \uBDF0/CASE/JOIN",
                 "select x.emp_nm, x.sal_grade from (select a.emp_nm, case when nvl(b.sal,0) >= 5000 then 'H' else 'L' end as sal_grade "
                         + "from emp a left join salary b on a.emp_id=b.emp_id and b.year='2026' where a.use_yn='Y') x",
                 "SELECT X.EMP_NM\n"
@@ -36,7 +36,7 @@ public class FormatterTest {
                         + "         WHERE A.USE_YN = 'Y') X");
 
         // ---- 별칭 정렬
-        expect("별칭(AS) 세로 정렬",
+        expect("\uBCC4\uCE6D(AS) \uC138\uB85C \uC815\uB82C",
                 "select a.id as id, nvl(a.name,'-') as nm, a.x xx from t a",
                 "SELECT A.ID             AS ID\n"
                         + "     , NVL(A.NAME, '-') AS NM\n"
@@ -49,12 +49,12 @@ public class FormatterTest {
                 "SELECT A\n  FROM T\n\nUNION ALL\n\nSELECT B\n  FROM U");
 
         // ---- WITH 절
-        expect("WITH 절",
+        expect("WITH \uC808",
                 "with a as (select 1 x from dual), b as (select x from a) select x from b",
                 "WITH\nA AS (\n    SELECT 1 X\n      FROM DUAL\n),\n\nB AS (\n    SELECT X\n      FROM A\n)\n\nSELECT X\n  FROM B");
 
         // ---- CASE: WHEN/THEN/ELSE/END
-        expect("CASE 세로 정렬",
+        expect("CASE \uC138\uB85C \uC815\uB82C",
                 "select case when a = 1 then 'one' when a >= 10 then 'big' else 'etc' end c from t",
                 "SELECT CASE WHEN A = 1   THEN 'one'\n"
                         + "            WHEN A >= 10 THEN 'big'\n"
@@ -63,7 +63,7 @@ public class FormatterTest {
                         + "  FROM T");
 
         // ---- 함수 3단계 중첩 → 인자 단위 줄바꿈
-        expect("함수 3단계 중첩",
+        expect("\uD568\uC218 3\uB2E8\uACC4 \uC911\uCCA9",
                 "select nvl(substr(to_char(a.dt,'YYYYMMDD'),1,4),'0000') y from t a",
                 "SELECT NVL(SUBSTR(TO_CHAR(A.DT, 'YYYYMMDD'), 1, 4)\n"
                         + "         , '0000') Y\n"
@@ -81,9 +81,9 @@ public class FormatterTest {
                         + "CONNECT BY PRIOR E.EMPNO = E.MGR");
 
         // ---- 문자열/주석/바인드 변수는 그대로
-        expect("문자열·주석·바인드 보존",
-                "select a.x -- 소문자 주석 유지\n from t a where a.y = 'abc' and a.z = :pVal",
-                "SELECT A.X -- 소문자 주석 유지\n  FROM T A\n WHERE A.Y = 'abc'\n   AND A.Z = :pVal");
+        expect("\uBB38\uC790\uC5F4\u00B7\uC8FC\uC11D\u00B7\uBC14\uC778\uB4DC \uBCF4\uC874",
+                "select a.x -- \uC18C\uBB38\uC790 \uC8FC\uC11D \uC720\uC9C0\n from t a where a.y = 'abc' and a.z = :pVal",
+                "SELECT A.X -- \uC18C\uBB38\uC790 \uC8FC\uC11D \uC720\uC9C0\n  FROM T A\n WHERE A.Y = 'abc'\n   AND A.Z = :pVal");
 
         // ---- UPDATE / INSERT / DELETE
         expect("UPDATE",
@@ -92,13 +92,13 @@ public class FormatterTest {
         expect("DELETE", "delete from emp where id = 1", "DELETE FROM EMP\n WHERE ID = 1");
 
         // ---- 테이블 명세 주석
-        TableSpec spec = TableSpec.fromString("EMP,,사원\nEMP,EMP_ID,사원ID\nEMP,EMP_NM,사원명\n");
+        TableSpec spec = TableSpec.fromString("EMP,,\uC0AC\uC6D0\nEMP,EMP_ID,\uC0AC\uC6D0ID\nEMP,EMP_NM,\uC0AC\uC6D0\uBA85\n");
         SqlFormatter.Options o = new SqlFormatter.Options();
         o.spec = spec;
         SqlFormatter.Result r = new SqlFormatter(o).format("select a.emp_id, a.emp_nm from emp a");
-        check("명세 주석", r.verified && r.output.equals(
-                "SELECT A.EMP_ID  -- 사원ID\n     , A.EMP_NM  -- 사원명\n  FROM EMP A     -- 사원"));
-        if (!r.verified || !r.output.contains("-- 사원ID")) {
+        check("\uBA85\uC138 \uC8FC\uC11D", r.verified && r.output.equals(
+                "SELECT A.EMP_ID  -- \uC0AC\uC6D0ID\n     , A.EMP_NM  -- \uC0AC\uC6D0\uBA85\n  FROM EMP A     -- \uC0AC\uC6D0"));
+        if (!r.verified || !r.output.contains("-- \uC0AC\uC6D0ID")) {
             System.out.println(r.output + "\n" + r.warnings);
         }
         r = new SqlFormatter(o).format("select a.emp_id, a.salary from emp a");
@@ -108,19 +108,19 @@ public class FormatterTest {
                 warned = true;
             }
         }
-        check("명세에 없는 컬럼 경고", warned);
+        check("\uBA85\uC138\uC5D0 \uC5C6\uB294 \uCEEC\uB7FC \uACBD\uACE0", warned);
 
         // ---- 오류가 있으면 포매팅하지 않음
         r = new SqlFormatter().format("select a,, b from t");
-        check("오류 시 포매팅 안 함", r.hasErrors && r.output.equals("select a,, b from t"));
+        check("\uC624\uB958 \uC2DC \uD3EC\uB9E4\uD305 \uC548 \uD568", r.hasErrors && r.output.equals("select a,, b from t"));
 
         // ---- 해석 불가 구문(MERGE)은 원문 그대로 + 경고
         String merge = "merge into t using s on (t.id = s.id) when matched then update set t.v = s.v";
         r = new SqlFormatter().format(merge);
-        check("MERGE 원문 유지", r.output.equals(merge) && !r.issues.isEmpty() && r.issues.get(0).warning);
+        check("MERGE \uC6D0\uBB38 \uC720\uC9C0", r.output.equals(merge) && !r.issues.isEmpty() && r.issues.get(0).warning);
 
         // ---- 동일성 검증: 토큰이 바뀌면 감지
-        check("동일성 검증 감지", SqlFormatter.verify(SqlTokenizer.tokenize("select a from t where x = 'Y'"),
+        check("\uB3D9\uC77C\uC131 \uAC80\uC99D \uAC10\uC9C0", SqlFormatter.verify(SqlTokenizer.tokenize("select a from t where x = 'Y'"),
                 "SELECT A FROM T WHERE X = 'y'", null) != null);
 
         // ---- 멱등성: 두 번 포매팅해도 같아야 한다
@@ -134,11 +134,11 @@ public class FormatterTest {
         for (String sql : corpus) {
             SqlFormatter.Result r1 = new SqlFormatter().format(sql);
             SqlFormatter.Result r2 = new SqlFormatter().format(r1.output);
-            check("검증+멱등: " + sql.substring(0, Math.min(40, sql.length())), r1.verified && r2.verified
+            check("\uAC80\uC99D+\uBA71\uB4F1: " + sql.substring(0, Math.min(40, sql.length())), r1.verified && r2.verified
                     && r1.output.equals(r2.output));
         }
 
-        System.out.println("FormatterTest: 성공 " + pass + " / 실패 " + fail);
+        System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
         }
@@ -149,7 +149,7 @@ public class FormatterTest {
         boolean ok = r.verified && r.output.equals(expected);
         check(name, ok);
         if (!ok) {
-            System.out.println("---- 기대:\n" + expected + "\n---- 실제:\n" + r.output + "\n---- " + r.issues + r.warnings);
+            System.out.println("---- \uAE30\uB300:\n" + expected + "\n---- \uC2E4\uC81C:\n" + r.output + "\n---- " + r.issues + r.warnings);
         }
     }
 
@@ -158,7 +158,7 @@ public class FormatterTest {
             pass++;
         } else {
             fail++;
-            System.out.println("[실패] " + name);
+            System.out.println("[\uC2E4\uD328] " + name);
         }
     }
 }

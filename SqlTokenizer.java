@@ -119,7 +119,7 @@ public class SqlTokenizer {
 
         @Override
         public String toString() {
-            return (warning ? "[경고] " : "") + "Line " + line + ", Column " + col + ": " + message;
+            return (warning ? "[\uACBD\uACE0] " : "") + "Line " + line + ", Column " + col + ": " + message;
         }
     }
 
@@ -219,7 +219,7 @@ public class SqlTokenizer {
             advance(1);
         }
         if (!closed) {
-            issues.add(new Issue(sl, sc, "블록 주석(/* */)이 닫히지 않았습니다.", false));
+            issues.add(new Issue(sl, sc, "\uBE14\uB85D \uC8FC\uC11D(/* */)\uC774 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
         }
         add(hint ? Type.HINT : Type.BLOCK_COMMENT, start, sl, sc);
     }
@@ -242,7 +242,7 @@ public class SqlTokenizer {
             advance(1);
         }
         if (!closed) {
-            issues.add(new Issue(sl, sc, "문자열 리터럴의 작은따옴표(')가 닫히지 않았습니다.", false));
+            issues.add(new Issue(sl, sc, "\uBB38\uC790\uC5F4 \uB9AC\uD130\uB7F4\uC758 \uC791\uC740\uB530\uC634\uD45C(')\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
         }
         add(Type.STRING, start, sl, sc);
     }
@@ -251,7 +251,7 @@ public class SqlTokenizer {
     private void readQQuote(int sl, int sc, int start, int prefixLen) {
         advance(prefixLen + 1); // q'
         if (pos >= src.length()) {
-            issues.add(new Issue(sl, sc, "q'...' 문자열이 닫히지 않았습니다.", false));
+            issues.add(new Issue(sl, sc, "q'...' \uBB38\uC790\uC5F4\uC774 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
             add(Type.STRING, start, sl, sc);
             return;
         }
@@ -275,7 +275,7 @@ public class SqlTokenizer {
             advance(1);
         }
         if (!closed) {
-            issues.add(new Issue(sl, sc, "q'...' 문자열이 닫히지 않았습니다.", false));
+            issues.add(new Issue(sl, sc, "q'...' \uBB38\uC790\uC5F4\uC774 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
         }
         add(Type.STRING, start, sl, sc);
     }
@@ -292,7 +292,7 @@ public class SqlTokenizer {
             advance(1);
         }
         if (!closed) {
-            issues.add(new Issue(sl, sc, "큰따옴표(\") 식별자가 닫히지 않았습니다.", false));
+            issues.add(new Issue(sl, sc, "\uD070\uB530\uC634\uD45C(\") \uC2DD\uBCC4\uC790\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
         }
         add(Type.QUOTED_IDENT, start, sl, sc);
     }
@@ -488,11 +488,11 @@ public class SqlTokenizer {
         List<Token> comA = new ArrayList<Token>(), comB = new ArrayList<Token>();
         split(original, codeA, comA);
         split(formatted, codeB, comB);
-        String d = firstDifference(codeA, codeB, "토큰");
+        String d = firstDifference(codeA, codeB, "\uD1A0\uD070");
         if (d != null) {
             return d;
         }
-        return firstDifference(comA, comB, "주석");
+        return firstDifference(comA, comB, "\uC8FC\uC11D");
     }
 
     private static void split(List<Token> all, List<Token> code, List<Token> comments) {
@@ -509,12 +509,12 @@ public class SqlTokenizer {
         int n = Math.min(a.size(), b.size());
         for (int i = 0; i < n; i++) {
             if (!a.get(i).compareKey().equals(b.get(i).compareKey())) {
-                return what + " #" + (i + 1) + " 불일치: 원본 '" + a.get(i).text + "' (Line " + a.get(i).line
-                        + ") / 결과 '" + b.get(i).text + "' (Line " + b.get(i).line + ")";
+                return what + " #" + (i + 1) + " \uBD88\uC77C\uCE58: \uC6D0\uBCF8 '" + a.get(i).text + "' (Line " + a.get(i).line
+                        + ") / \uACB0\uACFC '" + b.get(i).text + "' (Line " + b.get(i).line + ")";
             }
         }
         if (a.size() != b.size()) {
-            return what + " 개수 불일치: 원본 " + a.size() + "개 / 결과 " + b.size() + "개";
+            return what + " \uAC1C\uC218 \uBD88\uC77C\uCE58: \uC6D0\uBCF8 " + a.size() + "\uAC1C / \uACB0\uACFC " + b.size() + "\uAC1C";
         }
         return null;
     }
