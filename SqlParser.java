@@ -555,6 +555,9 @@ public class SqlParser {
         try {
             Statement st;
             SqlTokenizer.Token f = cur();
+            if (f.is("MERGE") || f.is("CALL") || f.is("BEGIN") || f.is("DECLARE")) {
+                return null; // 지원하지 않는 문장: 호출 측에서 원문 그대로 둔다
+            }
             if (f.is("SELECT") || f.is("WITH") || f.is("INSERT") || f.is("UPDATE") || f.is("DELETE")
                     || (f.type == SqlTokenizer.Type.LPAREN && looksLikeQuery(p))) {
                 st = parseStatement();
@@ -1014,6 +1017,10 @@ public class SqlParser {
      * 쉼표 누락 감지: 연산자 없이 피연산자 두 개가 나란히 있으면 오류.
      * 예) SELECT A.X B.Y FROM ... / SELECT A B C FROM ...
      */
+    private static boolean isTextSubst(SqlTokenizer.Token t) {
+        return t != null && t.type == SqlTokenizer.Type.BIND && t.text.startsWith("$");
+    }
+
     private void checkAdjacentOperands(Expr e, String where) {
         List<Node> ps = e.parts;
         boolean prevOperand = false;
@@ -1037,6 +1044,10 @@ public class SqlParser {
                             || prevTok.is("TIMESTAMP") || prevTok.is("INTERVAL"))) {
                         continuesPrev = true;
                     }
+                }
+                // iBatis $치환$ 은 ASC/DESC·연산자 등 무엇으로든 바뀔 수 있으므로 앞뒤 피연산자 검사를 하지 않는다
+                if (isTextSubst(t) || isTextSubst(prevTok)) {
+                    continuesPrev = true;
                 }
                 if (operand && prevOperand && !continuesPrev) {
                     error(t, "\uC27C\uD45C \uB204\uB77D \uC758\uC2EC: " + where + "\uC5D0\uC11C '" + t.display() + "' \uC55E\uC5D0 \uC27C\uD45C(,)\uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");

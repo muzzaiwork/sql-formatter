@@ -959,7 +959,8 @@ public class SqlLineage {
         if (src.kind == SqlParser.FromKind.SUBQUERY) {
             Ctx sub = new Ctx(ctx.parent);
             sub.ctes.putAll(ctx.ctes);
-            traceInto(t, src.subquery, column, depth + 1, "[\uC778\uB77C\uC778 \uBDF0 " + name + "]", sub);
+            traceInto(t, src.subquery, column, depth + 1, name == null ? "[\uC778\uB77C\uC778 \uBDF0(\uBCC4\uCE6D \uC5C6\uC74C)]"
+                    : "[\uC778\uB77C\uC778 \uBDF0 " + name + "]", sub);
         } else if (src.kind == SqlParser.FromKind.TABLE && ctx.ctes.containsKey(src.tableName)) {
             SqlParser.Cte cte = ctx.ctes.get(src.tableName);
             if (cte.body.query == null) {

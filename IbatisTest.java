@@ -71,6 +71,15 @@ public class IbatisTest {
         expectError("<select id=\"a\">select a,, b from dual</select>", "\uC27C\uD45C \uC911\uBCF5");
         expectError("<select id=\"a\" resultClass=emp>select 1 from dual</select>", "\uB530\uC634\uD45C");
 
+        // ---- $치환$ 이 이어져 있어도(ORDER BY $col$ $dir$) 쉼표 누락으로 보지 않는다
+        IbatisFormatter.Result rs = new IbatisFormatter().format(
+                "<select id=\"s\">select a, b from t order by $sortCol$ $sortDir$, a</select>");
+        check("$\uce58\ud658$ \uc5f0\uc18d \ud5c8\uc6a9", !rs.hasErrors && rs.verified);
+        // ---- MERGE 문은 오류 없이 원문 유지
+        rs = new IbatisFormatter().format("<update id=\"m\">merge into t f using (select #a# a from dual) s on (f.a = s.a)"
+                + " when matched then update set f.b = 1</update>");
+        check("MERGE \uc6d0\ubb38 \uc720\uc9c0", !rs.hasErrors && rs.output.contains("merge into t f using"));
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
