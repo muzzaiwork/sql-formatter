@@ -11,7 +11,15 @@ import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -19,17 +27,20 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JTextPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.table.DefaultTableModel;
 import javax.swing.text.AttributeSet;
 import javax.swing.text.JTextComponent;
 import javax.swing.text.SimpleAttributeSet;
@@ -66,15 +77,32 @@ public class SqlFormatterGui extends JFrame {
             return false;
         }
     };
-    private final JTextField specField = new JTextField();
     private final JTextField traceField = new JTextField();
     private final JLabel status = new JLabel(" ");
     private final UndoManager undo = new UndoManager();
+    // 테이블 명세 편집용 표 모델: [테이블, 컬럼, 설명]. 컬럼을 비우면 테이블 설명.
+    private final DefaultTableModel specModel = new DefaultTableModel(
+            new Object[]{"\ud14c\uc774\ube14", "\uceec\ub7fc", "\uc124\uba85"}, 0);
+    private JDialog specDialog;
 
     public SqlFormatterGui() {
         super("Oracle SQL \uD3EC\uB9E4\uD130");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout(6, 6));
+
+        // 저장해 둔 테이블 명세를 먼저 복원한다(버튼 라벨의 건수가 바로 맞도록).
+        loadSpecFromDisk();
+        // 창을 닫을 때, 그리고 JVM 종료 시 명세를 저장한다.
+        addWindowListener(new WindowAdapter() {
+            public void windowClosing(WindowEvent e) {
+                saveSpecToDisk();
+            }
+        });
+        Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
+            public void run() {
+                saveSpecToDisk();
+            }
+        }));
 
         Font mono = new Font(Font.MONOSPACED, Font.PLAIN, 13);
         input.setFont(mono);
@@ -211,21 +239,243 @@ public class SqlFormatterGui extends JFrame {
         row2.add(new JLabel("\uCD94\uC801 \uCEEC\uB7FC(\uC27C\uD45C \uAD6C\uBD84, \uC120\uD0DD):"));
         traceField.setPreferredSize(new Dimension(220, 24));
         row2.add(traceField);
-        row2.add(new JLabel("\uBA85\uC138 \uD30C\uC77C(\uC120\uD0DD):"));
-        specField.setPreferredSize(new Dimension(240, 24));
-        row2.add(specField);
-        JButton specBtn = new JButton("\uCC3E\uAE30\u2026");
+        final JButton specBtn = new JButton(specBtnLabel());
         specBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                JFileChooser fc = new JFileChooser();
-                if (fc.showOpenDialog(SqlFormatterGui.this) == JFileChooser.APPROVE_OPTION) {
-                    specField.setText(fc.getSelectedFile().getAbsolutePath());
-                }
+                openSpecEditor(specBtn);
+            }
+        });
+        // \uBA85\uC138\uAC00 \uBC14\uB00C\uBA74 \uBC84\uD2BC \uB77C\uBCA8\uC758 \uAC74\uC218 \uD45C\uC2DC\uB97C \uAC31\uC2E0\uD55C\uB2E4.
+        specModel.addTableModelListener(new javax.swing.event.TableModelListener() {
+            public void tableChanged(javax.swing.event.TableModelEvent e) {
+                specBtn.setText(specBtnLabel());
             }
         });
         row2.add(specBtn);
         p.add(row2);
         return p;
+    }
+
+    private String specBtnLabel() {
+        int n = nonEmptySpecRows();
+        // "\uD14C\uC774\uBE14 \uBA85\uC138 \uD3B8\uC9D1\u2026" + \uAC74\uC218
+        return "\uD14C\uC774\uBE14 \uBA85\uC138 \uD3B8\uC9D1\u2026 (" + n + ")";
+    }
+
+    private int nonEmptySpecRows() {
+        int n = 0;
+        for (int i = 0; i < specModel.getRowCount(); i++) {
+            if (!cell(i, 0).isEmpty() || !cell(i, 1).isEmpty() || !cell(i, 2).isEmpty()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private String cell(int row, int col) {
+        Object v = specModel.getValueAt(row, col);
+        return v == null ? "" : v.toString().trim();
+    }
+
+    /** 테이블 명세를 표로 편집하는 창을 연다. 내용은 specModel 에 그대로 남아 프로그램 전체에서 공유·저장된다. */
+    private void openSpecEditor(JButton anchor) {
+        if (specDialog != null) {
+            specDialog.setVisible(true);
+            specDialog.toFront();
+            return;
+        }
+        specDialog = new JDialog(this, "\ud14c\uc774\ube14 \uba85\uc138 \ud3b8\uc9d1", false);
+        specDialog.setLayout(new BorderLayout(6, 6));
+
+        final JTable table = new JTable(specModel);
+        table.setRowHeight(22);
+        table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        JScrollPane sp = new JScrollPane(table);
+        sp.setPreferredSize(new Dimension(560, 320));
+        specDialog.add(sp, BorderLayout.CENTER);
+
+        JPanel help = new JPanel(new BorderLayout());
+        help.setBorder(BorderFactory.createEmptyBorder(6, 8, 0, 8));
+        JLabel tip = new JLabel("<html>\uceec\ub7fc\uc744 \ube44\uc6b0\uba74 \uadf8 \ud589\uc740 <b>\ud14c\uc774\ube14 \uc124\uba85</b>\uc774 \ub429\ub2c8\ub2e4. "
+                + "\ub0b4\uc6a9\uc740 \ud504\ub85c\uadf8\ub7a8\uc744 \ub2eb\uc544\ub3c4 \uc720\uc9c0\ub429\ub2c8\ub2e4.</html>");
+        help.add(tip, BorderLayout.CENTER);
+        specDialog.add(help, BorderLayout.NORTH);
+
+        JPanel btns = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 6));
+        JButton addBtn = new JButton("\ud589 \ucd94\uac00");
+        addBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                specModel.addRow(new Object[]{"", "", ""});
+                int r = specModel.getRowCount() - 1;
+                table.changeSelection(r, 0, false, false);
+                table.editCellAt(r, 0);
+                table.requestFocusInWindow();
+            }
+        });
+        JButton delBtn = new JButton("\uc120\ud0dd \ud589 \uc0ad\uc81c");
+        delBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                if (table.isEditing()) {
+                    table.getCellEditor().stopCellEditing();
+                }
+                int[] rows = table.getSelectedRows();
+                for (int i = rows.length - 1; i >= 0; i--) {
+                    specModel.removeRow(rows[i]);
+                }
+            }
+        });
+        JButton importBtn = new JButton("CSV/\uba85\uc138 \ud30c\uc77c \ubd88\ub7ec\uc624\uae30\u2026");
+        importBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                importSpecFile();
+            }
+        });
+        JButton clearBtn = new JButton("\ubaa8\ub450 \ube44\uc6b0\uae30");
+        clearBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                if (table.isEditing()) {
+                    table.getCellEditor().stopCellEditing();
+                }
+                specModel.setRowCount(0);
+            }
+        });
+        JButton closeBtn = new JButton("\ub2eb\uae30");
+        closeBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                if (table.isEditing()) {
+                    table.getCellEditor().stopCellEditing();
+                }
+                specDialog.setVisible(false);
+            }
+        });
+        btns.add(addBtn);
+        btns.add(delBtn);
+        btns.add(importBtn);
+        btns.add(clearBtn);
+        btns.add(closeBtn);
+        specDialog.add(btns, BorderLayout.SOUTH);
+
+        specDialog.pack();
+        specDialog.setLocationRelativeTo(anchor);
+        specDialog.setVisible(true);
+    }
+
+    /** CSV/TSV/공백 형식 명세 파일을 읽어 표에 행으로 추가한다(기존 TableSpec 로더 재사용). */
+    private void importSpecFile() {
+        JFileChooser fc = new JFileChooser();
+        if (fc.showOpenDialog(specDialog != null ? specDialog : this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File f = fc.getSelectedFile();
+        try {
+            TableSpec s = TableSpec.fromFile(f, "UTF-8");
+            int added = 0;
+            for (String[] r : s.toRows()) {
+                specModel.addRow(new Object[]{r[0], r[1], r[2]});
+                added++;
+            }
+            StringBuilder msg = new StringBuilder(f.getName() + "\uc5d0\uc11c " + added + "\ud589\uc744 \ubd88\ub7ec\uc654\uc2b5\ub2c8\ub2e4.");
+            for (String w : s.getWarnings()) {
+                msg.append(" / ").append(w);
+            }
+            status.setText(msg.toString());
+        } catch (Exception ex) {
+            status.setText("\uba85\uc138 \ubd88\ub7ec\uc624\uae30 \uc2e4\ud328: " + ex.getMessage());
+        }
+    }
+
+    /** 표에 입력된 명세로 TableSpec 을 만든다. 비어 있으면 null(명세 미사용). */
+    private TableSpec buildSpec() {
+        StringBuilder tsv = new StringBuilder();
+        boolean any = false;
+        for (int i = 0; i < specModel.getRowCount(); i++) {
+            String t = cell(i, 0);
+            String c = cell(i, 1);
+            String d = cell(i, 2);
+            if (t.isEmpty() && c.isEmpty() && d.isEmpty()) {
+                continue;
+            }
+            // TableSpec 은 탭 구분을 먼저 인식하므로 탭으로 안전하게 넘긴다(설명의 쉼표 영향 없음).
+            tsv.append(t).append('\t').append(c).append('\t').append(d).append('\n');
+            any = true;
+        }
+        return any ? TableSpec.fromString(tsv.toString()) : null;
+    }
+
+    // ---- 명세 저장/복원 (프로그램 종료 후에도 유지) ----
+
+    private static File specStoreFile() {
+        String home = System.getProperty("user.home");
+        File dir = (home != null && !home.isEmpty()) ? new File(home) : new File(".");
+        return new File(dir, ".sqlformatter-spec.tsv");
+    }
+
+    private void loadSpecFromDisk() {
+        File f = specStoreFile();
+        if (!f.isFile()) {
+            return;
+        }
+        BufferedReader br = null;
+        try {
+            br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+            String line;
+            boolean first = true;
+            while ((line = br.readLine()) != null) {
+                if (first && line.length() > 0 && line.charAt(0) == 0xFEFF) {
+                    line = line.substring(1);
+                }
+                first = false;
+                if (line.trim().isEmpty()) {
+                    continue;
+                }
+                String[] parts = line.split("\t", -1);
+                String t = parts.length > 0 ? parts[0] : "";
+                String c = parts.length > 1 ? parts[1] : "";
+                String d = parts.length > 2 ? parts[2] : "";
+                specModel.addRow(new Object[]{t, c, d});
+            }
+        } catch (Exception ex) {
+            status.setText("\uc800\uc7a5\ub41c \uba85\uc138\ub97c \ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex.getMessage());
+        } finally {
+            if (br != null) {
+                try {
+                    br.close();
+                } catch (Exception ignore) {
+                    // 닫기 실패는 무시
+                }
+            }
+        }
+    }
+
+    private void saveSpecToDisk() {
+        BufferedWriter bw = null;
+        try {
+            bw = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(specStoreFile()), "UTF-8"));
+            for (int i = 0; i < specModel.getRowCount(); i++) {
+                String t = cell(i, 0);
+                String c = cell(i, 1);
+                String d = cell(i, 2);
+                if (t.isEmpty() && c.isEmpty() && d.isEmpty()) {
+                    continue;
+                }
+                bw.write(t);
+                bw.write('\t');
+                bw.write(c);
+                bw.write('\t');
+                bw.write(d);
+                bw.write('\n');
+            }
+        } catch (Exception ignore) {
+            // 저장 실패는 조용히 넘어간다(다음 실행에 이전 내용 유지)
+        } finally {
+            if (bw != null) {
+                try {
+                    bw.close();
+                } catch (Exception ignore) {
+                    // 닫기 실패는 무시
+                }
+            }
+        }
     }
 
     private JPanel titled(String title, JTextComponent area) {
@@ -428,16 +678,7 @@ public class SqlFormatterGui extends JFrame {
             return;
         }
         try {
-            TableSpec spec = null;
-            String specPath = specField.getText().trim();
-            if (!specPath.isEmpty()) {
-                File f = new File(specPath);
-                if (!f.isFile()) {
-                    status.setText("\uBA85\uC138 \uD30C\uC77C\uC744 \uCC3E\uC744 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: " + specPath);
-                    return;
-                }
-                spec = TableSpec.fromFile(f, "UTF-8");
-            }
+            TableSpec spec = buildSpec();
             List<String> traces = new ArrayList<String>();
             for (String c : traceField.getText().split(",")) {
                 if (!c.trim().isEmpty()) {

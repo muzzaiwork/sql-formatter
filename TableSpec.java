@@ -217,4 +217,28 @@ public class TableSpec {
     public List<String> getWarnings() {
         return warnings;
     }
+
+    /**
+     * 편집 UI/저장용으로 명세 전체를 [테이블, 컬럼, 설명] 행 목록으로 돌려준다.
+     * 테이블 설명은 컬럼을 빈 문자열로 둔 행으로 나온다. (로딩 순서를 유지)
+     */
+    public List<String[]> toRows() {
+        List<String[]> rows = new ArrayList<String[]>();
+        for (Map.Entry<String, Map<String, String>> te : columns.entrySet()) {
+            String table = te.getKey();
+            if (tableDesc.containsKey(table)) {
+                rows.add(new String[]{table, "", tableDesc.get(table)});
+            }
+            for (Map.Entry<String, String> ce : te.getValue().entrySet()) {
+                rows.add(new String[]{table, ce.getKey(), ce.getValue()});
+            }
+        }
+        // columns 에 없이 tableDesc 에만 있는 경우(이론상 드묾)도 포함
+        for (Map.Entry<String, String> de : tableDesc.entrySet()) {
+            if (!columns.containsKey(de.getKey())) {
+                rows.add(new String[]{de.getKey(), "", de.getValue()});
+            }
+        }
+        return rows;
+    }
 }
