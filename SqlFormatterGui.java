@@ -126,7 +126,7 @@ public class SqlFormatterGui extends JFrame {
 
         add(buildOptions(), BorderLayout.NORTH);
 
-        // 위: 입력 / 아래: (로그 + 결과) 로 나눈 창
+        // 왼쪽: 입력 / 오른쪽: 위 결과 + 아래 로그·분석 탭
         JPanel inPanel = titled("\uC785\uB825 (SQL \uB610\uB294 iBatis XML)", input, true);
         JPanel logPanel = titled("\uB85C\uADF8 (\uC720\uD615\u00B7\uC624\uB958\u00B7\uACBD\uACE0\u00B7\uAC80\uC99D\u00B7\uCD94\uC801)", logArea);
         JPanel anaPanel = titled("\uAD6C\uC870 \uAC1C\uC694 \u00B7 \uC870\uC778 \uC694\uC57D \u00B7 \uC870\uC778 \uC704\uD5D8 (\uC904 \uB354\uBE14\uD074\uB9AD \u2192 \uACB0\uACFC \uC704\uCE58\uB85C \uC774\uB3D9)", analysisArea);
@@ -134,12 +134,12 @@ public class SqlFormatterGui extends JFrame {
         logTabs.addTab(ANALYSIS_TAB, anaPanel);
         JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output, true);
 
-        JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, logTabs, resPanel);
-        outSplit.setResizeWeight(0.35);
+        JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
+        outSplit.setResizeWeight(0.62);
         outSplit.setContinuousLayout(true);
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, inPanel, outSplit);
-        split.setResizeWeight(0.4);
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, inPanel, outSplit);
+        split.setResizeWeight(0.45);
         split.setContinuousLayout(true);
         add(split, BorderLayout.CENTER);
 
@@ -200,7 +200,11 @@ public class SqlFormatterGui extends JFrame {
         input.setText("select a.emp_id,a.emp_nm,b.dept_nm from emp a,dept b "
                 + "where a.dept_id=b.dept_id and a.use_yn='Y'");
         SqlSyntax.recolor(input);
-        setPreferredSize(new Dimension(900, 720));
+        // 화면이 허락하는 만큼 크게(기본 1600x1000, 작업 표시줄을 뺀 화면의 92% 이내)
+        java.awt.Rectangle scr = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int w = Math.min(1600, (int) (scr.width * 0.92));
+        int h = Math.min(1000, (int) (scr.height * 0.92));
+        setPreferredSize(new Dimension(Math.max(w, 900), Math.max(h, 600)));
         pack();
         setLocationRelativeTo(null);
     }
@@ -373,7 +377,7 @@ public class SqlFormatterGui extends JFrame {
         if (gutter) {
             sp.setRowHeaderView(new LineGutter(area));
         }
-        sp.setPreferredSize(new Dimension(880, 300));
+        sp.setPreferredSize(new Dimension(500, 200));
         panel.add(sp, BorderLayout.CENTER);
         return panel;
     }
@@ -606,7 +610,7 @@ public class SqlFormatterGui extends JFrame {
                 // 추적 컬럼이 있으면 결과 창에는 '영향 요소만 남긴 축약 쿼리'를 보여준다.
                 // (전체 쿼리는 추적 컬럼을 비우면 다시 나온다. 전체 정렬·검증은 로그 창에 그대로 있다.)
                 StringBuilder rb = new StringBuilder(
-                        "-- [\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac] \uceec\ub7fc\ub9c8\ub2e4 \uc544\ub798 \ucffc\ub9ac\ub97c \ud558\ub098\uc529 \uadf8\ub300\ub85c \uc2e4\ud589\ud560 \uc218 \uc788\uc2b5\ub2c8\ub2e4.\n"
+                        "-- [\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac] \uceec\ub7fc\ub9c8\ub2e4 \uadf8 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac\uc785\ub2c8\ub2e4.\n"
                         + "-- \uc804\uccb4 \ucffc\ub9ac\ub97c \ubcf4\ub824\uba74 \ucd94\uc801 \uceec\ub7fc\uc744 \ube44\uc6b0\uace0 \ub2e4\uc2dc \ubcc0\ud658\ud558\uc138\uc694.\n\n");
                 for (String ex : rep.traceExtracts) {
                     rb.append(ex).append('\n');
