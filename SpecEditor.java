@@ -1268,6 +1268,76 @@ public class SpecEditor {
 
     // ---- 붙여넣기 미리보기 창 ----
 
+    /** 명세를 DB 코멘트로 한 번에 가져오는 조회 쿼리 (스키마를 비우면 내 계정 USER_ 뷰) */
+    static String dbQuery(boolean tableMode, String schema) {
+        String own = schema == null ? "" : schema.trim().toUpperCase(Locale.ROOT).replace("'", "");
+        boolean all = !own.isEmpty();
+        StringBuilder sb = new StringBuilder();
+        if (tableMode) {
+            sb.append("SELECT TABLE_NAME, COMMENTS\n  FROM ").append(all ? "ALL_TAB_COMMENTS" : "USER_TAB_COMMENTS").append('\n');
+        } else {
+            sb.append("SELECT TABLE_NAME, COLUMN_NAME, COMMENTS\n  FROM ").append(all ? "ALL_COL_COMMENTS" : "USER_COL_COMMENTS").append('\n');
+        }
+        sb.append(all ? " WHERE OWNER = '" + own + "'\n" : " WHERE 1 = 1\n");
+        sb.append("-- AND TABLE_NAME LIKE 'TB_%'   -- \ud544\uc694\ud55c \ud14c\uc774\ube14\ub9cc \uac00\uc838\uc624\ub824\uba74 \uc8fc\uc11d\uc744 \ud480\uace0 \uace0\uce58\uc138\uc694\n");
+        sb.append(" ORDER BY TABLE_NAME").append(tableMode ? "" : ", COLUMN_NAME");
+        return sb.toString();
+    }
+
+    /** 붙여넣기 창 위쪽 안내: 1) 쿼리 복사·실행 2) 결과 전체 복사 */
+    private JPanel dbGuide(final boolean tableMode) {
+        JPanel g = new JPanel(new BorderLayout(4, 4));
+        g.setBorder(BorderFactory.createTitledBorder("DB \uc5d0\uc11c \ud55c \ubc88\uc5d0 \uac00\uc838\uc624\uae30 (\ucd94\ucc9c)"));
+        g.add(new JLabel("<html>1) \uc624\ub978\ucabd <b>[\ucffc\ub9ac \ubcf5\uc0ac]</b> \ubc84\ud2bc\uc73c\ub85c \uc544\ub798 \ucffc\ub9ac\ub97c \ubcf5\uc0ac\ud574 SQL Developer\u00b7Toad\u00b7Orange \uc5d0\uc11c \uc2e4\ud589\ud569\ub2c8\ub2e4. "
+                + "\ub2e4\ub978 \uc2a4\ud0a4\ub9c8 \ud14c\uc774\ube14\uc774\uba74 \uc2a4\ud0a4\ub9c8\ub97c \uc801\uc73c\uc138\uc694(\ube44\uc6b0\uba74 \ub0b4 \uacc4\uc815 \ud14c\uc774\ube14).<br>"
+                + "2) \uacb0\uacfc \uadf8\ub9ac\ub4dc\ub97c \ud55c \ubc88 \ud074\ub9ad \u2192 <b>Ctrl+A</b>(\uc804\uccb4 \uc120\ud0dd) \u2192 <b>Ctrl+C</b>. \uc81c\ubaa9\uc904\uc740 \ud568\uaed8 \ubcf5\uc0ac\ub3fc\ub3c4 \ub429\ub2c8\ub2e4. "
+                + (tableMode ? "" : "TABLE_NAME \uc5f4\uc774 \uc788\uc73c\uba74 \ud14c\uc774\ube14\ub3c4 \uc790\ub3d9\uc73c\ub85c \ub4f1\ub85d\ub429\ub2c8\ub2e4(\ud558\ub098\uc529 \ucd94\uac00\ud560 \ud544\uc694 \uc5c6\uc74c).")
+                + "</html>"), BorderLayout.NORTH);
+        final JTextArea q = new JTextArea(dbQuery(tableMode, ""), 5, 60);
+        q.setEditable(false);
+        q.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 12));
+        g.add(new JScrollPane(q), BorderLayout.CENTER);
+        JPanel side = new JPanel();
+        side.setLayout(new javax.swing.BoxLayout(side, javax.swing.BoxLayout.Y_AXIS));
+        side.add(new JLabel("\uc2a4\ud0a4\ub9c8(OWNER)"));
+        final javax.swing.JTextField schema = new javax.swing.JTextField(10);
+        schema.setMaximumSize(new Dimension(160, 26));
+        schema.setAlignmentX(0f);
+        side.add(schema);
+        side.add(javax.swing.Box.createVerticalStrut(6));
+        JButton copy = new JButton("\ucffc\ub9ac \ubcf5\uc0ac");
+        copy.setAlignmentX(0f);
+        side.add(copy);
+        g.add(side, BorderLayout.EAST);
+        schema.getDocument().addDocumentListener(new DocumentListener() {
+            void upd() {
+                q.setText(dbQuery(tableMode, schema.getText()));
+            }
+
+            public void insertUpdate(DocumentEvent e) {
+                upd();
+            }
+
+            public void removeUpdate(DocumentEvent e) {
+                upd();
+            }
+
+            public void changedUpdate(DocumentEvent e) {
+            }
+        });
+        copy.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                try {
+                    Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                            new java.awt.datatransfer.StringSelection(q.getText()), null);
+                } catch (RuntimeException ex) {
+                    q.selectAll(); // 클립보드를 쓸 수 없으면 선택만 해 둔다
+                }
+            }
+        });
+        return g;
+    }
+
     private void openPaste(boolean tableMode0, String initial) {
         stopEdits();
         // 테이블 목록에 TABLE_NAME / COLUMN_NAME / COMMENTS 결과를 붙여넣으면 컬럼 명세 붙여넣기로 바꿔 받는다
@@ -1283,7 +1353,7 @@ public class SpecEditor {
         final JDialog pd = new JDialog(dlg, tableMode ? "\ud14c\uc774\ube14 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30" : "\uceec\ub7fc \uba85\uc138 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30",
                 java.awt.Dialog.ModalityType.APPLICATION_MODAL);
         pd.setLayout(new BorderLayout(6, 6));
-        final JTextArea ta = new JTextArea(initial == null ? "" : initial, 8, 60);
+        final JTextArea ta = new JTextArea(initial == null ? "" : initial, 6, 60);
         ta.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 12));
         final DefaultTableModel pm = new DefaultTableModel();
         final JTable pt = new JTable(pm);
@@ -1395,9 +1465,12 @@ public class SpecEditor {
 
         JPanel top = new JPanel(new BorderLayout(4, 4));
         top.setBorder(BorderFactory.createEmptyBorder(6, 8, 0, 8));
-        top.add(new JLabel("<html>\uc5d1\uc140\u00b7\uba85\uc138\uc11c\u00b7\ud14d\uc2a4\ud2b8\uc5d0\uc11c \ubcf5\uc0ac\ud55c \uc5ec\ub7ec \uc904\uc744 \uc544\ub798\uc5d0 \ubd99\uc5ec\ub123\uc73c\uc138\uc694(\ud0ed\u00b7\uc27c\ud45c\u00b7\uacf5\ubc31 \uad6c\ubd84). "
-                + "\uc5f4 \uc9c0\uc815\uc740 \uc790\ub3d9\uc73c\ub85c \ucd94\uce21\ud558\uba70, \uc544\ub798\uc5d0\uc11c \ubc14\uafc0 \uc218 \uc788\uc2b5\ub2c8\ub2e4.</html>"), BorderLayout.NORTH);
-        top.add(new JScrollPane(ta), BorderLayout.CENTER);
+        top.add(dbGuide(tableMode), BorderLayout.NORTH);
+        JPanel pasteBox = new JPanel(new BorderLayout(2, 2));
+        pasteBox.add(new JLabel("3) \uc5ec\uae30\uc5d0 Ctrl+V \ub85c \ubd99\uc5ec\ub123\uc73c\uc138\uc694. \uc5d1\uc140\u00b7\uba85\uc138\uc11c\uc5d0\uc11c \ubcf5\uc0ac\ud55c \uc5ec\ub7ec \uc904\ub3c4 \ub429\ub2c8\ub2e4(\ud0ed\u00b7\uc27c\ud45c\u00b7\uacf5\ubc31 \uad6c\ubd84). "
+                + "\uc5f4 \uc9c0\uc815\uc740 \uc790\ub3d9\uc73c\ub85c \ucd94\uce21\ud558\uace0, \ub9e8 \uc544\ub798\uc5d0\uc11c \ubc14\uafc0 \uc218 \uc788\uc2b5\ub2c8\ub2e4."), BorderLayout.NORTH);
+        pasteBox.add(new JScrollPane(ta), BorderLayout.CENTER);
+        top.add(pasteBox, BorderLayout.CENTER);
         pd.add(top, BorderLayout.NORTH);
         JScrollPane psp = new JScrollPane(pt);
         psp.setPreferredSize(new Dimension(700, 200));

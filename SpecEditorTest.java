@@ -97,6 +97,10 @@ public class SpecEditorTest {
         TableSpec spec = ed2.buildSpec();
         check("buildSpec: \uc124\uba85", spec != null && spec.getWarnings().isEmpty());
 
+        // 붙여넣기 창의 DB 조회 쿼리: 스키마를 비우면 USER_, 적으면 ALL_ + OWNER
+        check("DB \uc870\ud68c \ucffc\ub9ac", SpecEditor.dbQuery(false, "").contains("FROM USER_COL_COMMENTS")
+                && SpecEditor.dbQuery(false, "bizsb").contains("FROM ALL_COL_COMMENTS\n WHERE OWNER = 'BIZSB'")
+                && SpecEditor.dbQuery(true, "").startsWith("SELECT TABLE_NAME, COMMENTS\n  FROM USER_TAB_COMMENTS"));
         System.out.println("SpecEditorTest: \uc131\uacf5 " + pass + " / \uc2e4\ud328 " + fail);
         if (fail > 0) {
             System.exit(1);
