@@ -108,7 +108,7 @@ public class SqlLineage {
                         sb.append(c).append('\n');
                     }
                 }
-                sb.append("\uAD00\uB828 \uCFFC\uB9AC \uBC1C\uCDCC:\n");
+                sb.append("\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCFFC\uB9AC(\uCD95\uC57D):\n");
                 for (String e : t.extracts) {
                     sb.append(e).append('\n');
                 }
@@ -525,15 +525,24 @@ public class SqlLineage {
         b.selectTok = v.block.selectTok;
         b.hint = null;
         b.quantifier.addAll(v.block.quantifier);
-        if (v.item != null) {
+        // 출력 보존: DISTINCT/UNIQUE 가 있으면 SELECT 목록을 줄이면 중복 제거 결과가 달라진다.
+        // 이 경우 추적 컬럼만 남기지 않고 전체 컬럼을 그대로 둬 출력이 바뀌지 않게 한다.
+        boolean distinct = hasDistinct(v.block);
+        String note = null;
+        if (v.item != null && !distinct) {
+            // 안전하게 축약: 추적 항목만 남긴다 (나머지 SELECT 출력 항목 제거)
             SqlParser.Item it = new SqlParser.Item();
             it.expr = v.item.expr;
             it.asTok = v.item.asTok;
             it.alias = v.item.alias;
             b.items.add(it);
         } else {
+            // 블록 전체(또는 DISTINCT라 축약 불가): 모든 컬럼 유지
             for (SqlParser.Item it : v.block.items) {
                 b.items.add(it);
+            }
+            if (v.item != null && distinct && v.block.items.size() > 1) {
+                note = "-- DISTINCT \uac00 \uc788\uc5b4 \ucd9c\ub825(\uc911\ubcf5 \uc81c\uac70 \uacb0\uacfc)\uc774 \ub2ec\ub77c\uc9c0\uc9c0 \uc54a\ub3c4\ub85d \uceec\ub7fc\uc744 \uadf8\ub300\ub85c \ub461\ub2c8\ub2e4.";
             }
         }
         for (SqlParser.Clause c : v.block.clauses) {
@@ -543,7 +552,18 @@ public class SqlLineage {
             }
             b.clauses.add(c);
         }
-        return extractFmt.renderBlockText(b);
+        String text = extractFmt.renderBlockText(b);
+        return note == null ? text : note + "\n" + text;
+    }
+
+    /** SELECT DISTINCT / UNIQUE 여부 (ALL 은 중복을 제거하지 않으므로 제외) */
+    private static boolean hasDistinct(SqlParser.SelectBlock b) {
+        for (SqlTokenizer.Token t : b.quantifier) {
+            if (t.is("DISTINCT") || t.is("UNIQUE")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** [위치, 조건 텍스트, 설명] 목록에 이 블록의 조건을 추가 */

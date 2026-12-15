@@ -82,6 +82,17 @@ public class LineageTest {
         r = trace("select a.id, (select max(b.amt) from pay b where b.id = a.id) max_amt from emp a", "max_amt", null);
         check("\uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC \uCD94\uC801", r.traces.get(0).origins.contains("PAY.AMT"));
 
+        // ---- \uCD95\uC57D \uCFFC\uB9AC: \uCD94\uC801 \uCEEC\uB7FC\uB9CC \uB0A8\uAE30\uACE0 \uD615\uC81C SELECT \uD56D\uBAA9\uC740 \uC81C\uAC70, \uC601\uD5A5 \uC808(WHERE \uC804\uCCB4)\uC740 \uC720\uC9C0
+        r = trace("select a, b, c from t where a > 1 and b < 2", "a", null);
+        check("\uCD95\uC57D: \uD615\uC81C \uCEEC\uB7FC \uC81C\uAC70", r.traces.get(0).extracts.get(0).equals(
+                "SELECT A\n  FROM T\n WHERE A > 1\n   AND B < 2"));
+
+        // ---- \uCD95\uC57D \uCFFC\uB9AC: DISTINCT \uAC00 \uC788\uC73C\uBA74 \uCD9C\uB825 \uBCF4\uC874\uC744 \uC704\uD574 \uCEEC\uB7FC\uC744 \uC81C\uAC70\uD558\uC9C0 \uC54A\uB294\uB2E4
+        r = trace("select distinct a, b from t where c = 1", "a", null);
+        String distExtract = r.traces.get(0).extracts.get(0);
+        check("\uCD95\uC57D: DISTINCT \uCD9C\uB825 \uBCF4\uC874",
+                distExtract.contains("SELECT DISTINCT A\n     , B\n") && distExtract.startsWith("-- DISTINCT"));
+
         System.out.println(trace(sql, "sal_grade", null).toText());
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
