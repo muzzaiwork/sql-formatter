@@ -56,13 +56,17 @@ public class SqlFormatterGui extends JFrame {
     // 입력/결과 창은 구문 색상을 입히기 위해 JTextPane 을 쓰고, 긴 줄이 접히지 않도록 가로 줄바꿈을 끈다.
     private final JTextPane input = new JTextPane() {
         public boolean getScrollableTracksViewportWidth() {
-            return false;
+            // 내용이 창보다 좁으면 창 너비에 맞춰 흰 바탕을 끝까지 채우고, 넓으면 가로 스크롤
+            java.awt.Container p = getParent();
+            return p instanceof javax.swing.JViewport && getUI().getPreferredSize(this).width < p.getWidth();
         }
     };
     private final JTextArea logArea = new JTextArea();   // 로그(입력 유형·오류·경고·검증 상태·추적)
     private final JTextPane output = new JTextPane() {    // 포매팅 결과(정렬된 쿼리)
         public boolean getScrollableTracksViewportWidth() {
-            return false;
+            // 내용이 창보다 좁으면 창 너비에 맞춰 흰 바탕을 끝까지 채우고, 넓으면 가로 스크롤
+            java.awt.Container p = getParent();
+            return p instanceof javax.swing.JViewport && getUI().getPreferredSize(this).width < p.getWidth();
         }
     };
     private final JTextField traceField = new JTextField();

@@ -1017,6 +1017,24 @@ public class SqlParser {
      * 쉼표 누락 감지: 연산자 없이 피연산자 두 개가 나란히 있으면 오류.
      * 예) SELECT A.X B.Y FROM ... / SELECT A B C FROM ...
      */
+    /** 괄호 안 인자에서 문자열/숫자 리터럴이 연산자 없이 붙어 있으면 쉼표 누락 (예: DECODE(X, 'Y', '사용' '미사용')) */
+    private void checkAdjacentLiterals(Expr e) {
+        SqlTokenizer.Token prev = null;
+        for (Node n : e.parts) {
+            SqlTokenizer.Token t = n instanceof TokNode ? ((TokNode) n).tok : null;
+            boolean lit = t != null && (t.type == SqlTokenizer.Type.STRING || t.type == SqlTokenizer.Type.NUMBER);
+            if (lit && prev != null && !(prev.is("DATE") || prev.is("TIMESTAMP") || prev.is("INTERVAL"))) {
+                SqlTokenizer.Token pp = prev;
+                if (pp.type == SqlTokenizer.Type.STRING || pp.type == SqlTokenizer.Type.NUMBER) {
+                    error(t, "\uC27C\uD45C \uB204\uB77D \uC758\uC2EC: \uAD04\uD638 \uC548 \uC778\uC790\uC5D0\uC11C '" + t.display()
+                            + "' \uC55E\uC5D0 \uC27C\uD45C(,)\uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
+                    return;
+                }
+            }
+            prev = t;
+        }
+    }
+
     private static boolean isTextSubst(SqlTokenizer.Token t) {
         return t != null && t.type == SqlTokenizer.Type.BIND && t.text.startsWith("$");
     }
@@ -1424,6 +1442,7 @@ public class SqlParser {
         }
         while (true) {
             Expr a = parseExpr(STOP_COMMA);
+            checkAdjacentLiterals(a);
             g.args.add(a);
             if (curType(SqlTokenizer.Type.COMMA)) {
                 g.commas.add(take());

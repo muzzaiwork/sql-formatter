@@ -71,6 +71,8 @@ java -cp classes TokenizerTest
 
 ### 1) 텍스트 붙여넣기 창 (GUI, 추천)
 
+> 화면별 사용법과 예시(스크린샷 포함): [docs/GUI_GUIDE.md](docs/GUI_GUIDE.md)
+
 쿼리를 붙여넣고 버튼을 누르면 바로 결과를 보여 줍니다. JDK 1.8 Swing(표준 API)만 쓰고 폐쇄망에서 동작합니다.
 
 ```sh

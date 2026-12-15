@@ -350,6 +350,19 @@ public class SqlFormatter {
             annos.addAll(s.annos);
         }
 
+        /** 자리 표식(폭 0)을 뺀 글자 수 */
+        static int visualLen(String s) {
+            if (s.indexOf("/*~") < 0) {
+                return s.length();
+            }
+            java.util.regex.Matcher m = MARKER.matcher(s);
+            int n = s.length();
+            while (m.find()) {
+                n -= m.end() - m.start();
+            }
+            return n;
+        }
+
         /** 마지막 정리: 대기 주석 출력, 끝 공백 제거, 명세 주석 열 맞춤 */
         String finish() {
             flushAnno();
@@ -367,7 +380,7 @@ public class SqlFormatter {
                 }
                 int j = i, max = 0;
                 while (j < lines.length && lines[j].indexOf(ANNO_MARK) >= 0) {
-                    int w = lines[j].indexOf(ANNO_MARK);
+                    int w = visualLen(lines[j].substring(0, lines[j].indexOf(ANNO_MARK)));
                     if (w <= 100) {
                         max = Math.max(max, w);
                     }
@@ -376,8 +389,9 @@ public class SqlFormatter {
                 for (int k = i; k < j; k++) {
                     int m = lines[k].indexOf(ANNO_MARK);
                     StringBuilder b = new StringBuilder(lines[k].substring(0, m));
-                    int target = m <= 100 ? max : m;
-                    while (b.length() < target) {
+                    int vm = visualLen(b.toString());
+                    int target = vm <= 100 ? max : vm;
+                    for (int pad = vm; pad < target; pad++) {
                         b.append(' ');
                     }
                     b.append("  -- ").append(lines[k].substring(m + 1));

@@ -185,6 +185,12 @@ public class SqlFormatterMain {
      * 오류 위치를 눈으로 짚을 수 있게, 해당 줄의 일부를 발췌하고 그 아래에 ^ 로 열을 가리킨다.
      * 줄이 길면 오류 지점 앞뒤만 잘라서 보여 준다. (한글 폭은 고려하지 않으므로 ^ 가 1~2칸 어긋날 수 있다)
      */
+    static boolean isWide(char c) {
+        return (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3)
+                || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFF60)
+                || (c >= 0xFFE0 && c <= 0xFFE6);
+    }
+
     static void appendLocation(StringBuilder out, String src, int line, int col) {
         if (src == null || line < 1 || col < 1) {
             return;
@@ -203,7 +209,11 @@ public class SqlFormatterMain {
         // 탭은 폭이 들쭉날쭉하므로 공백으로 바꿔 ^ 위치가 맞게 한다.
         String body = text.substring(start, end).replace('\t', ' ');
         String snippet = prefix + body + suffix;
-        int caret = prefix.length() + (idx - start);
+        // 한글 등 전각 글자는 고정폭 글꼴에서 두 칸을 차지하므로 캐럿 앞 공백도 두 칸씩 센다.
+        int caret = prefix.length();
+        for (int i = start; i < idx; i++) {
+            caret += isWide(text.charAt(i)) ? 2 : 1;
+        }
         StringBuilder bar = new StringBuilder();
         for (int i = 0; i < caret; i++) {
             bar.append(' ');

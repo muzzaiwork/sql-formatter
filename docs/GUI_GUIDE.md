@@ -1,0 +1,235 @@
+# SQL 포매터 GUI 사용 설명서
+
+쿼리 하나를 붙여넣고 **변환** 버튼을 누르면 정렬, 오류 검사, 동일성 검증, 컬럼 추적을 한 번에 해 주는 화면입니다.
+일반 Oracle SQL과 iBatis 쿼리(`<select>…</select>` 블록 또는 태그 안쪽만 복사한 것) 모두 넣을 수 있습니다.
+
+> 스크린샷은 리눅스 가상 화면에서 찍은 것이라 글꼴과 버튼 모양이 Windows와 조금 다릅니다. 기능과 배치는 같습니다.
+
+---
+
+## 1. 실행
+
+```bat
+cd C:\tools\sql-formatter
+build.bat
+java -Dfile.encoding=UTF-8 -cp classes SqlFormatterGui
+```
+
+- 처음 한 번만 `build.bat`로 컴파일합니다. JDK 1.8 이상이면 되고 외부 라이브러리는 필요 없습니다.
+- 이클립스에서 버튼 하나로 띄우려면 [README의 이클립스 설정](../README.md#이클립스에서-바로-실행하기-external-tools)을 참고하세요.
+
+## 2. 화면 구성
+
+![기본 화면](images/01_basic.png)
+
+| 위치 | 이름 | 하는 일 |
+|---|---|---|
+| 맨 위 첫 줄 | **변환 (Ctrl+Enter)** | 입력 칸의 쿼리를 정렬·검사합니다. |
+| | **붙여넣기** | 클립보드 내용을 입력 칸에 통째로 넣습니다(기존 내용은 바뀜). |
+| | **결과 복사** | 아래 "포매팅 결과" 칸의 내용을 클립보드로 복사합니다. |
+| | **지우기** | 입력·로그·결과를 모두 비웁니다. |
+| 맨 위 둘째 줄 | **추적 컬럼** | 값의 출처를 따라가 볼 결과 컬럼 이름입니다. 쉼표로 여러 개를 넣을 수 있고, 비워 두면 추적하지 않습니다. |
+| | **테이블 명세 편집…** | 테이블·컬럼 설명을 등록합니다. 괄호 안 숫자는 등록된 테이블 수와 컬럼 수입니다. |
+| 위 칸 | **입력** | 쿼리를 붙여넣는 곳입니다. 왼쪽에 줄 번호가 있고 키워드에 색이 입혀집니다. |
+| 가운데 칸 | **로그** | 입력 유형(iBatis / Oracle SQL), 오류 위치, 경고, 동일성 검증 결과, 컬럼 추적 결과가 나옵니다. |
+| 아래 칸 | **포매팅 결과** | 정렬된 쿼리가 나옵니다. 컬럼을 추적하면 이 칸에 그대로 실행할 수 있는 축약 쿼리가 나옵니다. |
+| 맨 아래 | 상태 줄 | 방금 무슨 일이 있었는지 한 줄로 알려 줍니다. |
+
+칸 사이 경계선은 마우스로 끌어 크기를 바꿀 수 있습니다.
+
+## 3. 기본 사용 순서
+
+1. 이클립스나 DB 도구에서 쿼리를 복사(Ctrl+C)합니다.
+2. 입력 칸을 클릭하고 Ctrl+V(또는 **붙여넣기** 버튼)를 누릅니다.
+3. **Ctrl+Enter**(또는 **변환** 버튼)를 누릅니다.
+4. 로그 칸에 `→ 동일성 검증 통과`가 나왔는지 확인합니다.
+5. **결과 복사**를 누르고 원래 자리에 붙여넣습니다.
+
+> **동일성 검증**이란 정렬 전후의 토큰(키워드, 이름, 값, 주석, 태그)을 하나씩 비교해 공백과 줄바꿈 말고는 아무것도 바뀌지 않았는지 확인하는 단계입니다. 통과하지 못하면 정렬 결과 대신 원본을 그대로 보여 주고 로그에 경고를 남기므로, 결과 칸의 내용은 언제나 안전하게 붙여 쓸 수 있습니다.
+
+### 예시 1: 일반 SQL
+
+입력:
+```sql
+select a.emp_id,a.emp_nm,b.dept_nm,nvl(c.sal,0) sal from emp a,dept b,salary c where a.dept_id=b.dept_id and a.emp_id=c.emp_id(+) and a.use_yn='Y' order by a.emp_nm
+```
+
+결과(위 화면의 아래 칸):
+```sql
+SELECT A.EMP_ID
+     , A.EMP_NM
+     , B.DEPT_NM
+     , NVL(C.SAL, 0) SAL
+  FROM EMP A
+     , DEPT B
+     , SALARY C
+ WHERE A.DEPT_ID = B.DEPT_ID
+   AND A.EMP_ID  = C.EMP_ID(+)
+   AND A.USE_YN  = 'Y'
+ ORDER BY A.EMP_NM
+```
+
+### 예시 2: iBatis 쿼리
+
+`<select>` 태그째 붙여넣어도 되고, 태그 안쪽 SQL과 동적 태그만 붙여넣어도 됩니다.
+동적 태그가 WITH절 안이나 WHERE 중간에 끼어 있어도 문장 전체 문맥에 맞춰 정렬하고, 태그는 그 SQL 깊이에 맞춰 들여 씁니다.
+`#param#`과 `$param$`, 태그 속성(prepend, property, open, close 등), `<![CDATA[ ]]>`는 원문 그대로 둡니다.
+
+![iBatis 정렬](images/02_ibatis.png)
+
+```xml
+<select id="selectAcctList" parameterClass="map" resultClass="hashmap">
+    WITH
+    TX AS (
+        SELECT T.ACCT_NO
+             , SUM(T.TX_AMT) TX_SUM
+          FROM TB_TX_HIST T
+         WHERE T.TX_DT BETWEEN #fromDt# AND #toDt#
+           <isNotEmpty prepend="AND" property="txCd">
+               T.TX_CD = #txCd#
+           </isNotEmpty>
+         GROUP BY T.ACCT_NO
+    )
+    SELECT A.ACCT_NO
+    ...
+     WHERE A.BR_CD   = #brCd#
+       <isNotEmpty prepend="AND" property="custNm">
+           C.CUST_NM LIKE #custNm# || '%'
+       </isNotEmpty>
+       ...
+       AND A.OPEN_DT <![CDATA[ <= ]]> #baseDt#
+     ORDER BY A.ACCT_NO
+</select>
+```
+
+- 붙여넣은 범위에 없는 `<sql>` 조각을 가리키는 `<include refid="…"/>`는 태그만 그 자리에 두고 나머지를 정렬합니다.
+- MERGE, INSERT ALL처럼 아직 정렬하지 못하는 문장은 원문을 그대로 둡니다.
+
+## 4. 오류가 있을 때
+
+![오류 표시](images/03_error.png)
+
+- 오류가 있으면 정렬하지 않고 원문을 그대로 둡니다.
+- **로그 칸**에 `Line 줄, Column 열: 원인`과 그 줄의 내용, 문제 위치를 가리키는 `^`가 나옵니다.
+- **입력 칸과 결과 칸**에는 문제 위치가 빨간색으로 칠해집니다. 고친 뒤 다시 Ctrl+Enter를 누르면 됩니다.
+- 위 예에서는 `DECODE(..., 'USE' 'NOT USE')`처럼 인자 사이 쉼표가 빠진 곳을 짚었습니다.
+
+이런 오류를 잡아냅니다:
+- 괄호 짝이 안 맞음
+- 따옴표가 닫히지 않음. 원인일 가능성이 높은 줄도 함께 알려 줍니다.
+- 쉼표가 빠졌거나 중복됨
+- 절 순서가 틀림(예: WHERE 뒤에 FROM)
+- FROM 누락, CASE의 END 누락
+- iBatis 태그가 닫히지 않음, 태그 짝이 안 맞음, 속성이 틀렸거나 빠짐
+
+## 5. 컬럼 추적
+
+결과 컬럼 하나가 어디서 와서 어떻게 가공됐는지 따라가고, 그 값에 영향을 주는 부분만 남긴 **그대로 실행할 수 있는 축약 쿼리**를 만들어 줍니다.
+
+1. **추적 컬럼** 칸에 결과 컬럼 이름(또는 별칭)을 적습니다. 예: `cust_grade`. 여러 개면 `cust_grade, tx_sum`처럼 씁니다.
+2. Ctrl+Enter를 누릅니다.
+
+![컬럼 추적](images/04_trace.png)
+
+- **로그 칸**에 추적 결과가 나옵니다.
+  - 추적 경로: 최종 결과에서 인라인 뷰·WITH절을 거쳐 원천 테이블까지 단계별로 보여 줍니다.
+  - 원천: 원래 값이 있는 테이블과 컬럼(예: `TB_TX_HIST.TX_AMT`)
+  - 가공 로직: NVL, CASE, 집계 등 값이 바뀌는 과정을 한국어로 설명합니다.
+  - 영향 조건: 그 값과 결과 행에 영향을 주는 JOIN·WHERE·GROUP BY 조건
+- **결과 칸**에는 축약 쿼리가 나옵니다.
+  - 추적한 컬럼과 상관없는 SELECT 컬럼, 쓰이지 않는 WITH 항목, 최종 ORDER BY를 뺀 완결된 쿼리입니다.
+  - 행(건수)을 정하는 FROM·JOIN·WHERE·GROUP BY는 그대로 두므로, 그 컬럼의 값과 건수는 원본과 같습니다.
+  - iBatis 바인드 `#brCd#`는 `:brCd`로 바뀌어 있어서 SQL Developer나 Toad에 붙여 실행하면 값을 입력하라고 묻습니다.
+  - 무엇을 뺐는지는 쿼리 위의 `--` 주석에 적혀 있습니다.
+  - iBatis 동적 조건은 모두 참, 즉 태그 안 내용이 모두 들어간 것으로 가정합니다.
+- 다시 전체 정렬 결과를 보려면 추적 컬럼 칸을 비우고 Ctrl+Enter를 누릅니다.
+
+축약 쿼리 예(`cust_grade` 추적):
+```sql
+-- 결과 컬럼 CUST_GRADE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
+-- 바인드 #이름# 은 :이름 으로 바꿨습니다. SQL Developer·Toad 에서 실행하면 값을 입력받습니다.
+WITH
+TX AS (
+    SELECT T.ACCT_NO
+         , SUM(T.TX_AMT) TX_SUM
+      FROM TB_TX_HIST T
+     WHERE T.TX_DT BETWEEN :fromDt AND :toDt
+       AND T.TX_CD = :txCd
+     GROUP BY T.ACCT_NO
+)
+SELECT CASE WHEN NVL(TX.TX_SUM, 0) >= 1000000 THEN 'VIP'
+            ELSE 'NORMAL'
+       END CUST_GRADE
+  FROM TB_ACCT A
+  JOIN TB_CUST C
+    ON C.CUST_NO = A.CUST_NO
+  LEFT JOIN TX
+    ON TX.ACCT_NO = A.ACCT_NO
+ WHERE A.BR_CD   = :brCd
+   AND C.CUST_NM LIKE :custNm || '%'
+   AND A.ACCT_NO IN (:acctNos)
+   AND A.OPEN_DT <= :baseDt
+```
+
+> DISTINCT, UNION(중복 제거), FETCH FIRST처럼 컬럼을 줄이면 결과가 달라질 수 있는 쿼리는 결과 컬럼을 줄이지 않고, 그 이유를 주석으로 남깁니다.
+
+## 6. 테이블 명세 (정렬 결과에 컬럼 설명 달기)
+
+명세를 등록해 두면 정렬 결과에서 테이블·컬럼 옆에 `-- 설명` 주석이 붙고, 컬럼 추적 설명에도 `거래금액(TX_AMT)`처럼 쓰입니다.
+
+![명세가 적용된 결과](images/07_spec_result.png)
+
+### 6-1. 명세 편집 창
+
+**테이블 명세 편집…** 버튼을 누르면 열립니다.
+
+![명세 편집 창](images/06_spec_editor.png)
+
+- **① 왼쪽(테이블)**: 테이블을 등록하고 테이블 설명을 적습니다.
+- **② 오른쪽(컬럼)**: 왼쪽에서 고른 테이블의 컬럼과 설명을 적습니다.
+- 표의 칸을 더블클릭하면 고칠 수 있습니다. **Delete** 키는 선택한 행을 지웁니다.
+- **쿼리에서 가져오기**: 입력 칸의 쿼리에 나오는 테이블과 컬럼을 설명이 빈 채로 미리 등록합니다. 그러면 설명만 채우면 됩니다.
+- **CSV/명세 파일 불러오기…**: `테이블,컬럼,설명` 형식의 파일을 읽어 옵니다.
+- 등록한 내용은 프로그램을 닫아도 유지됩니다. 저장 위치는 `사용자 폴더\.sqlformatter-spec.tsv`입니다.
+
+### 6-2. 여러 줄 한 번에 붙여넣기 (DB에서 가져오기 추천)
+
+DB 도구에서 아래를 조회하고, 결과 그리드를 Ctrl+A → Ctrl+C로 복사합니다.
+
+```sql
+SELECT TABLE_NAME, COLUMN_NAME, COMMENTS
+  FROM ALL_COL_COMMENTS
+ WHERE OWNER = 'BIZSB'            -- 실제 스키마로 바꾸세요
+   AND TABLE_NAME LIKE 'TB_%'     -- 필요한 범위만
+ ORDER BY TABLE_NAME, COLUMN_NAME;
+```
+
+명세 편집 창의 표를 한 번 클릭하고 **Ctrl+V**를 누르면 붙여넣기 창이 뜹니다.
+
+![붙여넣기 미리보기](images/05_spec_paste.png)
+
+- 어느 열이 테이블명·컬럼명·설명이고 첫 줄이 제목줄인지는 자동으로 맞춰 놓습니다. 미리보기로 확인하고 **적용**(Enter)을 누르면 됩니다.
+- 열이 잘못 잡혔으면 아래 콤보박스에서 바꿉니다.
+- 엑셀 명세서(`No / 컬럼ID / 컬럼명 / 타입` 등), 쉼표 구분, 공백 구분, `TB_ACCT.ACCT_NO 계좌번호` 형식도 됩니다.
+- 테이블명 열이 있으면 테이블도 자동으로 등록됩니다. 없으면 왼쪽에서 고른 테이블에 들어갑니다.
+- 설명이 빈 값, `(null)`, `{null}`이면 설명 없이 등록됩니다.
+- 같은 컬럼을 다시 붙여넣으면 행이 늘지 않고 설명만 바뀝니다.
+- 테이블 설명은 `ALL_TAB_COMMENTS`의 `TABLE_NAME, COMMENTS`를 조회해 왼쪽 표에 붙여넣습니다.
+
+## 7. 단축키 정리
+
+| 키 | 위치 | 동작 |
+|---|---|---|
+| Ctrl+Enter | 입력 칸 | 변환 |
+| Ctrl+Z / Ctrl+Y | 입력 칸 | 되돌리기 / 다시 하기 |
+| Ctrl+V | 명세 편집 창의 표 | 여러 줄 붙여넣기 창 열기 |
+| Enter | 붙여넣기 창 | 적용 |
+| Delete | 명세 편집 창의 표 | 선택한 행 삭제 |
+
+## 8. 자주 묻는 것
+
+- **로그에 "정렬 전후 토큰이 달라 원본을 그대로 두었습니다"가 나와요.** 정렬하다 무언가 바뀔 뻔해서 원본을 돌려준 것입니다. 결과는 안전합니다. 그 쿼리를 보내 주시면 원인을 고치겠습니다.
+- **한글이 깨져 보여요.** 실행할 때 `-Dfile.encoding=UTF-8`을 붙였는지 확인하세요. 이클립스에서 소스를 열 때 깨지면 README의 "인코딩 안내"를 참고하세요.
+- **컬럼을 찾을 수 없다고 나와요.** 최종 SELECT의 결과 이름(별칭)으로 적어야 합니다. 같은 이름이 여럿이면 후보 목록이 나오니 `X.SAL_GRADE`처럼 별칭을 붙여 적으세요.
+- **`SELECT *`나 별칭 없는 컬럼은 "확인 불가"로 나와요.** 명세 없이는 원천을 알 수 없어서 추측하지 않습니다. 테이블 명세를 등록하면 확인할 수 있는 범위가 늘어납니다.
