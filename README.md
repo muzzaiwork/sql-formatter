@@ -31,8 +31,9 @@
 | 3 | `TableSpec.java`, `SqlFormatter.java` | 정렬, 명세 주석, 동일성 검증 | 1, 2 |
 | 4 | `SqlLineage.java` | 컬럼 추적 | 1, 2, 3 |
 | - | `IbatisFormatter.java` | iBatis 태그 파서, 태그 검증, 태그 안 SQL 정렬 | 1, 2, 3 |
+| - | `SqlFormatterGui.java`, `SpecEditor.java` | 화면(입력·로그·결과 창), 테이블 명세 편집기(테이블 선등록·여러 줄 붙여넣기·쿼리에서 가져오기) | 전부 |
 | - | `SqlFormatterMain.java` | 처리 순서 전체(판별 → 오류 → 정렬 → 주석 → 추적 → 검증) + 명령행 | 전부 |
-| 테스트 | `TokenizerTest`, `ParserTest`, `FormatterTest`, `LineageTest`, `IbatisTest`, `MainTest`, `FuzzTest` | JUnit 없이 main 으로 기대값 비교 | 위 표 참고 |
+| 테스트 | `TokenizerTest`, `ParserTest`, `FormatterTest`, `LineageTest`, `IbatisTest`, `MainTest`, `SpecEditorTest`, `FuzzTest` | JUnit 없이 main 으로 기대값 비교 | 위 표 참고 |
 
 모든 클래스는 기본 패키지(default package)라서 원하는 패키지로 옮길 때 `package` 선언만 추가하면 됩니다.
 
@@ -78,6 +79,14 @@ java -Dfile.encoding=UTF-8 -cp classes SqlFormatterGui
 
 위쪽 칸에 SQL 또는 iBatis XML 을 붙여넣고 **변환**(또는 Ctrl+Enter)을 누르면 아래 칸에 결과가 나옵니다.
 추적 컬럼(쉼표로 여러 개)과 명세 파일을 함께 지정할 수 있고, **결과 복사** 버튼으로 결과를 클립보드에 담습니다.
+
+**테이블 명세 편집** 버튼을 누르면 명세 편집 창이 열립니다.
+- 왼쪽에 테이블을 먼저 등록하고, 오른쪽에서 선택한 테이블의 컬럼 명세(컬럼·설명)를 적습니다.
+- 엑셀·명세서·텍스트에서 **여러 줄을 복사해 Ctrl+V** 하면 붙여넣기 창이 열립니다. 탭·쉼표·공백 구분을 알아서 나누고, 컬럼명 열과 설명 열(예: `No / 컬럼ID / 컬럼명 / 타입` 이면 2열·3열)과 제목줄을 추측해 미리보기로 보여 줍니다. 추측이 틀리면 열을 바꾸고 **적용**(Enter)을 누르면 됩니다.
+- 붙여넣은 내용에 테이블명 열이 있거나 `EMP.EMP_ID 사원ID` 처럼 적혀 있으면 테이블도 자동으로 등록합니다.
+- **쿼리에서 가져오기** 는 입력 칸의 SQL 에서 테이블과 그 테이블에 쓰인 컬럼을 찾아 설명이 빈 채로 미리 등록합니다. 설명 칸만 채우면 됩니다.
+- 이미 있는 컬럼을 다시 넣으면 새로 만들지 않고 설명만 바꿉니다. 빈 설명으로 기존 설명을 지우지 않습니다.
+- 내용은 `~/.sqlformatter-spec.tsv` 에 저장돼 프로그램을 닫아도 유지됩니다. 설명이 빈 항목은 주석에 쓰지 않습니다.
 
 ### 2) 콘솔 (CLI)
 

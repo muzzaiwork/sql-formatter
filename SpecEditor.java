@@ -1,0 +1,1382 @@
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Toolkit;
+import java.awt.Window;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.KeyStroke;
+import javax.swing.ListSelectionModel;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.event.ListSelectionEvent;
+import javax.swing.event.ListSelectionListener;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.text.JTextComponent;
+
+/**
+ * 테이블 명세 편집기 (GUI 용)
+ *
+ * 구조: 왼쪽에 테이블을 먼저 등록하고, 오른쪽에서 선택한 테이블의 컬럼 명세를 적는다.
+ * 노가다를 줄이는 기능
+ *   - 여러 줄 붙여넣기(Ctrl+V): 엑셀·명세서·텍스트에서 복사한 여러 줄을 한 번에 넣는다.
+ *     탭/쉼표/공백 구분을 알아서 나누고, 어느 열이 컬럼명·설명인지 추측해 미리보기로 보여 준 뒤 적용한다.
+ *     (테이블명 열이 함께 있으면 테이블도 자동 등록)
+ *   - 쿼리에서 가져오기: 입력 창의 SQL 에서 테이블과 그 테이블에 쓰인 컬럼을 찾아 빈 설명으로 미리 등록한다.
+ *   - 같은 컬럼을 다시 넣으면 새로 추가하지 않고 설명만 갱신한다(빈 설명으로 덮어쓰지 않음).
+ * 저장 형식은 예전과 같은 TSV(테이블\t컬럼\t설명, 컬럼이 비면 테이블 설명)라 기존 저장 파일을 그대로 읽는다.
+ *
+ * 컴파일: javac -encoding UTF-8 SqlTokenizer.java SqlParser.java TableSpec.java ... SpecEditor.java
+ */
+public class SpecEditor {
+
+    /** 테이블 하나: 이름(대문자), 설명, 컬럼 목록 [컬럼명, 설명] */
+    static final class Tbl {
+        String name;
+        String desc = "";
+        final List<String[]> cols = new ArrayList<String[]>();
+
+        Tbl(String name) {
+            this.name = name;
+        }
+
+        String[] findCol(String c) {
+            for (String[] r : cols) {
+                if (r[0].equalsIgnoreCase(c)) {
+                    return r;
+                }
+            }
+            return null;
+        }
+    }
+
+    final List<Tbl> tables = new ArrayList<Tbl>();
+    private Runnable onChange;
+    private final Window owner;
+    private final JTextComponent sqlSource;
+
+    private JDialog dlg;
+    private JTable tblTable;
+    private JTable colTable;
+    private TblModel tblModel;
+    private ColModel colModel;
+    private JLabel colTitle;
+    private JLabel status;
+
+    public SpecEditor(Window owner, JTextComponent sqlSource) {
+        this.owner = owner;
+        this.sqlSource = sqlSource;
+    }
+
+    public void setOnChange(Runnable r) {
+        this.onChange = r;
+    }
+
+    private void changed() {
+        if (onChange != null) {
+            onChange.run();
+        }
+    }
+
+    // =====================================================================
+    // 데이터
+    // =====================================================================
+
+    Tbl findTable(String name) {
+        for (Tbl t : tables) {
+            if (t.name.equalsIgnoreCase(name)) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    Tbl getOrAddTable(String name) {
+        String n = normName(name);
+        Tbl t = findTable(n);
+        if (t == null) {
+            t = new Tbl(n);
+            tables.add(t);
+        }
+        return t;
+    }
+
+    /** 컬럼 추가 또는 설명 갱신. 반환: 1=추가, 2=갱신, 0=변화 없음 */
+    static int upsertCol(Tbl t, String col, String desc) {
+        String c = normName(col);
+        String d = desc == null ? "" : desc.trim();
+        if (c.isEmpty()) {
+            return 0;
+        }
+        String[] r = t.findCol(c);
+        if (r == null) {
+            t.cols.add(new String[]{c, d});
+            return 1;
+        }
+        if (!d.isEmpty() && !d.equals(r[1])) {
+            r[1] = d;
+            return 2;
+        }
+        return 0;
+    }
+
+    static String normName(String s) {
+        String t = s == null ? "" : s.trim();
+        if (t.length() >= 2 && t.startsWith("\"") && t.endsWith("\"")) {
+            return t.substring(1, t.length() - 1);
+        }
+        return t.toUpperCase(Locale.ROOT);
+    }
+
+    public int tableCount() {
+        return tables.size();
+    }
+
+    public int columnCount() {
+        int n = 0;
+        for (Tbl t : tables) {
+            n += t.cols.size();
+        }
+        return n;
+    }
+
+    /** 설명이 적힌 항목으로 TableSpec 을 만든다. 하나도 없으면 null(명세 미사용). */
+    public TableSpec buildSpec() {
+        StringBuilder tsv = new StringBuilder();
+        for (Tbl t : tables) {
+            if (!t.desc.isEmpty()) {
+                tsv.append(t.name).append("\t\t").append(clean(t.desc)).append('\n');
+            }
+            for (String[] c : t.cols) {
+                if (!c[1].isEmpty()) {
+                    tsv.append(t.name).append('\t').append(c[0]).append('\t').append(clean(c[1])).append('\n');
+                }
+            }
+        }
+        return tsv.length() == 0 ? null : TableSpec.fromString(tsv.toString());
+    }
+
+    private static String clean(String s) {
+        return s.replace('\t', ' ').replace('\r', ' ').replace('\n', ' ');
+    }
+
+    /** [테이블, 컬럼, 설명] 행 하나를 반영 (컬럼이 비면 테이블 설명) */
+    void addRow(String table, String col, String desc) {
+        if (table == null || table.trim().isEmpty()) {
+            return;
+        }
+        Tbl t = getOrAddTable(table);
+        if (col == null || col.trim().isEmpty()) {
+            if (desc != null && !desc.trim().isEmpty()) {
+                t.desc = desc.trim();
+            }
+        } else {
+            upsertCol(t, col, desc);
+        }
+    }
+
+    // ---- 저장/복원 (프로그램 종료 후에도 유지) ----
+
+    public static File storeFile() {
+        String home = System.getProperty("user.home");
+        File dir = (home != null && !home.isEmpty()) ? new File(home) : new File(".");
+        return new File(dir, ".sqlformatter-spec.tsv");
+    }
+
+    public void load(File f) throws Exception {
+        if (!f.isFile()) {
+            return;
+        }
+        BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+        try {
+            String line;
+            boolean first = true;
+            while ((line = br.readLine()) != null) {
+                if (first && line.length() > 0 && line.charAt(0) == 0xFEFF) {
+                    line = line.substring(1);
+                }
+                first = false;
+                if (line.trim().isEmpty()) {
+                    continue;
+                }
+                String[] p = line.split("\t", -1);
+                String t = p.length > 0 ? p[0] : "";
+                String c = p.length > 1 ? p[1] : "";
+                String d = p.length > 2 ? p[2] : "";
+                if (t.trim().isEmpty()) {
+                    continue;
+                }
+                Tbl tb = getOrAddTable(t);
+                if (c.trim().isEmpty()) {
+                    if (!d.trim().isEmpty()) {
+                        tb.desc = d.trim();
+                    }
+                } else {
+                    upsertCol(tb, c, d);
+                }
+            }
+        } finally {
+            br.close();
+        }
+        changed();
+    }
+
+    /** 설명이 비어 있어도 등록한 테이블·컬럼은 모두 저장한다 */
+    public void save(File f) throws Exception {
+        BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f), "UTF-8"));
+        try {
+            for (Tbl t : tables) {
+                bw.write(t.name + "\t\t" + clean(t.desc) + "\n");
+                for (String[] c : t.cols) {
+                    bw.write(t.name + "\t" + c[0] + "\t" + clean(c[1]) + "\n");
+                }
+            }
+        } finally {
+            bw.close();
+        }
+    }
+
+    // =====================================================================
+    // 여러 줄 붙여넣기: 나누기 + 열 추측 (GUI 없이도 쓸 수 있게 static)
+    // =====================================================================
+
+    /** 붙여넣은 텍스트를 줄·칸으로 나눈다. 탭 > 쉼표 > 2칸 이상 공백 > 공백 순으로 구분자를 고른다. */
+    static List<String[]> splitCells(String text) {
+        List<String> lines = new ArrayList<String>();
+        for (String l : text.replace("\r\n", "\n").replace('\r', '\n').split("\n")) {
+            if (!l.trim().isEmpty()) {
+                lines.add(l);
+            }
+        }
+        List<String[]> out = new ArrayList<String[]>();
+        boolean tab = false;
+        int comma = 0;
+        int wide = 0;
+        for (String l : lines) {
+            if (l.indexOf('\t') >= 0) {
+                tab = true;
+            }
+            if (l.indexOf(',') >= 0) {
+                comma++;
+            }
+            if (l.trim().matches(".*\\S\\s{2,}\\S.*")) {
+                wide++;
+            }
+        }
+        for (String l : lines) {
+            String[] cells;
+            if (tab) {
+                cells = l.split("\t", -1);
+            } else if (comma * 2 > lines.size()) {
+                cells = splitCsv(l);
+            } else if (wide * 2 > lines.size()) {
+                cells = l.trim().split("\\s{2,}");
+            } else {
+                // 한 칸 공백: 앞쪽 식별자(최대 3개)는 따로, 나머지는 설명 한 덩어리
+                String[] ws = l.trim().split("\\s+");
+                List<String> c = new ArrayList<String>();
+                int i = 0;
+                while (i < ws.length && i < 3 && isIdent(ws[i]) && i < ws.length - 1) {
+                    c.add(ws[i]);
+                    i++;
+                }
+                StringBuilder rest = new StringBuilder();
+                for (; i < ws.length; i++) {
+                    if (rest.length() > 0) {
+                        rest.append(' ');
+                    }
+                    rest.append(ws[i]);
+                }
+                if (rest.length() > 0) {
+                    c.add(rest.toString());
+                }
+                cells = c.toArray(new String[0]);
+            }
+            for (int i = 0; i < cells.length; i++) {
+                cells[i] = cells[i].trim();
+            }
+            out.add(cells);
+        }
+        return out;
+    }
+
+    private static String[] splitCsv(String line) {
+        List<String> r = new ArrayList<String>();
+        StringBuilder sb = new StringBuilder();
+        boolean q = false;
+        for (int i = 0; i < line.length(); i++) {
+            char ch = line.charAt(i);
+            if (q) {
+                if (ch == '"' && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    sb.append('"');
+                    i++;
+                } else if (ch == '"') {
+                    q = false;
+                } else {
+                    sb.append(ch);
+                }
+            } else if (ch == '"') {
+                q = true;
+            } else if (ch == ',') {
+                r.add(sb.toString());
+                sb.setLength(0);
+            } else {
+                sb.append(ch);
+            }
+        }
+        r.add(sb.toString());
+        return r.toArray(new String[0]);
+    }
+
+    /** 영문 식별자(또는 스키마.이름) 모양인지 */
+    static boolean isIdent(String s) {
+        return s != null && s.matches("\"[^\"]+\"|[A-Za-z_][A-Za-z0-9_$#]*(\\.[A-Za-z_][A-Za-z0-9_$#]*)?");
+    }
+
+    static boolean hasHangul(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 0xAC00 && c <= 0xD7A3) || (c >= 0x3131 && c <= 0x318E)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final Set<String> HEADER_WORDS = new HashSet<String>(Arrays.asList(
+            "TABLE", "TABLE_NAME", "TABLE_ID", "TAB_NAME", "COLUMN", "COLUMN_NAME", "COLUMN_ID", "COL", "COL_NAME",
+            "COL_ID", "NAME", "ID", "COMMENTS", "COMMENT", "DESCRIPTION", "DESC", "NO", "SEQ", "TYPE", "DATA_TYPE"));
+
+    /** 추측 결과 */
+    static final class Guess {
+        int table = -1; // -1: 선택한 테이블에 넣기
+        int col = 0;
+        int desc = -1;  // -1: 설명 없음
+        boolean header;
+    }
+
+    /**
+     * 어느 열이 테이블명·컬럼명·설명인지 추측한다.
+     * tableMode=true 면 테이블 목록 붙여넣기(col=테이블명 열).
+     */
+    static Guess guess(List<String[]> rows, boolean tableMode) {
+        Guess g = new Guess();
+        if (rows.isEmpty()) {
+            return g;
+        }
+        int width = 0;
+        for (String[] r : rows) {
+            width = Math.max(width, r.length);
+        }
+        // 제목줄 판단: 첫 줄에 (제목 단어가 아닌) 영문 식별자가 하나도 없으면 제목줄로 본다
+        String[] r0 = rows.get(0);
+        boolean headerRow = rows.size() > 1;
+        for (String v : r0) {
+            if (isIdent(v) && !HEADER_WORDS.contains(v.toUpperCase(Locale.ROOT))) {
+                headerRow = false;
+            }
+        }
+        g.header = headerRow;
+        List<String[]> body = headerRow ? rows.subList(1, rows.size()) : rows;
+        int[] nonEmpty = new int[width];
+        int[] ident = new int[width];
+        int[] hangul = new int[width];
+        List<Set<String>> distinct = new ArrayList<Set<String>>();
+        for (int j = 0; j < width; j++) {
+            distinct.add(new HashSet<String>());
+        }
+        for (String[] r : body) {
+            for (int j = 0; j < r.length; j++) {
+                String v = r[j];
+                if (v.isEmpty()) {
+                    continue;
+                }
+                nonEmpty[j]++;
+                if (isIdent(v)) {
+                    ident[j]++;
+                }
+                if (hasHangul(v)) {
+                    hangul[j]++;
+                }
+                distinct.get(j).add(v.toUpperCase(Locale.ROOT));
+            }
+        }
+        List<Integer> identCols = new ArrayList<Integer>();
+        for (int j = 0; j < width; j++) {
+            if (nonEmpty[j] > 0 && ident[j] * 10 >= nonEmpty[j] * 8) {
+                identCols.add(j);
+            }
+        }
+        if (identCols.isEmpty()) {
+            g.col = 0;
+        } else if (!tableMode && identCols.size() >= 2 && body.size() >= 2
+                && distinct.get(identCols.get(0)).size() < distinct.get(identCols.get(1)).size()
+                && distinct.get(identCols.get(0)).size() * 2 <= body.size()) {
+            // 앞 열 값이 반복되면 테이블명, 그다음 열이 컬럼명
+            g.table = identCols.get(0);
+            g.col = identCols.get(1);
+        } else {
+            g.col = identCols.get(0);
+        }
+        // 설명: 한글이 절반 이상인 첫 열 → 없으면 한글이 가장 많은 열 → 없으면 식별자가 아닌 첫 열
+        int best = -1;
+        for (int j = 0; j < width; j++) {
+            if (j == g.col || j == g.table) {
+                continue;
+            }
+            if (nonEmpty[j] > 0 && hangul[j] * 2 >= nonEmpty[j]) {
+                best = j;
+                break;
+            }
+        }
+        if (best < 0) {
+            int max = 0;
+            for (int j = 0; j < width; j++) {
+                if (j != g.col && j != g.table && hangul[j] > max) {
+                    max = hangul[j];
+                    best = j;
+                }
+            }
+        }
+        if (best < 0) {
+            for (int j = g.col + 1; j < width; j++) {
+                if (j != g.table && nonEmpty[j] > 0 && !identCols.contains(j)) {
+                    best = j;
+                    break;
+                }
+            }
+        }
+        g.desc = best;
+        return g;
+    }
+
+    /** 붙여넣기 반영 결과: [추가된 테이블, 추가된 컬럼, 갱신된 항목] */
+    int[] apply(List<String[]> rows, Guess g, boolean tableMode, Tbl target) {
+        int[] cnt = new int[3];
+        for (int i = g.header ? 1 : 0; i < rows.size(); i++) {
+            String[] r = rows.get(i);
+            String name = g.col >= 0 && g.col < r.length ? r[g.col] : "";
+            String desc = g.desc >= 0 && g.desc < r.length ? r[g.desc] : "";
+            if (name.isEmpty()) {
+                continue;
+            }
+            if (tableMode) {
+                boolean had = findTable(name) != null;
+                Tbl t = getOrAddTable(name);
+                if (!had) {
+                    cnt[0]++;
+                }
+                if (!desc.isEmpty() && !desc.equals(t.desc)) {
+                    if (had) {
+                        cnt[2]++;
+                    }
+                    t.desc = desc;
+                }
+                continue;
+            }
+            String tn = g.table >= 0 && g.table < r.length ? r[g.table] : "";
+            if (tn.isEmpty() && name.indexOf('.') > 0 && !name.startsWith("\"")) {
+                // TABLE.COLUMN 형식
+                tn = name.substring(0, name.lastIndexOf('.'));
+                name = name.substring(name.lastIndexOf('.') + 1);
+            }
+            Tbl t;
+            if (!tn.isEmpty()) {
+                boolean had = findTable(tn) != null;
+                t = getOrAddTable(tn);
+                if (!had) {
+                    cnt[0]++;
+                }
+            } else {
+                t = target;
+            }
+            if (t == null) {
+                continue;
+            }
+            int k = upsertCol(t, name, desc);
+            if (k == 1) {
+                cnt[1]++;
+            } else if (k == 2) {
+                cnt[2]++;
+            }
+        }
+        return cnt;
+    }
+
+    // =====================================================================
+    // 쿼리에서 테이블·컬럼 가져오기
+    // =====================================================================
+
+    /** SQL 에서 실제 테이블(WITH 이름·DUAL 제외)과 그 테이블에 쓰인 컬럼을 찾는다. 테이블명 → 컬럼들 */
+    static Map<String, Set<String>> harvest(String sql) {
+        Map<String, Set<String>> out = new LinkedHashMap<String, Set<String>>();
+        String text = sql;
+        if (IbatisFormatter.isIbatis(sql)) {
+            try {
+                IbatisFormatter.Result r = new IbatisFormatter(new SqlFormatter()).format(sql);
+                text = r.root == null ? "" : IbatisFormatter.expandAll(r.root);
+            } catch (RuntimeException e) {
+                return out;
+            }
+        }
+        SqlParser p = new SqlParser(SqlTokenizer.tokenize(text));
+        List<SqlParser.Statement> sts;
+        try {
+            sts = p.parseStatements();
+        } catch (RuntimeException e) {
+            return out;
+        }
+        for (SqlParser.Statement st : sts) {
+            Set<String> ctes = new HashSet<String>();
+            Scope top = null;
+            if (st.target != null && !st.target.parts.isEmpty()) {
+                // INSERT/UPDATE/DELETE 대상 테이블
+                String[] ta = targetName(st.target);
+                if (ta != null) {
+                    table(out, ta[0]);
+                    top = new Scope(null);
+                    top.alias.put(ta[1] != null ? ta[1] : lastPart(ta[0]), ta[0]);
+                    top.only = ta[0];
+                    if (st.insertColumns != null) {
+                        for (SqlParser.Expr e : st.insertColumns.args) {
+                            List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+                            SqlParser.findColumnRefs(e, refs);
+                            for (SqlParser.ColumnRef rf : refs) {
+                                col(out, ta[0], rf.column);
+                            }
+                        }
+                    }
+                }
+            }
+            if (st.block != null && top != null) {
+                walkBlockExprs(st.block, top, ctes, out, null);
+            }
+            if (st.query != null) {
+                walkQuery(st.query, st.kind == SqlParser.StmtKind.INSERT ? null : top, ctes, out);
+            }
+        }
+        return out;
+    }
+
+    private static final class Scope {
+        final Scope parent;
+        final Map<String, String> alias = new HashMap<String, String>(); // 별칭/이름 → 테이블
+        String only; // FROM 이 테이블 하나뿐이면 그 테이블 (별칭 없는 컬럼용)
+
+        Scope(Scope parent) {
+            this.parent = parent;
+        }
+
+        String resolve(String q) {
+            for (Scope s = this; s != null; s = s.parent) {
+                String t = s.alias.get(q);
+                if (t != null) {
+                    return t;
+                }
+            }
+            return null;
+        }
+    }
+
+    private static void walkQuery(SqlParser.QueryNode q, Scope parent, Set<String> ctes0, Map<String, Set<String>> out) {
+        Set<String> ctes = new HashSet<String>(ctes0);
+        if (q.with != null) {
+            for (SqlParser.Cte c : q.with.ctes) {
+                ctes.add(SqlParser.identName(c.name));
+            }
+            for (SqlParser.Cte c : q.with.ctes) {
+                if (c.body != null && c.body.query != null) {
+                    walkQuery(c.body.query, parent, ctes, out);
+                }
+            }
+        }
+        for (Object b : q.branches) {
+            if (b instanceof SqlParser.SelectBlock) {
+                walkBlock((SqlParser.SelectBlock) b, parent, ctes, out);
+            } else if (((SqlParser.GroupNode) b).query != null) {
+                walkQuery(((SqlParser.GroupNode) b).query, parent, ctes, out);
+            }
+        }
+    }
+
+    private static void walkBlock(SqlParser.SelectBlock b, Scope parent, Set<String> ctes, Map<String, Set<String>> out) {
+        Scope s = new Scope(parent);
+        SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
+        int sources = 0;
+        String lastTable = null;
+        if (f != null) {
+            for (SqlParser.FromItem fi : f.from) {
+                sources++;
+                if (fi.kind == SqlParser.FromKind.TABLE && fi.tableName != null) {
+                    String tn = fi.tableName;
+                    if (ctes.contains(lastPart(tn)) || "DUAL".equals(lastPart(tn))) {
+                        continue;
+                    }
+                    table(out, tn);
+                    lastTable = tn;
+                    String ref = fi.refName();
+                    if (ref != null) {
+                        s.alias.put(ref, tn);
+                    }
+                    s.alias.put(tn, tn);
+                } else if (fi.subquery != null) {
+                    walkQuery(fi.subquery, parent, ctes, out);
+                }
+            }
+        }
+        if (sources == 1 && lastTable != null) {
+            s.only = lastTable;
+        }
+        Set<String> outNames = new HashSet<String>();
+        for (SqlParser.Item it : b.items) {
+            String n = it.outputName();
+            if (n != null && it.alias != null) {
+                outNames.add(n);
+            }
+        }
+        walkBlockExprs(b, s, ctes, out, outNames);
+    }
+
+    private static void walkBlockExprs(SqlParser.SelectBlock b, Scope s, Set<String> ctes, Map<String, Set<String>> out,
+            Set<String> outNames) {
+        for (SqlParser.Item it : b.items) {
+            refs(it.expr, s, ctes, out, null);
+        }
+        for (SqlParser.Clause c : b.clauses) {
+            Set<String> skip = c.kind == SqlParser.ClauseKind.ORDER_BY ? outNames : null;
+            for (SqlParser.Item it : c.items) {
+                refs(it.expr, s, ctes, out, skip);
+            }
+            refs(c.cond, s, ctes, out, null);
+            for (SqlParser.FromItem fi : c.from) {
+                refs(fi.on, s, ctes, out, null);
+            }
+        }
+    }
+
+    private static void refs(SqlParser.Expr e, Scope s, Set<String> ctes, Map<String, Set<String>> out, Set<String> skip) {
+        if (e == null) {
+            return;
+        }
+        List<SqlParser.ColumnRef> rs = new ArrayList<SqlParser.ColumnRef>();
+        SqlParser.findColumnRefs(e, rs);
+        for (SqlParser.ColumnRef r : rs) {
+            if (SqlParser.PSEUDO.contains(r.column)) {
+                continue;
+            }
+            String t = null;
+            if (r.qualifier != null) {
+                t = s.resolve(r.qualifier);
+            } else if (s.only != null && (skip == null || !skip.contains(r.column))) {
+                t = s.only;
+            }
+            if (t != null) {
+                col(out, t, r.column);
+            }
+        }
+        List<SqlParser.QueryNode> subs = new ArrayList<SqlParser.QueryNode>();
+        SqlParser.findSubqueries(e, subs);
+        for (SqlParser.QueryNode q : subs) {
+            walkQuery(q, s, ctes, out);
+        }
+    }
+
+    /** 대상 식에서 [테이블명, 별칭] (별칭 없으면 null) */
+    private static String[] targetName(SqlParser.Expr e) {
+        StringBuilder name = new StringBuilder();
+        String alias = null;
+        boolean expectName = true;
+        for (SqlParser.Node n : e.parts) {
+            if (!(n instanceof SqlParser.TokNode)) {
+                return name.length() == 0 ? null : new String[]{name.toString(), alias};
+            }
+            SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+            if (t.type == SqlTokenizer.Type.DOT) {
+                name.append('.');
+                expectName = true;
+            } else if (expectName && (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT)) {
+                name.append(SqlParser.identName(t));
+                expectName = false;
+            } else if (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT) {
+                alias = SqlParser.identName(t);
+            }
+        }
+        return name.length() == 0 ? null : new String[]{name.toString(), alias};
+    }
+
+    private static String lastPart(String n) {
+        int i = n.lastIndexOf('.');
+        return i >= 0 ? n.substring(i + 1) : n;
+    }
+
+    private static void table(Map<String, Set<String>> out, String t) {
+        if (!out.containsKey(t)) {
+            out.put(t, new LinkedHashSet<String>());
+        }
+    }
+
+    private static void col(Map<String, Set<String>> out, String t, String c) {
+        table(out, t);
+        out.get(t).add(c);
+    }
+
+    // =====================================================================
+    // 화면
+    // =====================================================================
+
+    private Tbl selectedTable() {
+        if (tblTable == null) {
+            return null;
+        }
+        int r = tblTable.getSelectedRow();
+        return r >= 0 && r < tables.size() ? tables.get(r) : null;
+    }
+
+    private final class TblModel extends AbstractTableModel {
+        private final String[] names = {"\ud14c\uc774\ube14", "\ud14c\uc774\ube14 \uc124\uba85", "\uceec\ub7fc \uc218"};
+
+        public int getRowCount() {
+            return tables.size();
+        }
+
+        public int getColumnCount() {
+            return 3;
+        }
+
+        public String getColumnName(int c) {
+            return names[c];
+        }
+
+        public Object getValueAt(int r, int c) {
+            Tbl t = tables.get(r);
+            return c == 0 ? t.name : c == 1 ? t.desc : String.valueOf(t.cols.size());
+        }
+
+        public boolean isCellEditable(int r, int c) {
+            return c < 2;
+        }
+
+        public void setValueAt(Object v, int r, int c) {
+            String s = v == null ? "" : v.toString().trim();
+            Tbl t = tables.get(r);
+            if (c == 0) {
+                String n = normName(s);
+                if (n.isEmpty()) {
+                    return;
+                }
+                Tbl other = findTable(n);
+                if (other != null && other != t) {
+                    status.setText("\uc774\ubbf8 \ub4f1\ub85d\ub41c \ud14c\uc774\ube14\uc785\ub2c8\ub2e4: " + n);
+                    return;
+                }
+                t.name = n;
+            } else {
+                t.desc = s;
+            }
+            fireTableRowsUpdated(r, r);
+            refreshColTitle();
+            changed();
+        }
+    }
+
+    private final class ColModel extends AbstractTableModel {
+        private final String[] names = {"\uceec\ub7fc", "\uc124\uba85"};
+
+        public int getRowCount() {
+            Tbl t = selectedTable();
+            return t == null ? 0 : t.cols.size();
+        }
+
+        public int getColumnCount() {
+            return 2;
+        }
+
+        public String getColumnName(int c) {
+            return names[c];
+        }
+
+        public Object getValueAt(int r, int c) {
+            return selectedTable().cols.get(r)[c];
+        }
+
+        public boolean isCellEditable(int r, int c) {
+            return true;
+        }
+
+        public void setValueAt(Object v, int r, int c) {
+            Tbl t = selectedTable();
+            if (t == null) {
+                return;
+            }
+            String s = v == null ? "" : v.toString().trim();
+            String[] row = t.cols.get(r);
+            if (c == 0) {
+                String n = normName(s);
+                if (n.isEmpty()) {
+                    return;
+                }
+                String[] other = t.findCol(n);
+                if (other != null && other != row) {
+                    status.setText("\uc774\ubbf8 \uc788\ub294 \uceec\ub7fc\uc785\ub2c8\ub2e4: " + n);
+                    return;
+                }
+                row[0] = n;
+            } else {
+                row[1] = s;
+            }
+            fireTableRowsUpdated(r, r);
+            changed();
+        }
+    }
+
+    private void stopEdits() {
+        if (tblTable != null && tblTable.isEditing()) {
+            tblTable.getCellEditor().stopCellEditing();
+        }
+        if (colTable != null && colTable.isEditing()) {
+            colTable.getCellEditor().stopCellEditing();
+        }
+    }
+
+    private void refreshAll(Tbl keepSelected) {
+        tblModel.fireTableDataChanged();
+        if (keepSelected != null) {
+            int i = tables.indexOf(keepSelected);
+            if (i >= 0) {
+                tblTable.getSelectionModel().setSelectionInterval(i, i);
+            }
+        }
+        colModel.fireTableDataChanged();
+        refreshColTitle();
+        changed();
+    }
+
+    private void refreshColTitle() {
+        Tbl t = selectedTable();
+        if (colTitle != null) {
+            colTitle.setText("\u2461 " + (t == null ? "\u2190 \uc67c\ucabd\uc5d0\uc11c \ud14c\uc774\ube14\uc744 \uc120\ud0dd\ud558\uc138\uc694"
+                    : t.name + (t.desc.isEmpty() ? "" : " (" + t.desc + ")") + " \uc758 \uceec\ub7fc " + t.cols.size() + "\uac1c"));
+        }
+    }
+
+    public void show(JComponent anchor) {
+        if (dlg == null) {
+            build();
+            dlg.setLocationRelativeTo(anchor);
+        }
+        tblModel.fireTableDataChanged();
+        if (tblTable.getSelectedRow() < 0 && !tables.isEmpty()) {
+            tblTable.getSelectionModel().setSelectionInterval(0, 0);
+        }
+        refreshColTitle();
+        dlg.setVisible(true);
+        dlg.toFront();
+    }
+
+    private void build() {
+        dlg = new JDialog(owner, "\ud14c\uc774\ube14 \uba85\uc138 \ud3b8\uc9d1", java.awt.Dialog.ModalityType.MODELESS);
+        dlg.setLayout(new BorderLayout(6, 6));
+
+        JLabel tip = new JLabel("<html>\u2460 \uc67c\ucabd\uc5d0 \ud14c\uc774\ube14\uc744 \ub4f1\ub85d\ud558\uace0 \u2461 \uc624\ub978\ucabd\uc5d0 \uadf8 \ud14c\uc774\ube14\uc758 \uceec\ub7fc \uba85\uc138\ub97c \uc801\uc2b5\ub2c8\ub2e4. "
+                + "\uc5d1\uc140\u00b7\uba85\uc138\uc11c\uc5d0\uc11c <b>\uc5ec\ub7ec \uc904\uc744 \ubcf5\uc0ac\ud574 Ctrl+V</b> \ud558\uba74 \ud55c \ubc88\uc5d0 \ub4e4\uc5b4\uac11\ub2c8\ub2e4. "
+                + "\ub0b4\uc6a9\uc740 \ud504\ub85c\uadf8\ub7a8\uc744 \ub2eb\uc544\ub3c4 \uc720\uc9c0\ub429\ub2c8\ub2e4.</html>");
+        tip.setBorder(BorderFactory.createEmptyBorder(6, 8, 0, 8));
+        dlg.add(tip, BorderLayout.NORTH);
+
+        // ---- 왼쪽: 테이블 목록
+        tblModel = new TblModel();
+        tblTable = new JTable(tblModel);
+        tblTable.setRowHeight(22);
+        tblTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        tblTable.getColumnModel().getColumn(0).setPreferredWidth(150);
+        tblTable.getColumnModel().getColumn(1).setPreferredWidth(150);
+        tblTable.getColumnModel().getColumn(2).setPreferredWidth(50);
+        tblTable.getSelectionModel().setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        tblTable.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
+            public void valueChanged(ListSelectionEvent e) {
+                if (!e.getValueIsAdjusting()) {
+                    if (colTable != null && colTable.isEditing()) {
+                        colTable.getCellEditor().cancelCellEditing();
+                    }
+                    colModel.fireTableDataChanged();
+                    refreshColTitle();
+                }
+            }
+        });
+        JPanel left = new JPanel(new BorderLayout(4, 4));
+        left.add(new JLabel("\u2460 \ud14c\uc774\ube14"), BorderLayout.NORTH);
+        left.add(new JScrollPane(tblTable), BorderLayout.CENTER);
+        JPanel lb = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        JButton addT = new JButton("\ud14c\uc774\ube14 \ucd94\uac00");
+        addT.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                stopEdits();
+                int n = 1;
+                while (findTable("NEW_TABLE" + n) != null) {
+                    n++;
+                }
+                Tbl t = getOrAddTable("NEW_TABLE" + n);
+                refreshAll(t);
+                int r = tables.indexOf(t);
+                tblTable.editCellAt(r, 0);
+                tblTable.requestFocusInWindow();
+            }
+        });
+        JButton pasteT = new JButton("\uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30\u2026");
+        pasteT.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                openPaste(true, clipboardText());
+            }
+        });
+        JButton delT = new JButton("\uc120\ud0dd \uc0ad\uc81c");
+        delT.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                deleteSelectedTables();
+            }
+        });
+        JButton fromSql = new JButton("\ucffc\ub9ac\uc5d0\uc11c \uac00\uc838\uc624\uae30");
+        fromSql.setToolTipText("\uc785\ub825 \ucc3d\uc758 SQL \uc5d0\uc11c \ud14c\uc774\ube14\uacfc \uc4f0\uc778 \uceec\ub7fc\uc744 \ucc3e\uc544 \ube48 \uc124\uba85\uc73c\ub85c \ubbf8\ub9ac \ub4f1\ub85d\ud569\ub2c8\ub2e4.");
+        fromSql.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                importFromSql();
+            }
+        });
+        lb.add(addT);
+        lb.add(pasteT);
+        lb.add(delT);
+        lb.add(fromSql);
+        left.add(lb, BorderLayout.SOUTH);
+
+        // ---- 오른쪽: 선택한 테이블의 컬럼
+        colModel = new ColModel();
+        colTable = new JTable(colModel);
+        colTable.setRowHeight(22);
+        colTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        colTable.getColumnModel().getColumn(0).setPreferredWidth(160);
+        colTable.getColumnModel().getColumn(1).setPreferredWidth(240);
+        JPanel right = new JPanel(new BorderLayout(4, 4));
+        colTitle = new JLabel(" ");
+        right.add(colTitle, BorderLayout.NORTH);
+        right.add(new JScrollPane(colTable), BorderLayout.CENTER);
+        JPanel rb = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        JButton addC = new JButton("\uceec\ub7fc \ucd94\uac00");
+        addC.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                stopEdits();
+                Tbl t = selectedTable();
+                if (t == null) {
+                    status.setText("\uba3c\uc800 \uc67c\ucabd\uc5d0\uc11c \ud14c\uc774\ube14\uc744 \uc120\ud0dd\ud558\uac70\ub098 \ucd94\uac00\ud558\uc138\uc694.");
+                    return;
+                }
+                int n = 1;
+                while (t.findCol("NEW_COL" + n) != null) {
+                    n++;
+                }
+                t.cols.add(new String[]{"NEW_COL" + n, ""});
+                colModel.fireTableDataChanged();
+                tblModel.fireTableRowsUpdated(tables.indexOf(t), tables.indexOf(t));
+                refreshColTitle();
+                changed();
+                int r = t.cols.size() - 1;
+                colTable.changeSelection(r, 0, false, false);
+                colTable.editCellAt(r, 0);
+                colTable.requestFocusInWindow();
+            }
+        });
+        JButton pasteC = new JButton("\uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30\u2026");
+        pasteC.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                openPaste(false, clipboardText());
+            }
+        });
+        JButton delC = new JButton("\uc120\ud0dd \uc0ad\uc81c");
+        delC.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                deleteSelectedCols();
+            }
+        });
+        rb.add(addC);
+        rb.add(pasteC);
+        rb.add(delC);
+        right.add(rb, BorderLayout.SOUTH);
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
+        split.setResizeWeight(0.45);
+        split.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+        dlg.add(split, BorderLayout.CENTER);
+
+        // Ctrl+V = 여러 줄 붙여넣기, Delete = 선택 삭제 (셀 편집 중에는 원래 동작)
+        bindKeys(tblTable, true);
+        bindKeys(colTable, false);
+
+        JPanel south = new JPanel(new BorderLayout());
+        status = new JLabel(" ");
+        status.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+        south.add(status, BorderLayout.CENTER);
+        JPanel sb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 6));
+        JButton importBtn = new JButton("CSV/\uba85\uc138 \ud30c\uc77c \ubd88\ub7ec\uc624\uae30\u2026");
+        importBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                importFile();
+            }
+        });
+        JButton clearBtn = new JButton("\ubaa8\ub450 \ube44\uc6b0\uae30");
+        clearBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                stopEdits();
+                if (javax.swing.JOptionPane.showConfirmDialog(dlg, "\ub4f1\ub85d\ud55c \ud14c\uc774\ube14\u00b7\uceec\ub7fc \uba85\uc138\ub97c \ubaa8\ub450 \uc9c0\uc6b8\uae4c\uc694?", "\ubaa8\ub450 \ube44\uc6b0\uae30",
+                        javax.swing.JOptionPane.OK_CANCEL_OPTION) == javax.swing.JOptionPane.OK_OPTION) {
+                    tables.clear();
+                    refreshAll(null);
+                }
+            }
+        });
+        JButton closeBtn = new JButton("\ub2eb\uae30");
+        closeBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                stopEdits();
+                dlg.setVisible(false);
+            }
+        });
+        sb.add(importBtn);
+        sb.add(clearBtn);
+        sb.add(closeBtn);
+        south.add(sb, BorderLayout.EAST);
+        dlg.add(south, BorderLayout.SOUTH);
+
+        dlg.setPreferredSize(new Dimension(920, 520));
+        dlg.pack();
+    }
+
+    private void bindKeys(final JTable t, final boolean tableMode) {
+        t.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_V,
+                Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()), "specPaste");
+        t.getActionMap().put("specPaste", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                openPaste(tableMode, clipboardText());
+            }
+        });
+        t.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "specDelete");
+        t.getActionMap().put("specDelete", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                if (tableMode) {
+                    deleteSelectedTables();
+                } else {
+                    deleteSelectedCols();
+                }
+            }
+        });
+    }
+
+    private void deleteSelectedTables() {
+        stopEdits();
+        int[] rows = tblTable.getSelectedRows();
+        if (rows.length == 0) {
+            return;
+        }
+        int cols = 0;
+        for (int r : rows) {
+            cols += tables.get(r).cols.size();
+        }
+        if (cols > 0 && javax.swing.JOptionPane.showConfirmDialog(dlg, "\ud14c\uc774\ube14 " + rows.length + "\uac1c\uc640 \uadf8 \uceec\ub7fc \uba85\uc138 " + cols
+                + "\uac1c\ub97c \uc9c0\uc6b8\uae4c\uc694?", "\uc120\ud0dd \uc0ad\uc81c", javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION) {
+            return;
+        }
+        for (int i = rows.length - 1; i >= 0; i--) {
+            tables.remove(rows[i]);
+        }
+        tblTable.clearSelection();
+        refreshAll(null);
+    }
+
+    private void deleteSelectedCols() {
+        stopEdits();
+        Tbl t = selectedTable();
+        if (t == null) {
+            return;
+        }
+        int[] rows = colTable.getSelectedRows();
+        for (int i = rows.length - 1; i >= 0; i--) {
+            t.cols.remove(rows[i]);
+        }
+        refreshAll(t);
+    }
+
+    private static String clipboardText() {
+        try {
+            Object o = Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
+            return o == null ? "" : o.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private void importFromSql() {
+        stopEdits();
+        String sql = sqlSource == null ? "" : sqlSource.getText();
+        if (sql.trim().isEmpty()) {
+            status.setText("\uc785\ub825 \ucc3d\uc5d0 SQL \uc774 \uc5c6\uc2b5\ub2c8\ub2e4.");
+            return;
+        }
+        Map<String, Set<String>> found = harvest(sql);
+        int nt = 0;
+        int nc = 0;
+        Tbl firstNew = null;
+        for (Map.Entry<String, Set<String>> e : found.entrySet()) {
+            boolean had = findTable(e.getKey()) != null;
+            Tbl t = getOrAddTable(e.getKey());
+            if (!had) {
+                nt++;
+                if (firstNew == null) {
+                    firstNew = t;
+                }
+            }
+            for (String c : e.getValue()) {
+                if (upsertCol(t, c, "") == 1) {
+                    nc++;
+                }
+            }
+        }
+        refreshAll(firstNew != null ? firstNew : selectedTable());
+        status.setText(found.isEmpty() ? "SQL \uc5d0\uc11c \ud14c\uc774\ube14\uc744 \ucc3e\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4(\ubb38\ubc95 \uc624\ub958\uac00 \uc788\uc73c\uba74 \uba3c\uc800 \uace0\uccd0 \uc8fc\uc138\uc694)."
+                : "\ucffc\ub9ac\uc5d0\uc11c \ud14c\uc774\ube14 " + nt + "\uac1c, \uceec\ub7fc " + nc + "\uac1c\ub97c \uc0c8\ub85c \ub4f1\ub85d\ud588\uc2b5\ub2c8\ub2e4. \uc124\uba85 \uce78\ub9cc \ucc44\uc6b0\uba74 \ub429\ub2c8\ub2e4.");
+    }
+
+    private void importFile() {
+        stopEdits();
+        JFileChooser fc = new JFileChooser();
+        if (fc.showOpenDialog(dlg) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File f = fc.getSelectedFile();
+        try {
+            TableSpec s = TableSpec.fromFile(f, "UTF-8");
+            int n = 0;
+            for (String[] r : s.toRows()) {
+                addRow(r[0], r[1], r[2]);
+                n++;
+            }
+            refreshAll(selectedTable());
+            StringBuilder msg = new StringBuilder(f.getName() + "\uc5d0\uc11c " + n + "\ud589\uc744 \ubd88\ub7ec\uc654\uc2b5\ub2c8\ub2e4.");
+            for (String w : s.getWarnings()) {
+                msg.append(" / ").append(w);
+            }
+            status.setText(msg.toString());
+        } catch (Exception ex) {
+            status.setText("\uba85\uc138 \ubd88\ub7ec\uc624\uae30 \uc2e4\ud328: " + ex.getMessage());
+        }
+    }
+
+    // ---- 붙여넣기 미리보기 창 ----
+
+    private void openPaste(final boolean tableMode, String initial) {
+        stopEdits();
+        final Tbl target = selectedTable();
+        final JDialog pd = new JDialog(dlg, tableMode ? "\ud14c\uc774\ube14 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30" : "\uceec\ub7fc \uba85\uc138 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30",
+                java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        pd.setLayout(new BorderLayout(6, 6));
+        final JTextArea ta = new JTextArea(initial == null ? "" : initial, 8, 60);
+        ta.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, 12));
+        final DefaultTableModel pm = new DefaultTableModel();
+        final JTable pt = new JTable(pm);
+        pt.setEnabled(false);
+        final JComboBox<String> tableCb = new JComboBox<String>();
+        final JComboBox<String> colCb = new JComboBox<String>();
+        final JComboBox<String> descCb = new JComboBox<String>();
+        final JCheckBox headerCk = new JCheckBox("\uccab \uc904\uc740 \uc81c\ubaa9\uc904(\uac74\ub108\ub700)");
+        final JLabel info = new JLabel(" ");
+        final JButton ok = new JButton("\uc801\uc6a9");
+        final List<List<String[]>> holder = new ArrayList<List<String[]>>();
+        holder.add(new ArrayList<String[]>());
+        final boolean[] updating = {false};
+
+        final Runnable preview = new Runnable() {
+            public void run() {
+                List<String[]> rows = holder.get(0);
+                int ti = tableMode ? -1 : tableCb.getSelectedIndex() - 1;
+                int ci = colCb.getSelectedIndex();
+                int di = descCb.getSelectedIndex() - 1;
+                int start = headerCk.isSelected() ? 1 : 0;
+                int n = 0;
+                Set<String> newTables = new HashSet<String>();
+                for (int i = start; i < rows.size(); i++) {
+                    String[] r = rows.get(i);
+                    if (ci >= 0 && ci < r.length && !r[ci].isEmpty()) {
+                        n++;
+                        if (ti >= 0 && ti < r.length && !r[ti].isEmpty() && findTable(r[ti]) == null) {
+                            newTables.add(normName(r[ti]));
+                        }
+                    }
+                }
+                String where;
+                if (tableMode) {
+                    where = "\ud14c\uc774\ube14 " + n + "\uac1c \ub4f1\ub85d/\uac31\uc2e0";
+                } else if (ti >= 0) {
+                    where = "\uceec\ub7fc " + n + "\uac1c (\uc0c8 \ud14c\uc774\ube14 " + newTables.size() + "\uac1c \uc790\ub3d9 \ub4f1\ub85d)";
+                } else if (target != null) {
+                    where = target.name + " \uc5d0 \uceec\ub7fc " + n + "\uac1c";
+                } else {
+                    where = "\uc67c\ucabd\uc5d0\uc11c \ud14c\uc774\ube14\uc744 \uba3c\uc800 \uc120\ud0dd\ud558\uac70\ub098 \u2018\ud14c\uc774\ube14\uba85 \uc5f4\u2019\uc744 \uc9c0\uc815\ud558\uc138\uc694";
+                }
+                info.setText(where + (di < 0 ? " \u00b7 \uc124\uba85 \uc5c6\uc774" : ""));
+                ok.setEnabled(n > 0 && (tableMode || ti >= 0 || target != null));
+            }
+        };
+        final Runnable reparse = new Runnable() {
+            public void run() {
+                updating[0] = true;
+                List<String[]> rows = splitCells(ta.getText());
+                holder.set(0, rows);
+                int width = 0;
+                for (String[] r : rows) {
+                    width = Math.max(width, r.length);
+                }
+                String[] heads = new String[width];
+                for (int j = 0; j < width; j++) {
+                    heads[j] = (j + 1) + "\uc5f4";
+                }
+                pm.setColumnIdentifiers(heads);
+                pm.setRowCount(0);
+                for (int i = 0; i < rows.size() && i < 200; i++) {
+                    pm.addRow(rows.get(i));
+                }
+                tableCb.removeAllItems();
+                colCb.removeAllItems();
+                descCb.removeAllItems();
+                tableCb.addItem(target != null ? "(\uc5c6\uc74c: \uc120\ud0dd\ud55c \ud14c\uc774\ube14 " + target.name + " \uc5d0 \ub123\uae30)" : "(\uc5c6\uc74c)");
+                descCb.addItem("(\uc5c6\uc74c)");
+                for (int j = 0; j < width; j++) {
+                    tableCb.addItem(heads[j]);
+                    colCb.addItem(heads[j]);
+                    descCb.addItem(heads[j]);
+                }
+                Guess g = guess(rows, tableMode);
+                if (width > 0) {
+                    tableCb.setSelectedIndex(g.table + 1);
+                    colCb.setSelectedIndex(Math.min(g.col, width - 1));
+                    descCb.setSelectedIndex(g.desc + 1);
+                }
+                headerCk.setSelected(g.header);
+                updating[0] = false;
+                preview.run();
+            }
+        };
+        ta.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) {
+                javax.swing.SwingUtilities.invokeLater(reparse);
+            }
+
+            public void removeUpdate(DocumentEvent e) {
+                javax.swing.SwingUtilities.invokeLater(reparse);
+            }
+
+            public void changedUpdate(DocumentEvent e) {
+            }
+        });
+        ActionListener onCombo = new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                if (!updating[0]) {
+                    preview.run();
+                }
+            }
+        };
+        tableCb.addActionListener(onCombo);
+        colCb.addActionListener(onCombo);
+        descCb.addActionListener(onCombo);
+        headerCk.addActionListener(onCombo);
+
+        JPanel top = new JPanel(new BorderLayout(4, 4));
+        top.setBorder(BorderFactory.createEmptyBorder(6, 8, 0, 8));
+        top.add(new JLabel("<html>\uc5d1\uc140\u00b7\uba85\uc138\uc11c\u00b7\ud14d\uc2a4\ud2b8\uc5d0\uc11c \ubcf5\uc0ac\ud55c \uc5ec\ub7ec \uc904\uc744 \uc544\ub798\uc5d0 \ubd99\uc5ec\ub123\uc73c\uc138\uc694(\ud0ed\u00b7\uc27c\ud45c\u00b7\uacf5\ubc31 \uad6c\ubd84). "
+                + "\uc5f4 \uc9c0\uc815\uc740 \uc790\ub3d9\uc73c\ub85c \ucd94\uce21\ud558\uba70, \uc544\ub798\uc5d0\uc11c \ubc14\uafc0 \uc218 \uc788\uc2b5\ub2c8\ub2e4.</html>"), BorderLayout.NORTH);
+        top.add(new JScrollPane(ta), BorderLayout.CENTER);
+        pd.add(top, BorderLayout.NORTH);
+        JScrollPane psp = new JScrollPane(pt);
+        psp.setPreferredSize(new Dimension(700, 200));
+        psp.setBorder(BorderFactory.createTitledBorder("\ubbf8\ub9ac\ubcf4\uae30"));
+        pd.add(psp, BorderLayout.CENTER);
+
+        JPanel bottom = new JPanel(new BorderLayout());
+        JPanel opts = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        if (!tableMode) {
+            opts.add(new JLabel("\ud14c\uc774\ube14\uba85 \uc5f4:"));
+            opts.add(tableCb);
+        }
+        opts.add(new JLabel(tableMode ? "\ud14c\uc774\ube14\uba85 \uc5f4:" : "\uceec\ub7fc\uba85 \uc5f4:"));
+        opts.add(colCb);
+        opts.add(new JLabel(tableMode ? "\ud14c\uc774\ube14 \uc124\uba85 \uc5f4:" : "\uc124\uba85 \uc5f4:"));
+        opts.add(descCb);
+        opts.add(headerCk);
+        bottom.add(opts, BorderLayout.NORTH);
+        info.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+        bottom.add(info, BorderLayout.CENTER);
+        JPanel bb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 6));
+        JButton cancel = new JButton("\ucde8\uc18c");
+        cancel.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                pd.dispose();
+            }
+        });
+        ok.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                Guess g = new Guess();
+                g.table = tableMode ? -1 : tableCb.getSelectedIndex() - 1;
+                g.col = colCb.getSelectedIndex();
+                g.desc = descCb.getSelectedIndex() - 1;
+                g.header = headerCk.isSelected();
+                int[] c = apply(holder.get(0), g, tableMode, target);
+                pd.dispose();
+                Tbl sel = target;
+                if (tableMode && !tables.isEmpty() && sel == null) {
+                    sel = tables.get(0);
+                }
+                refreshAll(sel);
+                status.setText("\ubd99\uc5ec\ub123\uae30 \uc644\ub8cc: \ud14c\uc774\ube14 " + c[0] + "\uac1c \ucd94\uac00, \uceec\ub7fc " + c[1] + "\uac1c \ucd94\uac00, " + c[2] + "\uac1c \uc124\uba85 \uac31\uc2e0.");
+            }
+        });
+        bb.add(ok);
+        bb.add(cancel);
+        bottom.add(bb, BorderLayout.EAST);
+        pd.add(bottom, BorderLayout.SOUTH);
+        pd.getRootPane().setDefaultButton(ok);
+
+        reparse.run();
+        pd.pack();
+        pd.setLocationRelativeTo(dlg);
+        pd.setVisible(true);
+    }
+}
