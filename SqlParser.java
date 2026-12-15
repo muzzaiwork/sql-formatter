@@ -1600,6 +1600,9 @@ public class SqlParser {
                 continue;
             }
             SqlTokenizer.Token t = ((TokNode) ps.get(i)).tok, n = ((TokNode) ps.get(i + 1)).tok;
+            if (checkAdjacentValues(t, n)) {
+                return;
+            }
             if (t.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(t.text)
                     && n.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(n.text)) {
                 error(t, "\uBE44\uAD50 \uC5F0\uC0B0\uC790 '" + t.text + "' \uB4A4\uC5D0 \uAC12\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
@@ -1612,6 +1615,21 @@ public class SqlParser {
         }
     }
 
+    /** 값 토큰(숫자, 문자열, 바인드 :x #x#) 인지. $x$ 는 무엇으로든 바뀔 수 있어 제외. */
+    private static boolean isValueTok(SqlTokenizer.Token t) {
+        return t != null && (t.type == SqlTokenizer.Type.NUMBER || t.type == SqlTokenizer.Type.STRING
+                || (t.type == SqlTokenizer.Type.BIND && !t.text.startsWith("$")));
+    }
+
+    /** 값 두 개가 연산자 없이 붙어 있으면(예: a &gt; :b 0, a = 1 2) 오류. 오라클에서 항상 문법 오류다. */
+    private boolean checkAdjacentValues(SqlTokenizer.Token t, SqlTokenizer.Token n) {
+        if (isValueTok(t) && isValueTok(n)) {
+            error(n, "\uAC12 '" + t.text + "' \uC640 '" + n.text + "' \uC0AC\uC774\uC5D0 \uC5F0\uC0B0\uC790\uB098 AND/OR \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+            return true;
+        }
+        return false;
+    }
+
     private void checkCondition(Expr e, SqlTokenizer.Token kw) {
         List<Node> ps = e.parts;
         for (int i = 0; i < ps.size(); i++) {
@@ -1621,6 +1639,9 @@ public class SqlParser {
             SqlTokenizer.Token t = ((TokNode) ps.get(i)).tok;
             SqlTokenizer.Token next = i + 1 < ps.size() && ps.get(i + 1) instanceof TokNode ? ((TokNode) ps.get(i + 1)).tok : null;
             boolean isLast = i == ps.size() - 1;
+            if (checkAdjacentValues(t, next)) {
+                continue;
+            }
             if (t.type == SqlTokenizer.Type.COMMA) {
                 error(t, kw.display() + " \uC870\uAC74 \uC548\uC5D0 \uC27C\uD45C(,)\uAC00 \uC788\uC2B5\uB2C8\uB2E4. AND/OR \uAC00 \uBE60\uC84C\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694.");
             } else if (t.is("AND") || t.is("OR")) {

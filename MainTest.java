@@ -50,6 +50,19 @@ public class MainTest {
         check("iBatis \uD310\uBCC4/\uCD94\uC801", rep.ibatis && rep.verified && rep.text.contains("\uC6D0\uCC9C: T.X"));
         System.out.println(rep.text);
 
+        // iBatis: isEmpty/isNotEmpty 가 나란히 있으면 축약 쿼리에는 값이 있는 쪽만 들어간다 (둘 다 넣으면 ":minBal 0")
+        rep = SqlFormatterMain.process("<select id=\"y\">select v.amt, v.nm from tb_v v where v.amt &gt; "
+                + "<isNotEmpty property=\"m\">#m#</isNotEmpty><isEmpty property=\"m\">0</isEmpty></select>",
+                null, java.util.Arrays.asList("amt"));
+        String ex = rep.traceExtracts.isEmpty() ? "" : rep.traceExtracts.get(0);
+        check("iBatis \uBC30\uD0C0 \uD0DC\uADF8 \uD55C\uCABD\uB9CC", ex.contains("WHERE V.AMT > :m\n") && !ex.contains(":m 0")
+                && !ex.contains("V.NM"));
+        // iBatis: 정렬 선택 isEqual 여러 개도 하나만 (ORDER BY 가 겹쳐 깨지지 않게)
+        rep = SqlFormatterMain.process("<select id=\"z\">select a.amt from tb_a a <isEqual property=\"s\" compareValue=\"1\">"
+                + "order by a.amt</isEqual><isEqual property=\"s\" compareValue=\"2\">order by a.dt</isEqual></select>",
+                null, java.util.Arrays.asList("amt"));
+        check("iBatis isEqual \uC815\uB82C \uC120\uD0DD", !rep.traceExtracts.isEmpty());
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

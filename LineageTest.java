@@ -143,6 +143,27 @@ public class LineageTest {
         r = trace("select id from t where a &lt; 1 and b &gt;= 2", "id", null);
         check("\uC5D4\uD2F0\uD2F0 \uBCC0\uD658", r.executable != null && r.executable.contains("A < 1") && r.executable.contains("B >= 2"));
 
+        // ---- INSERT ... SELECT: 대상 컬럼은 INSERT 컬럼 목록의 위치로 SELECT 항목과 짝짓는다
+        r = trace("insert into s (dt, br, cnt, tot) select #d#, a.br, count(*), sum(a.bal) from t a group by a.br", "tot", null);
+        check("INSERT \uB300\uC0C1 \uCEEC\uB7FC \uC704\uCE58 \uB9E4\uD551", r.message == null && r.insertNote != null
+                && r.executable != null && r.executable.startsWith("SELECT SUM(A.BAL)\n") && reparseOk(r.executable));
+        // ---- X.* 를 꺼내는 인라인 뷰: 안 쓰이는 스칼라 컬럼과 안쪽 컬럼도 뺀다
+        r = trace("select v.b from (select t.*, (select count(*) from u where u.k = t.k) c from (select x.k, sum(x.b) b, max(x.d) d"
+                + " from x group by x.k) t) v", "b", null);
+        check("T.* \uC544\uB798 \uCEEC\uB7FC \uC904\uC774\uAE30", r.executable != null && !r.executable.contains("COUNT(*)")
+                && !r.executable.contains("MAX(X.D)") && !r.executable.contains("X.K\n") && r.executable.contains("GROUP BY X.K")
+                && reparseOk(r.executable));
+        // ---- 위치로 쓰이는 * (IN 서브쿼리) / DISTINCT / UNION 은 줄이지 않는다
+        r = trace("select v.a from (select distinct w.* from (select x.a, x.b from x) w) v", "a", null);
+        check("DISTINCT w.* \uC720\uC9C0", r.executable != null && r.executable.contains("X.B"));
+        r = trace("select v.a from (select w.* from (select x.a, x.b from x) w union all select y.a, y.b from y) v", "a", null);
+        check("UNION \uAC08\uB798 w.* \uC720\uC9C0", r.executable != null && r.executable.contains("X.B"));
+        // ---- $치환$ 이 있으면 인라인 뷰 컬럼을 줄이지 않는다 (어느 컬럼이든 될 수 있음)
+        r = trace("select v.a from (select x.a, x.b from x order by $sortCol$) v", "a", null);
+        check("$\uCE58\uD658$ \uC788\uC73C\uBA74 \uC720\uC9C0", r.executable != null && r.executable.contains("X.B"));
+        r = trace("select v.a from (select x.a, x.b from tb_log_$ym$ x) v", "a", null);
+        check("\uD14C\uC774\uBE14\uBA85 $\uCE58\uD658$ \uC740 \uBB34\uAD00", r.executable != null && !r.executable.contains("X.B"));
+
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

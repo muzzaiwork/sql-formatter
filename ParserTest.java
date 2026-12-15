@@ -75,6 +75,11 @@ public class ParserTest {
         expectError("select a from t where a = and b = 1", 1, 25, "\uB4A4\uC5D0 \uAC12\uC774 \uC5C6\uC2B5\uB2C8\uB2E4");
         expectError("select case when a = 1 then 'x' from t", 1, 8, "END");
         expectError("select a from t left join u where a = 1", 1, 17, "ON \uC870\uAC74");
+        // 값 두 개가 연산자 없이 붙음 (iBatis isEmpty/isNotEmpty 를 함께 펼친 결과 등)
+        expectError("select a from t where a > :b 0", 1, 30, "\uC5F0\uC0B0\uC790\uB098 AND/OR");
+        expectError("select a from t where a = 1 2", 1, 29, "\uC5F0\uC0B0\uC790\uB098 AND/OR");
+        check("ESCAPE/DATE/INTERVAL \uB9AC\uD130\uB7F4\uC740 \uC624\uB958 \uC544\uB2D8",
+                parseOne("select a from t where a like 'x%' escape '\\' and d > date '2020-01-01' and i < interval '1' day") != null);
 
         System.out.println("ParserTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {

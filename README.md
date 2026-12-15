@@ -104,6 +104,10 @@ java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [-spec 명세.csv] [-tra
 - SQL 파일을 주지 않으면 표준 입력에서 읽습니다.
 - `-trace` 는 여러 번 줄 수 있습니다. `X.SAL_GRADE` 처럼 별칭을 붙여도 됩니다.
 - 추적 결과 끝의 **영향 요소만 남긴 쿼리(축약 · 그대로 실행 가능)** 는 추적 컬럼 값과 행(건수)에 영향을 주는 FROM/JOIN/WHERE/GROUP BY 와 WITH·인라인 뷰 구조를 유지한 채, 쓰이지 않는 컬럼·WITH 항목과 최종 ORDER BY 만 뺀 완결된 쿼리라 그대로 실행할 수 있습니다. DISTINCT·UNION(중복 제거)·FETCH 처럼 컬럼을 줄이면 결과가 바뀔 수 있는 경우에는 결과 컬럼을 그대로 두고 쿼리 위 주석으로 이유를 밝힙니다. GUI 에서는 추적 컬럼을 넣으면 결과 창에 이 쿼리가 나옵니다.
+  - iBatis 는 동적 태그를 모두 참으로 펼쳐 추적하되, 동시에 참일 수 없는 태그(`isEmpty`/`isNotEmpty`, `isNull`/`isNotNull`, 같은 property 를 다른 값과 비교하는 `isEqual` 여러 개)는 한쪽만 넣어 축약 쿼리가 깨지지 않게 합니다.
+  - `INSERT INTO t (a, b, c) SELECT ...` 는 INSERT 컬럼 이름(예: `c`)으로 추적할 수 있습니다. SELECT 의 같은 위치 항목과 짝지어 SELECT 부분만 남깁니다.
+  - 인라인 뷰가 `X.*` 로 안쪽 컬럼을 꺼내도 바깥에서 이름으로만 쓰이면 안 쓰이는 컬럼을 뺍니다. 위치로 쓰이는 경우(`IN (SELECT * ...)`, UNION 갈래, DISTINCT)는 그대로 둡니다.
+  - 컬럼 자리에 `$치환$` 이 있으면(예: `ORDER BY $sortCol$`) 어느 컬럼을 가리킬지 몰라 인라인 뷰·WITH 컬럼을 줄이지 않고 주석으로 알립니다. `FROM tb_log_$ym$` 처럼 테이블 이름 자리의 `$치환$` 은 상관없습니다.
 - `-analyze` 를 주면 끝에 **[구조·조인 분석]** 을 붙입니다: 블록 트리(포매팅 결과의 행 번호 포함), 블록별 조인 요약표, 조인 위험(카테시안 곱 의심, (+) 누락, LEFT JOIN 을 WHERE 에서 걸러 INNER 가 되는 경우, ON 에 조인 대상 컬럼 없음). 자세한 규칙은 [GUI 설명서 6장](docs/GUI_GUIDE.md#6-구조조인-분석).
 - 오류가 있으면 종료 코드 2 로 끝납니다.
 

@@ -1527,6 +1527,64 @@ public class IbatisFormatter {
         }
     }
 
+    /** 펼칠 때 서로 배타적인 태그(isEmpty/isNotEmpty 등) 때문에 한쪽을 뺀 곳이 있으면 true. */
+    public static boolean hasExclusiveTwins(XNode n) {
+        for (XNode c : n.children) {
+            if (hasPositiveTwin(n, c) || hasExclusiveTwins(c)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static final Map<String, String> NEGATIVE_TWIN = new HashMap<String, String>();
+    static {
+        NEGATIVE_TWIN.put("isEmpty", "isNotEmpty");
+        NEGATIVE_TWIN.put("isNull", "isNotNull");
+        NEGATIVE_TWIN.put("isNotEqual", "isEqual");
+        NEGATIVE_TWIN.put("isNotPropertyAvailable", "isPropertyAvailable");
+        NEGATIVE_TWIN.put("isNotParameterPresent", "isParameterPresent");
+    }
+
+    /**
+     * 부정 조건 태그(isEmpty 등) c 와 짝이 되는 긍정 태그(isNotEmpty 등)가 같은 부모 안에
+     * 같은 property(isEqual 은 compareValue/compareProperty 까지)로 있으면 true.
+     * 둘은 동시에 참일 수 없으므로 "모두 참" 펼침에서는 긍정 쪽만 넣는다.
+     */
+    private static boolean hasPositiveTwin(XNode parent, XNode c) {
+        if (c.kind == Kind.ELEMENT && c.name.equals("isEqual") && attr(c, "compareValue") != null) {
+            // 같은 property 를 서로 다른 값과 비교하는 isEqual 이 앞에 있으면 둘 중 첫 번째만 넣는다
+            for (XNode o : parent.children) {
+                if (o == c) {
+                    break;
+                }
+                if (o.kind == Kind.ELEMENT && o.name.equals("isEqual") && attr(o, "compareValue") != null
+                        && same(attr(o, "property"), attr(c, "property"))
+                        && !attr(o, "compareValue").equals(attr(c, "compareValue"))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (c.kind != Kind.ELEMENT || !NEGATIVE_TWIN.containsKey(c.name)) {
+            return false;
+        }
+        String pos = NEGATIVE_TWIN.get(c.name);
+        for (XNode o : parent.children) {
+            if (o != c && o.kind == Kind.ELEMENT && pos.equals(o.name)
+                    && same(attr(o, "property"), attr(c, "property"))
+                    && same(attr(o, "compareValue"), attr(c, "compareValue"))
+                    && same(attr(o, "compareProperty"), attr(c, "compareProperty"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean same(String a, String b) {
+        return a == null ? b == null : a.equals(b);
+    }
+
     private static void expand(XNode n, StringBuilder sb, Map<String, XNode> sqls, boolean skipPrepend, int guard) {
         if (guard > 50) {
             return;
@@ -1558,6 +1616,9 @@ public class IbatisFormatter {
                 boolean firstDone = false;
                 boolean dyn = n.name.equals("dynamic") && prepend != null; // dynamic 의 prepend 가 첫 조건의 prepend 를 대신함
                 for (XNode c : n.children) {
+                    if (hasPositiveTwin(n, c)) {
+                        continue; // isEmpty 와 isNotEmpty 가 나란히 있으면 값이 있는 쪽만 넣는다 (둘 다 넣으면 SQL 이 깨짐)
+                    }
                     boolean skip = dyn && !firstDone && c.kind == Kind.ELEMENT && attr(c, "prepend") != null;
                     if (c.kind == Kind.ELEMENT && attr(c, "prepend") != null) {
                         firstDone = true;

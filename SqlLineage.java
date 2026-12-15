@@ -67,10 +67,15 @@ public class SqlLineage {
         public String executable;
         /** 축약 쿼리 앞에 붙일 설명(주석) 줄 */
         public final List<String> executableNotes = new ArrayList<String>();
+        /** INSERT ... SELECT 에서 대상 컬럼을 SELECT 항목 위치로 찾았을 때의 설명 */
+        public String insertNote;
 
         public String toText() {
             StringBuilder sb = new StringBuilder();
             sb.append("\uB300\uC0C1 \uCEEC\uB7FC: ").append(target).append('\n');
+            if (insertNote != null) {
+                sb.append(insertNote).append('\n');
+            }
             if (message != null) {
                 sb.append(message).append('\n');
                 if (!candidates.isEmpty()) {
@@ -235,6 +240,20 @@ public class SqlLineage {
                 }
             }
         }
+        if (matches.isEmpty() && st.kind == SqlParser.StmtKind.INSERT && st.insertColumns != null) {
+            // INSERT INTO t (a, b, c) SELECT ... : 대상 컬럼 이름은 INSERT 컬럼 목록에 있고 SELECT 항목과는 위치로 짝지어진다
+            List<SqlParser.Expr> cols = st.insertColumns.args;
+            for (int i = 0; i < cols.size(); i++) {
+                String n = exprFmt.renderExprText(cols.get(i)).trim();
+                n = norm(n.substring(n.lastIndexOf('.') + 1));
+                if (want.equals(n) && i < first.items.size() && cols.size() == first.items.size()) {
+                    matches.add(i);
+                    r.insertNote = "INSERT \uB300\uC0C1 \uCEEC\uB7FC " + want + " \uC740(\uB294) SELECT \uC758 " + (i + 1)
+                            + "\uBC88\uC9F8 \uD56D\uBAA9 " + exprFmt.renderExprText(first.items.get(i).expr) + " \uC5D0\uC11C \uB4E4\uC5B4\uAC11\uB2C8\uB2E4(\uC704\uCE58\uB85C \uC9DD\uC9C0\uC74C).";
+                    break;
+                }
+            }
+        }
         boolean star = hasStar(first);
         if (matches.size() > 1) {
             r.message = "\uAC19\uC740 \uC774\uB984\uC758 \uACB0\uACFC \uCEEC\uB7FC\uC774 \uC5EC\uB7EC \uAC1C\uB77C \uB300\uC0C1\uC744 \uC815\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uBCC4\uCE6D\uC744 \uB2E4\uB974\uAC8C \uD558\uAC70\uB098 \uC544\uB798 \uD6C4\uBCF4\uC5D0\uC11C \uACE8\uB77C \uC8FC\uC138\uC694.";
@@ -284,6 +303,8 @@ public class SqlLineage {
         }
         if (r.executable == null) {
             r.executableNotes.clear();
+        } else if (r.insertNote != null) {
+            r.executableNotes.add(0, r.insertNote);
         }
         return r;
     }
@@ -347,6 +368,7 @@ public class SqlLineage {
             notes.add("\ucd5c\uc885 SELECT * \ub294 \ucd94\uc801 \uceec\ub7fc " + col + " \ub9cc \uaebc\ub0b4\ub3c4\ub85d \ubc14\uafe8\uc2b5\ub2c8\ub2e4.");
         }
         pruneTop(q, idx, notes);
+        dollarBlocked = false;
         for (int round = 0; round < 100; round++) {
             List<Rel> rels = new ArrayList<Rel>();
             collectRels(q, rels);
@@ -360,6 +382,9 @@ public class SqlLineage {
             if (!changed) {
                 break;
             }
+        }
+        if (dollarBlocked) {
+            notes.add("$\uce58\ud658$ \uc774 \uc788\uc5b4 \uc778\ub77c\uc778 \ubdf0\u00b7WITH \uc758 \uceec\ub7fc\uc740 \uc904\uc774\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4($\uce58\ud658$ \uc774 \uc5b4\ub290 \uceec\ub7fc\uc744 \uac00\ub9ac\ud0ac\uc9c0 \uc54c \uc218 \uc5c6\uc74c).");
         }
         SqlParser.Statement s2 = new SqlParser.Statement();
         s2.kind = SqlParser.StmtKind.QUERY;
@@ -769,13 +794,40 @@ public class SqlLineage {
         }
     }
 
+    /** $치환$ 때문에 인라인 뷰·WITH 컬럼을 줄이지 못했으면 true (설명 주석용) */
+    private boolean dollarBlocked;
+
     /** 관계 하나를 정리했으면 true */
     private boolean pruneRel(SqlParser.QueryNode root, Rel r) {
         Set<String> words = new HashSet<String>();
         Set<String> starNames = new HashSet<String>();
         Set<SqlParser.QueryNode> starRels =
                 Collections.newSetFromMap(new IdentityHashMap<SqlParser.QueryNode, Boolean>());
+        relQueries.clear();
+        softStar.clear();
+        List<Rel> allRels = new ArrayList<Rel>();
+        collectRels(root, allRels);
+        for (Rel x : allRels) {
+            relQueries.add(x.q);
+        }
         scanQuery(root, r.q, words, starNames, starRels);
+        // X.* 를 꺼내는 인라인 뷰가 다시 위치로 쓰이면(IN 서브쿼리 등) X 도 줄일 수 없다 (전이)
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (Map.Entry<SqlParser.QueryNode, List<SqlParser.QueryNode>> e : softStar.entrySet()) {
+                if (starRels.contains(e.getKey())) {
+                    continue;
+                }
+                for (SqlParser.QueryNode consumer : e.getValue()) {
+                    if (starRels.contains(consumer)) {
+                        starRels.add(e.getKey());
+                        grew = true;
+                        break;
+                    }
+                }
+            }
+        }
         if (r.cte != null) {
             String name = SqlParser.identName(r.cte.name);
             if (!words.contains(name)) {
@@ -797,6 +849,10 @@ public class SqlLineage {
         } else if (starRels.contains(r.q)) {
             return false;
         }
+        if (words.contains("$")) {
+            dollarBlocked = true;
+            return false; // $치환$ 은 어떤 컬럼 이름이든 될 수 있어 컬럼을 줄이지 않는다
+        }
         SqlParser.QueryNode q = r.q;
         if (q.branches.isEmpty() || !plainBlocks(q) || !allUnionAll(q)) {
             return false;
@@ -804,8 +860,8 @@ public class SqlLineage {
         int n = -1;
         for (Object b : q.branches) {
             SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
-            if (hasDistinct(blk) || hasStar(blk)) {
-                return false;
+            if (hasDistinct(blk) || (hasStar(blk) && q.branches.size() != 1)) {
+                return false; // X.* 는 그대로 두고 나머지 안 쓰이는 컬럼만 뺀다(갈래가 하나일 때)
             }
             if (blk.get(SqlParser.ClauseKind.GROUP_BY) == null && anyAgg(blk.items)) {
                 return false;
@@ -824,14 +880,24 @@ public class SqlLineage {
                     collectWords(it.expr, words, null);
                 }
             }
+            // GROUP BY/HAVING 은 결과 별칭이 아니라 FROM 의 컬럼을 가리키므로(오라클 19c 까지) 남길 이유가 되지 않는다.
+            // 단 $치환$ 이 있으면 무엇이든 될 수 있어 표시만 해 둔다.
             for (SqlParser.Clause c : blk.clauses) {
                 if (c.kind == SqlParser.ClauseKind.GROUP_BY || c.kind == SqlParser.ClauseKind.HAVING) {
+                    Set<String> tmp = new HashSet<String>();
                     for (SqlParser.Item it : c.items) {
-                        collectWords(it.expr, words, null);
+                        collectWords(it.expr, tmp, null);
                     }
-                    collectWords(c.cond, words, null);
+                    collectWords(c.cond, tmp, null);
+                    if (tmp.contains("$")) {
+                        words.add("$");
+                    }
                 }
             }
+        }
+        if (words.contains("$")) {
+            dollarBlocked = true;
+            return false; // 뷰 안 ORDER BY $sortCol$ 등도 같은 이유
         }
         SqlParser.SelectBlock first = (SqlParser.SelectBlock) q.branches.get(0);
         List<Integer> keep = new ArrayList<Integer>();
@@ -876,14 +942,24 @@ public class SqlLineage {
             if (b instanceof SqlParser.GroupNode) {
                 scanQuery(((SqlParser.GroupNode) b).query, skip, words, starNames, starRels);
             } else {
-                scanBlock((SqlParser.SelectBlock) b, skip, words, starNames, starRels);
+                scanBlock((SqlParser.SelectBlock) b, skip, words, starNames, starRels, q);
             }
         }
     }
 
+    /** 컬럼을 줄일 수 있는 관계(CTE·인라인 뷰) 본문들 (pruneRel 이 매번 다시 채움) */
+    private final Set<SqlParser.QueryNode> relQueries =
+            Collections.newSetFromMap(new IdentityHashMap<SqlParser.QueryNode, Boolean>());
+    /** X.* 로 꺼내졌지만 이름으로만 쓰여 줄일 수 있는 관계 → 그것을 꺼내는 쿼리들 */
+    private final Map<SqlParser.QueryNode, List<SqlParser.QueryNode>> softStar =
+            new IdentityHashMap<SqlParser.QueryNode, List<SqlParser.QueryNode>>();
+
     private void scanBlock(SqlParser.SelectBlock b, SqlParser.QueryNode skip, Set<String> words,
-            Set<String> starNames, Set<SqlParser.QueryNode> starRels) {
+            Set<String> starNames, Set<SqlParser.QueryNode> starRels, SqlParser.QueryNode owner) {
         Scan s = new Scan(skip, words, starNames, starRels);
+        // 이 블록이 단순 인라인 뷰/CTE 본문(갈래 하나, DISTINCT·GROUP BY 없음)이면 X.* 의 컬럼은 바깥에서 이름으로만 쓰인다
+        boolean softOk = owner != null && relQueries.contains(owner) && owner.branches.size() == 1
+                && !hasDistinct(b) && b.get(SqlParser.ClauseKind.GROUP_BY) == null;
         for (SqlParser.Item it : b.items) {
             s.expr(it.expr);
             // * 또는 X.* 가 가리키는 관계는 컬럼을 줄일 수 없다
@@ -900,7 +976,16 @@ public class SqlLineage {
                                 continue;
                             }
                             if (fi.subquery != null) {
-                                starRels.add(fi.subquery);
+                                if (softOk) {
+                                    List<SqlParser.QueryNode> cs = softStar.get(fi.subquery);
+                                    if (cs == null) {
+                                        cs = new ArrayList<SqlParser.QueryNode>();
+                                        softStar.put(fi.subquery, cs);
+                                    }
+                                    cs.add(owner);
+                                } else {
+                                    starRels.add(fi.subquery);
+                                }
                             }
                             if (fi.tableName != null) {
                                 int d = fi.tableName.lastIndexOf('.');
@@ -940,7 +1025,11 @@ public class SqlLineage {
             }
             s.expr(c.cond);
             for (SqlParser.FromItem fi : c.from) {
+                boolean hadDollar = words.contains("$");
                 s.expr(fi.body);
+                if (!hadDollar && fi.kind == SqlParser.FromKind.TABLE) {
+                    words.remove("$"); // FROM tb_log_$yyyymm$ 처럼 테이블 이름 자리의 $치환$ 은 컬럼과 무관
+                }
                 s.expr(fi.on);
                 if (fi.using != null) {
                     s.node(fi.using);
@@ -975,6 +1064,9 @@ public class SqlLineage {
         void node(SqlParser.Node n) {
             if (n instanceof SqlParser.TokNode) {
                 SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+                if (t.type == SqlTokenizer.Type.BIND && t.text.startsWith("$") || t.text.indexOf('$') >= 0 && t.type == SqlTokenizer.Type.WORD && t.text.indexOf('$') != t.text.lastIndexOf('$')) {
+                    words.add("$");
+                }
                 if (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT) {
                     words.add(SqlParser.identName(t));
                     // 스키마.테이블 처럼 점이 들어간 단어 대비
@@ -1013,6 +1105,9 @@ public class SqlLineage {
                 SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
                 if (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT) {
                     words.add(SqlParser.identName(t));
+                }
+                if (t.type == SqlTokenizer.Type.BIND && t.text.startsWith("$")) {
+                    words.add("$");
                 }
             } else if (n instanceof SqlParser.GroupNode && ((SqlParser.GroupNode) n).query == null) {
                 for (SqlParser.Expr a : ((SqlParser.GroupNode) n).args) {

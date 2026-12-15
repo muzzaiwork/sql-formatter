@@ -55,7 +55,7 @@ public class SqlFormatterMain {
             }
             SqlAnalyzer.Result all = null;
             for (String[] e : IbatisFormatter.expandStatements(root)) {
-                SqlParser p = new SqlParser(SqlTokenizer.tokenize(e[1]));
+                SqlParser p = new SqlParser(SqlTokenizer.tokenize(SqlLineage.convertEntities(e[1])));
                 List<SqlParser.Statement> sts = p.parseStatements();
                 SqlAnalyzer.Result r;
                 if (p.hasErrors() || sts.isEmpty()) {
@@ -103,6 +103,7 @@ public class SqlFormatterMain {
         rep.ibatis = IbatisFormatter.isIbatis(input);
         SqlParser.Statement traceTarget = null;
         String traceNote = null;
+        boolean twinNote = false;
 
         // 2~4, 6. 오류 감지 → 포매팅(+명세 주석) → 동일성 검증
         if (rep.ibatis) {
@@ -117,7 +118,8 @@ public class SqlFormatterMain {
                 rep.analysis = analyze(rep, null, null, r.root, spec);
             }
             if (!rep.hasErrors && traceColumns != null && !traceColumns.isEmpty()) {
-                String expanded = IbatisFormatter.expandAll(r.root);
+                String expanded = SqlLineage.convertEntities(IbatisFormatter.expandAll(r.root));
+                twinNote = IbatisFormatter.hasExclusiveTwins(r.root);
                 SqlParser p = new SqlParser(SqlTokenizer.tokenize(expanded));
                 List<SqlParser.Statement> sts = p.parseStatements();
                 if (!p.hasErrors() && !sts.isEmpty()) {
@@ -170,7 +172,8 @@ public class SqlFormatterMain {
                     String ex = res.extractsOnly();
                     if (ex != null && !ex.trim().isEmpty()) {
                         rep.traceExtracts.add("-- \uCD94\uC801 \uCEEC\uB7FC: " + col.toUpperCase() + "\n"
-                                + (rep.ibatis ? "-- iBatis \ub3d9\uc801 \uc870\uac74\uc740 \ubaa8\ub450 \ucc38(\ud0dc\uadf8 \ub0b4\uc6a9\uc774 \ubaa8\ub450 \ud3ec\ud568)\uc774\ub77c\uace0 \uac00\uc815\ud588\uc2b5\ub2c8\ub2e4.\n" : "") + ex);
+                                + (rep.ibatis ? "-- iBatis \ub3d9\uc801 \uc870\uac74\uc740 \ubaa8\ub450 \ucc38(\ud0dc\uadf8 \ub0b4\uc6a9\uc774 \ubaa8\ub450 \ud3ec\ud568)\uc774\ub77c\uace0 \uac00\uc815\ud588\uc2b5\ub2c8\ub2e4.\n" : "")
+                                + (rep.ibatis && twinNote ? "-- \ub2e8, \ub3d9\uc2dc\uc5d0 \ucc38\uc77c \uc218 \uc5c6\ub294 \ud0dc\uadf8(isEmpty/isNotEmpty, \uac12\uc774 \ub2e4\ub978 isEqual)\ub294 \ud55c\ucabd(\uac12\uc774 \uc788\ub294 \ucabd\u00b7\ucc98\uc74c \uac12)\ub9cc \ub123\uc5c8\uc2b5\ub2c8\ub2e4.\n" : "") + ex);
                     }
                 }
                 rep.traces.add(sb.toString());
