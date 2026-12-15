@@ -1203,7 +1203,10 @@ public class IbatisFormatter {
             }
             j1.append(l1.get(i));
         }
-        String s2 = j1.toString().replaceAll("/\\*~C\\d+\\[\\*/", "<![CDATA[ ").replaceAll("/\\*~C\\d+\\]\\*/", " ]]>");
+        // 앞 글자에 바로 붙은 여는 표식은 한 칸 띄우고(ROWNUM<![CDATA[ 방지), 표식 둘레 공백은 한 칸으로
+        String s2 = j1.toString().replaceAll("(?<=[^\\s/])/\\*~C(\\d+)\\[", " /*~C$1[")
+                .replaceAll("/\\*~C\\d+\\[\\*/ *", "<![CDATA[ ").replaceAll(" *(?<!^)/\\*~C\\d+\\]\\*/", " ]]>")
+                .replaceAll("^/\\*~C\\d+\\]\\*/", "]]>");
         // 3) 태그 표식 → 태그 줄
         List<String> lines = new ArrayList<String>();
         List<int[]> frames = new ArrayList<int[]>(); // {id, tagCol, delta, fixed, childCol}
@@ -1214,6 +1217,7 @@ public class IbatisFormatter {
             int vis = 0;            // 표식 폭을 뺀 열
             int lineStart = -1;     // 이 줄 첫 글자 열 (원래 좌표)
             boolean textBefore = false;
+            boolean commentOnly = false; // 이 줄의 앞 내용이 SQL 주석뿐 (/* 설명 */ 다음 태그)
             boolean afterOpen = false;
             boolean afterClose = false;
             int closedCol = 0;
@@ -1260,6 +1264,9 @@ public class IbatisFormatter {
                         }
                     }
                     lines.add(spaces(Math.max(col, base)) + trimEnd(seg.substring(lead)));
+                    String st = seg.trim();
+                    commentOnly = (!textBefore || commentOnly) && st.startsWith("/*") && st.endsWith("*/")
+                            && st.indexOf("*/") == st.length() - 2;
                     textBefore = true;
                     afterOpen = false;
                     afterClose = false;
@@ -1280,7 +1287,15 @@ public class IbatisFormatter {
                 }
                 int[] top = frames.isEmpty() ? null : frames.get(frames.size() - 1);
                 int curDelta = top != null ? top[2] : delta;
-                if (op.equals("<")) {
+                if (op.equals("<") && textBefore && node.kind == Kind.ELEMENT && "include".equals(node.name)
+                        && node.selfClosing && !lines.isEmpty()) {
+                    // SELECT <include refid="cols"/> 처럼 줄 중간의 include 는 그 줄 끝에 그대로 붙인다.
+                    // include 내용이 차지하던 줄은 비워지고, 뒤따르는 ", B.BR_NM" 등은 정렬된 열에 남는다.
+                    lines.set(lines.size() - 1, trimEnd(lines.get(lines.size() - 1)) + " " + node.openTagText);
+                    frames.add(new int[]{id, -1, curDelta, 1, -1});
+                    afterOpen = false;
+                    afterClose = false;
+                } else if (op.equals("<")) {
                     int tagCol;
                     if (!textBefore && top != null && top[4] >= 0) {
                         tagCol = top[4]; // 같은 부모 아래 형제 태그는 같은 열
@@ -1288,6 +1303,8 @@ public class IbatisFormatter {
                         tagCol = top[1] + INDENT;
                     } else if (!textBefore) {
                         tagCol = vis + curDelta;
+                    } else if (commentOnly) {
+                        tagCol = lineStart + curDelta; // 주석 줄 아래, 주석과 같은 열
                     } else {
                         tagCol = lineStart + curDelta + (node.name != null && node.name.equals("include") ? 0 : INDENT);
                     }
@@ -1304,6 +1321,13 @@ public class IbatisFormatter {
                         return null;
                     }
                     frames.remove(frames.size() - 1);
+                    if (top[1] < 0) {
+                        afterOpen = false;
+                        afterClose = false;
+                        closedInclude = false;
+                        lp = m.end();
+                        continue; // 줄 중간에 붙인 include: 닫을 때 할 일이 없다
+                    }
                     if (node.kind == Kind.ELEMENT && !node.selfClosing && node.closed) {
                         lines.add(spaces(top[1]) + "</" + node.name + ">");
                     }

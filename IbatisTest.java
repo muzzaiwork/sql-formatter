@@ -128,6 +128,18 @@ public class IbatisTest {
             System.out.println(rs.output + rs.warnings);
         }
 
+        // SELECT <include/> 는 SELECT 줄 끝에 붙고 뒤 목록·절 정렬이 유지된다
+        r = new IbatisFormatter().format("<sql id=\"c\">a.x, a.y</sql><select id=\"s\">select <include refid=\"c\"/>, b.z"
+                + " from t a join u b on b.k = a.k where a.q = 1</select>");
+        check("include \uC904 \uC911\uAC04", r.verified && r.output.contains("    SELECT <include refid=\"c\"/>\n         , B.Z\n      FROM T A\n"));
+        // CDATA 비교식이 앞 단어에 붙지 않는다
+        r = new IbatisFormatter().format("<select id=\"s\">select * from (select a.x from t a) where rownum <![CDATA[<=]]> #n#</select>");
+        check("CDATA \uB744\uC5B4\uC4F0\uAE30", r.verified && r.output.contains("     WHERE ROWNUM <![CDATA[ <= ]]> #n#\n"));
+        // /* 주석 */ 다음 줄의 태그는 주석과 같은 열
+        r = new IbatisFormatter().format("<select id=\"s\">select a.x from t a where 1=1\n /* memo */\n"
+                + " <isNotEmpty prepend=\"and\" property=\"p\">a.y = #p#</isNotEmpty></select>");
+        check("\uC8FC\uC11D \uB2E4\uC74C \uD0DC\uADF8 \uC5F4", r.verified && r.output.contains("       /* memo */\n       <isNotEmpty"));
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
