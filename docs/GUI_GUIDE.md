@@ -140,7 +140,7 @@ SELECT A.EMP_ID
 - **결과 칸**에는 축약 쿼리가 나옵니다.
   - 추적한 컬럼과 상관없는 SELECT 컬럼, 쓰이지 않는 WITH 항목, 최종 ORDER BY를 뺀 완결된 쿼리입니다.
   - 행(건수)을 정하는 FROM·JOIN·WHERE·GROUP BY는 그대로 두므로, 그 컬럼의 값과 건수는 원본과 같습니다.
-  - iBatis 바인드 `#brCd#`는 `:brCd`로 바뀌어 있어서 SQL Developer나 Toad에 붙여 실행하면 값을 입력하라고 묻습니다.
+  - iBatis 바인드 `#brCd#`, `$sortCol$`와 `&lt;` 같은 표기는 입력 그대로 둡니다.
   - 무엇을 뺐는지는 쿼리 위의 `--` 주석에 적혀 있습니다.
   - iBatis 동적 조건은 모두 참, 즉 태그 안 내용이 모두 들어간 것으로 가정합니다.
 - 다시 전체 정렬 결과를 보려면 추적 컬럼 칸을 비우고 Ctrl+Enter를 누릅니다.
@@ -149,14 +149,13 @@ SELECT A.EMP_ID
 ```sql
 -- 결과 컬럼 CUST_GRADE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
--- 바인드 #이름# 은 :이름 으로 바꿨습니다. SQL Developer·Toad 에서 실행하면 값을 입력받습니다.
 WITH
 TX AS (
     SELECT T.ACCT_NO
          , SUM(T.TX_AMT) TX_SUM
       FROM TB_TX_HIST T
-     WHERE T.TX_DT BETWEEN :fromDt AND :toDt
-       AND T.TX_CD = :txCd
+     WHERE T.TX_DT BETWEEN #fromDt# AND #toDt#
+       AND T.TX_CD = #txCd#
      GROUP BY T.ACCT_NO
 )
 SELECT CASE WHEN NVL(TX.TX_SUM, 0) >= 1000000 THEN 'VIP'
@@ -167,10 +166,10 @@ SELECT CASE WHEN NVL(TX.TX_SUM, 0) >= 1000000 THEN 'VIP'
     ON C.CUST_NO = A.CUST_NO
   LEFT JOIN TX
     ON TX.ACCT_NO = A.ACCT_NO
- WHERE A.BR_CD   = :brCd
-   AND C.CUST_NM LIKE :custNm || '%'
-   AND A.ACCT_NO IN (:acctNos)
-   AND A.OPEN_DT <= :baseDt
+ WHERE A.BR_CD   = #brCd#
+   AND C.CUST_NM LIKE #custNm# || '%'
+   AND A.ACCT_NO IN (#acctNos#)
+   AND A.OPEN_DT <= #baseDt#
 ```
 
 > DISTINCT, UNION(중복 제거), FETCH FIRST처럼 컬럼을 줄이면 결과가 달라질 수 있는 쿼리는 결과 컬럼을 줄이지 않고, 그 이유를 주석으로 남깁니다.

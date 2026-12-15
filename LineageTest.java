@@ -123,10 +123,10 @@ public class LineageTest {
         r = trace("select x.a, x.b from (select * from t) x", "a", null);
         check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: * \uc778\ub77c\uc778 \ubdf0 \ubcf4\uc874", r.executable != null && r.executable.contains("(SELECT *"));
 
-        // ---- 실행용 바인드 변환
-        java.util.List<String> bn = new java.util.ArrayList<String>();
-        check("\ubc14\uc778\ub4dc \ubcc0\ud658", SqlLineage.convertBinds("SELECT A\n  FROM T\n WHERE B = #b:VARCHAR#\n   AND C IN (#list[].id#)", bn)
-                .equals("SELECT A\n  FROM T\n WHERE B = :b\n   AND C IN (:list_id)") && bn.size() == 1);
+        // ---- iBatis 바인드는 축약 쿼리에서도 입력 그대로 둔다
+        r = trace("select a from t where b = #b:VARCHAR# and c in (#list[].id#)", "a", null);
+        check("\ubc14\uc778\ub4dc \uc6d0\ubb38 \uc720\uc9c0", r.executable != null && r.executable.contains("#b:VARCHAR#")
+                && r.executable.contains("#list[].id#") && !r.executable.contains(":b"));
 
         System.out.println(trace(sql, "sal_grade", null).toText());
         // ---- 괄호로 묶인 집합 연산: 예외 없이 결과 컬럼 유지
@@ -134,14 +134,14 @@ public class LineageTest {
         check("\uAD04\uD638 \uC9D1\uD569 \uC5F0\uC0B0", r.message == null);
         r = trace("select v.a from (select a, b from t1 union all (select a, b from t2)) v", "a", null);
         check("\uAD04\uD638 \uAC08\uB798 \uC778\uB77C\uC778 \uBDF0", r.message == null && r.executable != null && reparseOk(r.executable));
-        // ---- 최종 SELECT * (페이징) 도 실행 가능한 축약 + 예약어 바인드 이름 회피
+        // ---- 최종 SELECT * (페이징) 도 축약
         r = trace("select * from (select rownum rn, a.* from (select id, nm from t where nm like #nm# || '%' order by id) a"
                 + " where rownum <= #end#) where rn > #start#", "nm", null);
         check("SELECT * \uCD95\uC57D", r.executable != null && r.executable.startsWith("SELECT NM\n")
-                && r.executable.contains(":P_end") && r.executable.contains(":P_start") && reparseOk(r.executable));
-        // ---- XML 엔티티 연산자는 실행용으로 바꾼다
+                && r.executable.contains("#end#") && r.executable.contains("#start#") && reparseOk(r.executable));
+        // ---- XML 엔티티 연산자도 입력 그대로 둔다
         r = trace("select id from t where a &lt; 1 and b &gt;= 2", "id", null);
-        check("\uC5D4\uD2F0\uD2F0 \uBCC0\uD658", r.executable != null && r.executable.contains("A < 1") && r.executable.contains("B >= 2"));
+        check("\uC5D4\uD2F0\uD2F0 \uC720\uC9C0", r.executable != null && r.executable.contains("A &lt; 1") && r.executable.contains("B &gt;= 2"));
 
         // ---- INSERT ... SELECT: 대상 컬럼은 INSERT 컬럼 목록의 위치로 SELECT 항목과 짝짓는다
         r = trace("insert into s (dt, br, cnt, tot) select #d#, a.br, count(*), sum(a.bal) from t a group by a.br", "tot", null);

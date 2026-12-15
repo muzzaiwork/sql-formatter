@@ -129,7 +129,7 @@ public class SqlLineage {
             }
             if (executable != null) {
                 // 실행 가능한 축약 쿼리는 문장 전체에 대해 하나만 만든다(UNION 갈래가 여러 개여도 한 번).
-                sb.append('\n').append("\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucffc\ub9ac(\ucd95\uc57d \u00b7 \uadf8\ub300\ub85c \uc2e4\ud589 \uac00\ub2a5):\n");
+                sb.append('\n').append("\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucffc\ub9ac(\ucd95\uc57d):\n");
                 sb.append(executableText());
             }
             return sb.toString();
@@ -401,13 +401,9 @@ public class SqlLineage {
         if (p.hasErrors() || sts.size() != 1 || sts.get(0).query == null) {
             return null;
         }
-        return convertBinds(convertEntities(text), notes);
+        return text; // iBatis 바인드(#이름#)·엔티티(&amp;lt;)는 입력 그대로 둔다
     }
 
-    /**
-     * iBatis 바인드를 실행 도구용으로 바꾼다: #empNm# → :empNm, #list[].acctNo# → :list_acctNo
-     * (SQL Developer·Toad 에서 실행하면 값을 묻는다). $치환$ 은 바꿀 수 없어 안내만 한다.
-     */
     /** iBatis XML 에서 온 &lt; &gt; &amp; 연산자를 실행할 수 있게 < > & 로 바꾼다 (문자열·주석 안은 그대로) */
     static String convertEntities(String text) {
         if (text.indexOf('&') < 0) {
@@ -426,81 +422,6 @@ public class SqlLineage {
         return sb.toString();
     }
 
-    /** 바인드 변수 이름으로 쓸 수 없는 Oracle 예약어 (ORA-01745) */
-    private static final Set<String> BIND_RESERVED = new HashSet<String>(Arrays.asList(
-            "ACCESS", "ADD", "ALL", "ALTER", "AND", "ANY", "AS", "ASC", "AUDIT", "BETWEEN", "BY", "CHAR", "CHECK",
-            "CLUSTER", "COLUMN", "COMMENT", "COMPRESS", "CONNECT", "CREATE", "CURRENT", "DATE", "DECIMAL", "DEFAULT",
-            "DELETE", "DESC", "DISTINCT", "DROP", "ELSE", "END", "EXCLUSIVE", "EXISTS", "FILE", "FLOAT", "FOR", "FROM",
-            "GRANT", "GROUP", "HAVING", "IDENTIFIED", "IMMEDIATE", "IN", "INCREMENT", "INDEX", "INITIAL", "INSERT",
-            "INTEGER", "INTERSECT", "INTO", "IS", "LEVEL", "LIKE", "LOCK", "LONG", "MAXEXTENTS", "MINUS", "MLSLABEL",
-            "MODE", "MODIFY", "NOAUDIT", "NOCOMPRESS", "NOT", "NOWAIT", "NULL", "NUMBER", "OF", "OFFLINE", "ON",
-            "ONLINE", "OPTION", "OR", "ORDER", "PCTFREE", "PRIOR", "PRIVILEGES", "PUBLIC", "RAW", "RENAME", "RESOURCE",
-            "REVOKE", "ROW", "ROWID", "ROWNUM", "ROWS", "SELECT", "SESSION", "SET", "SHARE", "SIZE", "SMALLINT",
-            "START", "SUCCESSFUL", "SYNONYM", "SYSDATE", "TABLE", "THEN", "TO", "TRIGGER", "UID", "UNION", "UNIQUE",
-            "UPDATE", "USER", "VALIDATE", "VALUES", "VARCHAR", "VARCHAR2", "VIEW", "WHENEVER", "WHERE", "WITH"));
-
-    static String convertBinds(String text, List<String> notes) {
-        if (text.indexOf('#') < 0 && text.indexOf('$') < 0) {
-            return text;
-        }
-        List<SqlTokenizer.Token> toks = new SqlTokenizer(text).run();
-        List<Integer> starts = new ArrayList<Integer>();
-        starts.add(0);
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == '\n') {
-                starts.add(i + 1);
-            }
-        }
-        StringBuilder sb = new StringBuilder(text);
-        boolean conv = false;
-        boolean dollar = false;
-        for (int i = toks.size() - 1; i >= 0; i--) {
-            SqlTokenizer.Token t = toks.get(i);
-            if (t.type != SqlTokenizer.Type.BIND) {
-                continue;
-            }
-            if (t.text.startsWith("$")) {
-                dollar = true;
-                continue;
-            }
-            if (!(t.text.length() > 2 && t.text.startsWith("#") && t.text.endsWith("#"))) {
-                continue;
-            }
-            if (t.line < 1 || t.line > starts.size()) {
-                return text;
-            }
-            int off = starts.get(t.line - 1) + t.col - 1;
-            if (off < 0 || off + t.text.length() > sb.length() || !sb.substring(off, off + t.text.length()).equals(t.text)) {
-                off = starts.get(t.line - 1) + t.col; // 열이 0부터인 경우
-                if (off + t.text.length() > sb.length() || !sb.substring(off, off + t.text.length()).equals(t.text)) {
-                    return text;
-                }
-            }
-            String name = t.text.substring(1, t.text.length() - 1);
-            int cut = name.length();
-            for (char c : new char[]{':', ','}) {
-                int k = name.indexOf(c);
-                if (k >= 0) {
-                    cut = Math.min(cut, k);
-                }
-            }
-            name = name.substring(0, cut).replace("[]", "").replaceAll("[^A-Za-z0-9_]", "_").replaceAll("^_+|_+$", "");
-            if (name.isEmpty() || Character.isDigit(name.charAt(0))) {
-                name = "P" + name;
-            } else if (BIND_RESERVED.contains(name.toUpperCase())) {
-                name = "P_" + name; // :start, :end 등 예약어 바인드 이름은 ORA-01745 가 나므로 피한다
-            }
-            sb.replace(off, off + t.text.length(), ":" + name);
-            conv = true;
-        }
-        if (conv) {
-            notes.add("\ubc14\uc778\ub4dc #\uc774\ub984# \uc740 :\uc774\ub984 \uc73c\ub85c \ubc14\uafe8\uc2b5\ub2c8\ub2e4. SQL Developer\u00b7Toad \uc5d0\uc11c \uc2e4\ud589\ud558\uba74 \uac12\uc744 \uc785\ub825\ubc1b\uc2b5\ub2c8\ub2e4.");
-        }
-        if (dollar) {
-            notes.add("$\uc774\ub984$ \uc740 \uc2e4\ud589 \uc804\uc5d0 \uc2e4\uc81c \uac12(\uceec\ub7fc\uba85\u00b7\uc815\ub82c \ubc29\ud5a5 \ub4f1)\uc73c\ub85c \uc9c1\uc811 \ubc14\uafd4 \ub123\uc5b4\uc57c \ud569\ub2c8\ub2e4.");
-        }
-        return sb.toString();
-    }
 
     private static boolean isBareStar(SqlParser.Item it) {
         return it.alias == null && it.expr.parts.size() == 1 && it.expr.parts.get(0) instanceof SqlParser.TokNode

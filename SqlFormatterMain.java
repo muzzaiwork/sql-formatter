@@ -118,7 +118,7 @@ public class SqlFormatterMain {
                 rep.analysis = analyze(rep, null, null, r.root, spec);
             }
             if (!rep.hasErrors && traceColumns != null && !traceColumns.isEmpty()) {
-                String expanded = SqlLineage.convertEntities(IbatisFormatter.expandAll(r.root));
+                String expanded = IbatisFormatter.expandAll(r.root);
                 twinNote = IbatisFormatter.hasExclusiveTwins(r.root);
                 SqlParser p = new SqlParser(SqlTokenizer.tokenize(expanded));
                 List<SqlParser.Statement> sts = p.parseStatements();
