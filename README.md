@@ -57,11 +57,26 @@ java -cp classes TokenizerTest
 
 소스에 한글 주석이 있으므로 `-encoding UTF-8` 은 꼭 넣어 주세요.
 
-## 실행
+## 실행 방식 두 가지
+
+### 1) 텍스트 붙여넣기 창 (GUI, 추천)
+
+쿼리를 붙여넣고 버튼을 누르면 바로 결과를 보여 줍니다. JDK 1.8 Swing(표준 API)만 쓰고 폐쇄망에서 동작합니다.
+
+```sh
+java -Dfile.encoding=UTF-8 -cp classes SqlFormatterGui
+```
+
+위쪽 칸에 SQL 또는 iBatis XML 을 붙여넣고 **변환**(또는 Ctrl+Enter)을 누르면 아래 칸에 결과가 나옵니다.
+추적 컬럼(쉼표로 여러 개)과 명세 파일을 함께 지정할 수 있고, **결과 복사** 버튼으로 결과를 클립보드에 담습니다.
+
+### 2) 콘솔 (CLI)
 
 ```sh
 java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [-spec 명세.csv] [-trace 컬럼]... [-encoding UTF-8] [-o 결과파일] [SQL파일]
 ```
+
+파일 없이 실행하면 표준 입력에서 읽으므로, 터미널에 쿼리를 붙여넣고 Ctrl+D(윈도우는 Ctrl+Z 후 Enter)로 변환할 수 있습니다.
 
 - SQL 파일을 주지 않으면 표준 입력에서 읽습니다.
 - `-trace` 는 여러 번 줄 수 있습니다. `X.SAL_GRADE` 처럼 별칭을 붙여도 됩니다.
