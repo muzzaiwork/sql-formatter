@@ -117,7 +117,7 @@ public class SqlFormatterGui extends JFrame {
 
         add(buildOptions(), BorderLayout.NORTH);
 
-        // \uC704: \uC785\uB825 / \uC544\uB798: (\uB85C\uADF8 + \uACB0\uACFC) \uB85C \uB098\uB208 \uCC3D
+        // 위: 입력 / 아래: (로그 + 결과) 로 나눈 창
         JPanel inPanel = titled("\uC785\uB825 (SQL \uB610\uB294 iBatis XML)", input, true);
         JPanel logPanel = titled("\uB85C\uADF8 (\uC720\uD615\u00B7\uC624\uB958\u00B7\uACBD\uACE0\u00B7\uAC80\uC99D\u00B7\uCD94\uC801)", logArea);
         JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output, true);
@@ -245,7 +245,7 @@ public class SqlFormatterGui extends JFrame {
                 openSpecEditor(specBtn);
             }
         });
-        // \uBA85\uC138\uAC00 \uBC14\uB00C\uBA74 \uBC84\uD2BC \uB77C\uBCA8\uC758 \uAC74\uC218 \uD45C\uC2DC\uB97C \uAC31\uC2E0\uD55C\uB2E4.
+        // 명세가 바뀌면 버튼 라벨의 건수 표시를 갱신한다.
         specModel.addTableModelListener(new javax.swing.event.TableModelListener() {
             public void tableChanged(javax.swing.event.TableModelEvent e) {
                 specBtn.setText(specBtnLabel());
@@ -258,7 +258,7 @@ public class SqlFormatterGui extends JFrame {
 
     private String specBtnLabel() {
         int n = nonEmptySpecRows();
-        // "\uD14C\uC774\uBE14 \uBA85\uC138 \uD3B8\uC9D1\u2026" + \uAC74\uC218
+        // "테이블 명세 편집…" + 건수
         return "\uD14C\uC774\uBE14 \uBA85\uC138 \uD3B8\uC9D1\u2026 (" + n + ")";
     }
 
@@ -689,7 +689,7 @@ public class SqlFormatterGui extends JFrame {
             output.getHighlighter().removeAllHighlights();
             highlightInput(sql, rep);
 
-            // \uB85C\uADF8 \uCC3D: \uC785\uB825 \uC720\uD615\u00B7\uC624\uB958\u00B7\uACBD\uACE0\u00B7\uAC80\uC99D \uC0C1\uD0DC + \uCEEC\uB7FC \uCD94\uC801 \uACB0\uACFC
+            // 로그 창: 입력 유형·오류·경고·검증 상태 + 컬럼 추적 결과
             StringBuilder logText = new StringBuilder(rep.log == null ? "" : rep.log);
             for (String t : rep.traces) {
                 logText.append("\n[\uCEEC\uB7FC \uCD94\uC801 \uACB0\uACFC]\n").append(t);
@@ -697,7 +697,7 @@ public class SqlFormatterGui extends JFrame {
             logArea.setText(logText.toString());
             logArea.setCaretPosition(0);
 
-            // \uACB0\uACFC \uCC3D: \uC131\uACF5 \uC2DC \uC815\uB82C\uB41C \uCFFC\uB9AC, \uC624\uB958 \uC2DC \uC6D0\uBCF8 \uCFFC\uB9AC\uB97C \uBCF4\uC5EC\uC8FC\uACE0 \uC624\uB958 \uBD80\uBD84\uC744 \uBE68\uAC04\uC0C9\uC73C\uB85C \uCE60\uD55C\uB2E4.
+            // 결과 창: 성공 시 정렬된 쿼리, 오류 시 원본 쿼리를 보여주고 오류 부분을 빨간색으로 칠한다.
             if (rep.hasErrors) {
                 output.setText(sql);
                 SqlSyntax.recolor(output);
@@ -716,10 +716,11 @@ public class SqlFormatterGui extends JFrame {
                 output.setCaretPosition(0);
                 status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).");
             } else if (!rep.traceExtracts.isEmpty()) {
-                // \uCD94\uC801 \uCEEC\uB7FC\uC774 \uC788\uC73C\uBA74 \uACB0\uACFC \uCC3D\uC5D0\uB294 '\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCD95\uC57D \uCFFC\uB9AC'\uB97C \uBCF4\uC5EC\uC900\uB2E4.
-                // (\uC804\uCCB4 \uCFFC\uB9AC\uB294 \uCD94\uC801 \uCEEC\uB7FC\uC744 \uBE44\uC6B0\uBA74 \uB2E4\uC2DC \uB098\uC628\uB2E4. \uC804\uCCB4 \uC815\uB82C\u00B7\uAC80\uC99D\uC740 \uB85C\uADF8 \uCC3D\uC5D0 \uADF8\uB300\uB85C \uC788\uB2E4.)
+                // 추적 컬럼이 있으면 결과 창에는 '영향 요소만 남긴 축약 쿼리'를 보여준다.
+                // (전체 쿼리는 추적 컬럼을 비우면 다시 나온다. 전체 정렬·검증은 로그 창에 그대로 있다.)
                 StringBuilder rb = new StringBuilder(
-                        "-- [\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCD95\uC57D \uCFFC\uB9AC] \uC804\uCCB4 \uCFFC\uB9AC\uB97C \uBCF4\uB824\uBA74 \uCD94\uC801 \uCEEC\uB7FC\uC744 \uBE44\uC6B0\uACE0 \uB2E4\uC2DC \uBCC0\uD658\uD558\uC138\uC694.\n\n");
+                        "-- [\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac] \uceec\ub7fc\ub9c8\ub2e4 \uc544\ub798 \ucffc\ub9ac\ub97c \ud558\ub098\uc529 \uadf8\ub300\ub85c \uc2e4\ud589\ud560 \uc218 \uc788\uc2b5\ub2c8\ub2e4.\n"
+                        + "-- \uc804\uccb4 \ucffc\ub9ac\ub97c \ubcf4\ub824\uba74 \ucd94\uc801 \uceec\ub7fc\uc744 \ube44\uc6b0\uace0 \ub2e4\uc2dc \ubcc0\ud658\ud558\uc138\uc694.\n\n");
                 for (String ex : rep.traceExtracts) {
                     rb.append(ex).append('\n');
                 }
@@ -740,13 +741,13 @@ public class SqlFormatterGui extends JFrame {
         }
     }
 
-    // \uBE68\uAC04\uC0C9: \uC624\uB958, \uC8FC\uD669\uC0C9: \uACBD\uACE0. \uC785\uB825\uCE78\uC5D0\uC11C \uD574\uB2F9 \uC704\uCE58\uB97C \uCE60\uD558\uACE0 \uCCAB \uC624\uB958\uB85C \uCEE4\uC11C\uB97C \uC62E\uAE34\uB2E4.
+    // 빨간색: 오류, 주황색: 경고. 입력칸에서 해당 위치를 칠하고 첫 오류로 커서를 옮긴다.
     private static final javax.swing.text.Highlighter.HighlightPainter ERR_PAINT =
             new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 150, 150));
     private static final javax.swing.text.Highlighter.HighlightPainter WARN_PAINT =
             new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 220, 140));
 
-    /** \uC785\uB825\uCE78\uC5D0\uC11C \uC624\uB958(\uBE68\uAC15)\u00B7\uACBD\uACE0(\uC8FC\uD669) \uC704\uCE58\uB97C \uCE60\uD558\uACE0 \uCCAB \uC624\uB958\uB85C \uCEE4\uC11C\uB97C \uC62E\uAE34\uB2E4. */
+    /** 입력칸에서 오류(빨강)·경고(주황) 위치를 칠하고 첫 오류로 커서를 옮긴다. */
     private void highlightInput(String sql, SqlFormatterMain.Report rep) {
         input.getHighlighter().removeAllHighlights();
         int firstErr = addHighlights(input, sql, 0, rep.issues, false);
@@ -757,8 +758,8 @@ public class SqlFormatterGui extends JFrame {
     }
 
     /**
-     * \uC8FC\uC5B4\uC9C4 \uD14D\uC2A4\uD2B8 \uC601\uC5ED\uC5D0\uC11C, base \uC624\uD504\uC14B \uB4A4\uC5D0 \uB193\uC778 sql \uC548\uC758 \uC624\uB958/\uACBD\uACE0 \uC704\uCE58\uB97C \uCE60\uD55C\uB2E4.
-     * errorsOnly \uC774\uBA74 \uC624\uB958\uB9CC \uCE60\uD55C\uB2E4. \uCCAB \uC624\uB958\uC758 (\uC601\uC5ED \uB0B4) \uC624\uD504\uC14B\uC744 \uB3CC\uB824\uC900\uB2E4(\uC5C6\uC73C\uBA74 -1).
+     * 주어진 텍스트 영역에서, base 오프셋 뒤에 놓인 sql 안의 오류/경고 위치를 칠한다.
+     * errorsOnly 이면 오류만 칠한다. 첫 오류의 (영역 내) 오프셋을 돌려준다(없으면 -1).
      */
     private int addHighlights(JTextComponent area, String sql, int base, List<SqlTokenizer.Issue> issues, boolean errorsOnly) {
         javax.swing.text.Highlighter h = area.getHighlighter();
@@ -781,7 +782,7 @@ public class SqlFormatterGui extends JFrame {
             try {
                 h.addHighlight(s, e, i.warning ? WARN_PAINT : ERR_PAINT);
             } catch (Exception ignore) {
-                // \uBC94\uC704 \uBC16\uC774\uBA74 \uD45C\uC2DC\uB9CC \uC0DD\uB7B5
+                // 범위 밖이면 표시만 생략
             }
             if (!i.warning && first < 0) {
                 first = s;
@@ -790,7 +791,7 @@ public class SqlFormatterGui extends JFrame {
         return first;
     }
 
-    /** \uC624\uB958 \uC704\uCE58\uBD80\uD130 \uAC19\uC740 \uD1A0\uD070(\uB610\uB294 \uC904 \uB05D)\uAE4C\uC9C0\uB97C \uCE60\uD560 \uB05D \uC704\uCE58 */
+    /** 오류 위치부터 같은 토큰(또는 줄 끝)까지를 칠할 끝 위치 */
     private static int highlightEnd(String sql, int off) {
         if (off >= sql.length()) {
             return off + 1;
@@ -806,7 +807,7 @@ public class SqlFormatterGui extends JFrame {
         return off + 1; // \uAD04\uD638/\uC27C\uD45C/\uC5F0\uC0B0\uC790 \uB4F1\uC740 \uD55C \uAE00\uC790\uB9CC
     }
 
-    /** (line, col) \u2192 \uC785\uB825 \uBB38\uC790\uC5F4\uC758 \uC624\uD504\uC14B. \uC904\uBC14\uAFC8\uC740 \n \uAE30\uC900(\uD14D\uC2A4\uD2B8\uC601\uC5ED\uACFC \uB3D9\uC77C) */
+    /** (line, col) → 입력 문자열의 오프셋. 줄바꿈은 \n 기준(텍스트영역과 동일) */
     private static int offsetOf(String sql, int line, int col) {
         if (line < 1 || col < 1) {
             return -1;

@@ -1,4 +1,7 @@
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -60,6 +63,10 @@ public class SqlLineage {
         public String message;            // 찾지 못했거나 애매할 때
         public final List<String> candidates = new ArrayList<String>();
         public final List<Trace> traces = new ArrayList<Trace>();
+        /** 그대로 실행할 수 있는 축약 쿼리(문장 전체 구조 유지). 만들 수 없으면 null */
+        public String executable;
+        /** 축약 쿼리 앞에 붙일 설명(주석) 줄 */
+        public final List<String> executableNotes = new ArrayList<String>();
 
         public String toText() {
             StringBuilder sb = new StringBuilder();
@@ -108,21 +115,44 @@ public class SqlLineage {
                         sb.append(c).append('\n');
                     }
                 }
-                sb.append("\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCFFC\uB9AC(\uCD95\uC57D):\n");
-                for (String e : t.extracts) {
-                    sb.append(e).append('\n');
+                if (executable == null) {
+                    sb.append("\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCFFC\uB9AC(\uCD95\uC57D):\n");
+                    for (String e : t.extracts) {
+                        sb.append(e).append('\n');
+                    }
                 }
+            }
+            if (executable != null) {
+                // 실행 가능한 축약 쿼리는 문장 전체에 대해 하나만 만든다(UNION 갈래가 여러 개여도 한 번).
+                sb.append('\n').append("\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucffc\ub9ac(\ucd95\uc57d \u00b7 \uadf8\ub300\ub85c \uc2e4\ud589 \uac00\ub2a5):\n");
+                sb.append(executableText());
             }
             return sb.toString();
         }
 
+        /** 설명 주석 + 실행 가능한 축약 쿼리 */
+        public String executableText() {
+            if (executable == null) {
+                return "";
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String n : executableNotes) {
+                sb.append("-- ").append(n).append('\n');
+            }
+            sb.append(executable).append('\n');
+            return sb.toString();
+        }
+
         /**
-         * \uCD95\uC57D \uCFFC\uB9AC(\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCFFC\uB9AC)\uB9CC \uBAA8\uC544\uC11C \uB3CC\uB824\uC900\uB2E4. GUI \uACB0\uACFC \uCC3D\uC5D0 SQL \uB9CC \uAE54\uB054\uD788 \uBCF4\uC5EC\uC904 \uB54C \uC4F4\uB2E4.
-         * \uCD94\uC801 \uC2E4\uD328/\uC560\uB9E4(message \uAC00 \uC788\uC744 \uB54C)\uBA74 \uBE48 \uBB38\uC790\uC5F4.
+         * 축약 쿼리(영향 요소만 남긴 쿼리)만 모아서 돌려준다. GUI 결과 창에 SQL 만 깔끔히 보여줄 때 쓴다.
+         * 추적 실패/애매(message 가 있을 때)면 빈 문자열.
          */
         public String extractsOnly() {
             if (message != null) {
                 return "";
+            }
+            if (executable != null) {
+                return executableText();
             }
             StringBuilder sb = new StringBuilder();
             for (Trace t : traces) {
@@ -155,6 +185,7 @@ public class SqlLineage {
     private final TableSpec spec;
     private final SqlFormatter exprFmt = new SqlFormatter();
     private final SqlFormatter extractFmt;
+    private final SqlFormatter execFmt;
     private int guard; // 순환 방지
 
     public SqlLineage(TableSpec spec) {
@@ -163,6 +194,9 @@ public class SqlLineage {
         o.abbreviateInlineViews = true;
         o.spec = spec;
         this.extractFmt = new SqlFormatter(o);
+        SqlFormatter.Options eo = new SqlFormatter.Options();
+        eo.spec = spec;
+        this.execFmt = new SqlFormatter(eo);
     }
 
     // =====================================================================
@@ -241,7 +275,606 @@ public class SqlLineage {
             finish(t);
             r.traces.add(t);
         }
+        if (!matches.isEmpty()) {
+            r.executable = executableSlice(st, matches.get(0), want, r.executableNotes);
+            if (r.executable == null) {
+                r.executableNotes.clear();
+            }
+        }
         return r;
+    }
+
+    // =====================================================================
+    // 실행 가능한 축약 쿼리 (문장 구조를 그대로 유지하고 안 쓰이는 컬럼만 제거)
+    // =====================================================================
+
+    private static final Set<String> AGG = new HashSet<String>(Arrays.asList(
+            "COUNT", "SUM", "MAX", "MIN", "AVG", "LISTAGG", "STDDEV", "VARIANCE", "MEDIAN", "WM_CONCAT",
+            "XMLAGG", "COLLECT", "CORR", "COVAR_POP", "COVAR_SAMP", "STDDEV_POP", "STDDEV_SAMP",
+            "VAR_POP", "VAR_SAMP", "PERCENTILE_CONT", "PERCENTILE_DISC"));
+
+    /** 축약 대상 관계: WITH 의 CTE 또는 FROM 의 인라인 뷰 */
+    private static class Rel {
+        SqlParser.QueryNode ownerQuery; // CTE 가 속한 쿼리
+        SqlParser.Cte cte;
+        SqlParser.FromItem fi;
+        SqlParser.QueryNode q;
+    }
+
+    /** 원본 AST 를 건드리지 않도록 복사본에서 작업한다 (식 Expr/Item 은 공유) */
+    private final Set<SqlParser.QueryNode> owned =
+            Collections.newSetFromMap(new IdentityHashMap<SqlParser.QueryNode, Boolean>());
+
+    /**
+     * 추적 대상 결과 컬럼(첫 블록의 idx 번째 항목)만 남긴, 그대로 실행 가능한 쿼리.
+     * 행(건수)을 결정하는 FROM/JOIN/WHERE/GROUP BY/HAVING/CONNECT BY 는 그대로 두고,
+     * 결과 값에 영향이 없는 SELECT 컬럼과 최종 ORDER BY, 쓰이지 않는 WITH 만 뺀다.
+     * 만들 수 없거나 재검증에 실패하면 null.
+     */
+    private String executableSlice(SqlParser.Statement st, int idx, String col, List<String> notes) {
+        if (st == null || st.query == null) {
+            return null;
+        }
+        owned.clear();
+        SqlParser.QueryNode q = copyQuery(st.query);
+        notes.add("\uacb0\uacfc \uceec\ub7fc " + col + " \uc5d0 \uc601\ud5a5\uc774 \uc5c6\ub294 \uceec\ub7fc\uc740 \ube90\uc2b5\ub2c8\ub2e4. \ud589(\uac74\uc218)\uc744 \uc815\ud558\ub294 FROM/JOIN/WHERE/GROUP BY \ub294 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.");
+        if (st.kind != SqlParser.StmtKind.QUERY) {
+            notes.add("INSERT \ubb38\uc740 SELECT \ubd80\ubd84\ub9cc \ub0a8\uacbc\uc2b5\ub2c8\ub2e4(\uc2e4\ud589\ud574\ub3c4 \ub370\uc774\ud130\uac00 \ubc14\ub00c\uc9c0 \uc54a\uc2b5\ub2c8\ub2e4).");
+        }
+        pruneTop(q, idx, notes);
+        for (int round = 0; round < 100; round++) {
+            List<Rel> rels = new ArrayList<Rel>();
+            collectRels(q, rels);
+            boolean changed = false;
+            for (Rel r : rels) {
+                if (pruneRel(q, r)) {
+                    changed = true;
+                    break;
+                }
+            }
+            if (!changed) {
+                break;
+            }
+        }
+        SqlParser.Statement s2 = new SqlParser.Statement();
+        s2.kind = SqlParser.StmtKind.QUERY;
+        s2.query = q;
+        String text;
+        try {
+            text = execFmt.renderStatementText(s2, 0, null, null);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        // 재검증: 다시 해석해 오류가 없어야 한다
+        SqlParser p = new SqlParser(SqlTokenizer.tokenize(text));
+        List<SqlParser.Statement> sts = p.parseStatements();
+        if (p.hasErrors() || sts.size() != 1 || sts.get(0).query == null) {
+            return null;
+        }
+        return text;
+    }
+
+    private void pruneTop(SqlParser.QueryNode q, int idx, List<String> notes) {
+        String why = null;
+        if (!allUnionAll(q)) {
+            why = "\ucd5c\uc885 SELECT \uac00 UNION/MINUS/INTERSECT(\uc911\ubcf5 \uc81c\uac70)\ub77c \uceec\ub7fc\uc744 \uc904\uc774\uba74 \uacb0\uacfc\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
+        }
+        for (Object b : q.branches) {
+            if (why != null) {
+                break;
+            }
+            SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
+            if (hasDistinct(blk)) {
+                why = "\ucd5c\uc885 SELECT \uac00 DISTINCT \ub77c \uceec\ub7fc\uc744 \uc904\uc774\uba74 \uc911\ubcf5 \uc81c\uac70 \uacb0\uacfc(\uac74\uc218)\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
+            } else if (idx >= blk.items.size()) {
+                why = "UNION \ube14\ub85d\uc758 \uceec\ub7fc \uc218\uac00 \uc11c\ub85c \ub2ec\ub77c \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
+            } else if (blk.get(SqlParser.ClauseKind.GROUP_BY) == null && anyAgg(blk.items)
+                    && !containsAgg(blk.items.get(idx).expr)) {
+                why = "\uc9d1\uacc4 \ud568\uc218\uac00 \uc788\ub294 SELECT \ub77c \uceec\ub7fc\uc744 \uc904\uc774\uba74 \uac74\uc218\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
+            } else {
+                for (SqlParser.Clause c : blk.clauses) {
+                    if (c.kind == SqlParser.ClauseKind.OTHER && !c.keywords.isEmpty() && !c.keywords.get(0).is("FOR")) {
+                        why = "\ucd5c\uc885 SELECT \uc5d0 " + c.keywordText() + " \uc808\uc774 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
+                    }
+                }
+            }
+        }
+        boolean droppedOrder = false;
+        boolean droppedInto = false;
+        boolean droppedLock = false;
+        for (Object b : q.branches) {
+            SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
+            if (why == null) {
+                SqlParser.Item keep = blk.items.get(idx);
+                blk.items.clear();
+                blk.items.add(keep);
+            }
+            for (int i = blk.clauses.size() - 1; i >= 0; i--) {
+                SqlParser.Clause c = blk.clauses.get(i);
+                if (c.kind == SqlParser.ClauseKind.INTO) {
+                    blk.clauses.remove(i);
+                    droppedInto = true;
+                } else if (c.kind == SqlParser.ClauseKind.OTHER && !c.keywords.isEmpty() && c.keywords.get(0).is("FOR")) {
+                    blk.clauses.remove(i);
+                    droppedLock = true;
+                } else if (why == null && c.kind == SqlParser.ClauseKind.ORDER_BY) {
+                    blk.clauses.remove(i);
+                    droppedOrder = true;
+                }
+            }
+        }
+        if (why != null) {
+            notes.add(why);
+        }
+        if (droppedOrder) {
+            notes.add("\ucd5c\uc885 ORDER BY \ub294 \uac12\uc5d0 \uc601\ud5a5\uc774 \uc5c6\uc5b4 \ube90\uc2b5\ub2c8\ub2e4(\ud589 \uc21c\uc11c\ub9cc \ub2e4\ub97c \uc218 \uc788\uc2b5\ub2c8\ub2e4).");
+        }
+        if (droppedInto) {
+            notes.add("INTO \uc808\uc740 \ub2e8\ub3c5 \uc2e4\ud589\uc744 \uc704\ud574 \ube90\uc2b5\ub2c8\ub2e4.");
+        }
+        if (droppedLock) {
+            notes.add("FOR UPDATE \ub294 \uc2e4\ud589 \uc2dc \uc7a0\uae08\uc774 \uac78\ub9ac\uc9c0 \uc54a\ub3c4\ub85d \ube90\uc2b5\ub2c8\ub2e4.");
+        }
+    }
+
+    /** 집합 연산이 모두 UNION ALL 이고 모든 갈래가 괄호 없는 SELECT 블록인지 */
+    private static boolean allUnionAll(SqlParser.QueryNode q) {
+        for (List<SqlTokenizer.Token> op : q.setOps) {
+            if (op.size() != 2 || !op.get(0).is("UNION") || !op.get(1).is("ALL")) {
+                return false;
+            }
+        }
+        for (Object b : q.branches) {
+            if (!(b instanceof SqlParser.SelectBlock)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean anyAgg(List<SqlParser.Item> items) {
+        for (SqlParser.Item it : items) {
+            if (containsAgg(it.expr)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 분석 함수(OVER)가 아닌 집계 함수 호출이 있는지 (서브쿼리 안은 보지 않음) */
+    private static boolean containsAgg(SqlParser.Expr e) {
+        if (e == null) {
+            return false;
+        }
+        List<SqlParser.Node> ps = e.parts;
+        for (int i = 0; i < ps.size(); i++) {
+            SqlParser.Node n = ps.get(i);
+            if (n instanceof SqlParser.GroupNode) {
+                SqlParser.GroupNode g = (SqlParser.GroupNode) n;
+                if (g.functionCall && g.functionName != null && AGG.contains(g.functionName)) {
+                    boolean analytic = false;
+                    for (int j = i + 1; j < ps.size() && j <= i + 3; j++) {
+                        if (ps.get(j) instanceof SqlParser.TokNode && ((SqlParser.TokNode) ps.get(j)).tok.is("OVER")) {
+                            analytic = true;
+                        }
+                    }
+                    if (!analytic) {
+                        return true;
+                    }
+                }
+                if (g.query == null) {
+                    for (SqlParser.Expr a : g.args) {
+                        if (containsAgg(a)) {
+                            return true;
+                        }
+                    }
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                if (containsAgg(c.subject) || containsAgg(c.elseExpr)) {
+                    return true;
+                }
+                for (SqlParser.When w : c.whens) {
+                    if (containsAgg(w.cond) || containsAgg(w.result)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // --- 복사 ---
+
+    private SqlParser.QueryNode copyQuery(SqlParser.QueryNode q) {
+        SqlParser.QueryNode c = new SqlParser.QueryNode();
+        owned.add(c);
+        if (q.with != null) {
+            SqlParser.WithClause w = new SqlParser.WithClause();
+            w.withTok = q.with.withTok;
+            for (SqlParser.Cte e : q.with.ctes) {
+                SqlParser.Cte n = new SqlParser.Cte();
+                n.comma = e.comma;
+                n.name = e.name;
+                n.columns = e.columns;
+                n.asTok = e.asTok;
+                n.body = e.body == null ? null : copyGroup(e.body);
+                w.ctes.add(n);
+            }
+            c.with = w;
+        }
+        for (Object b : q.branches) {
+            c.branches.add(b instanceof SqlParser.SelectBlock ? copyBlock((SqlParser.SelectBlock) b)
+                    : copyGroup((SqlParser.GroupNode) b));
+        }
+        c.setOps.addAll(q.setOps);
+        return c;
+    }
+
+    private SqlParser.GroupNode copyGroup(SqlParser.GroupNode g) {
+        SqlParser.GroupNode c = new SqlParser.GroupNode();
+        c.open = g.open;
+        c.close = g.close;
+        c.query = g.query == null ? null : copyQuery(g.query);
+        c.args.addAll(g.args);
+        c.commas.addAll(g.commas);
+        c.functionCall = g.functionCall;
+        c.functionName = g.functionName;
+        return c;
+    }
+
+    private SqlParser.SelectBlock copyBlock(SqlParser.SelectBlock b) {
+        SqlParser.SelectBlock c = new SqlParser.SelectBlock();
+        c.selectTok = b.selectTok;
+        c.hint = b.hint;
+        c.quantifier.addAll(b.quantifier);
+        c.items.addAll(b.items);
+        for (SqlParser.Clause cl : b.clauses) {
+            if (cl.kind != SqlParser.ClauseKind.FROM) {
+                c.clauses.add(cl);
+                continue;
+            }
+            SqlParser.Clause n = new SqlParser.Clause();
+            n.kind = cl.kind;
+            n.keywords.addAll(cl.keywords);
+            n.items.addAll(cl.items);
+            n.cond = cl.cond;
+            for (SqlParser.FromItem fi : cl.from) {
+                n.from.add(copyFromItem(fi));
+            }
+            c.clauses.add(n);
+        }
+        return c;
+    }
+
+    private SqlParser.FromItem copyFromItem(SqlParser.FromItem fi) {
+        SqlParser.FromItem c = new SqlParser.FromItem();
+        c.comma = fi.comma;
+        c.joinWords.addAll(fi.joinWords);
+        c.asTok = fi.asTok;
+        c.alias = fi.alias;
+        c.kind = fi.kind;
+        c.tableName = fi.tableName;
+        c.onTok = fi.onTok;
+        c.on = fi.on;
+        c.usingTok = fi.usingTok;
+        c.using = fi.using;
+        c.body = fi.body;
+        c.subquery = fi.subquery;
+        if (fi.kind == SqlParser.FromKind.SUBQUERY && fi.subquery != null && fi.body != null) {
+            SqlParser.Expr body = new SqlParser.Expr();
+            for (SqlParser.Node n : fi.body.parts) {
+                if (n instanceof SqlParser.GroupNode && ((SqlParser.GroupNode) n).query == fi.subquery) {
+                    SqlParser.GroupNode g = copyGroup((SqlParser.GroupNode) n);
+                    c.subquery = g.query;
+                    body.parts.add(g);
+                } else {
+                    body.parts.add(n);
+                }
+            }
+            c.body = body;
+        }
+        return c;
+    }
+
+    // --- 내부 관계(CTE·인라인 뷰) 컬럼 정리 ---
+
+    private void collectRels(SqlParser.QueryNode q, List<Rel> out) {
+        if (q.with != null) {
+            for (SqlParser.Cte c : q.with.ctes) {
+                if (c.body != null && c.body.query != null) {
+                    Rel r = new Rel();
+                    r.ownerQuery = q;
+                    r.cte = c;
+                    r.q = c.body.query;
+                    out.add(r);
+                    collectRels(c.body.query, out);
+                }
+            }
+        }
+        for (Object b : q.branches) {
+            if (b instanceof SqlParser.GroupNode) {
+                if (((SqlParser.GroupNode) b).query != null) {
+                    collectRels(((SqlParser.GroupNode) b).query, out);
+                }
+                continue;
+            }
+            SqlParser.Clause f = ((SqlParser.SelectBlock) b).get(SqlParser.ClauseKind.FROM);
+            if (f == null) {
+                continue;
+            }
+            for (SqlParser.FromItem fi : f.from) {
+                if (fi.kind == SqlParser.FromKind.SUBQUERY && fi.subquery != null && owned.contains(fi.subquery)
+                        && fi.body != null && fi.body.parts.size() == 1) {
+                    Rel r = new Rel();
+                    r.fi = fi;
+                    r.q = fi.subquery;
+                    out.add(r);
+                    collectRels(fi.subquery, out);
+                }
+            }
+        }
+    }
+
+    /** 관계 하나를 정리했으면 true */
+    private boolean pruneRel(SqlParser.QueryNode root, Rel r) {
+        Set<String> words = new HashSet<String>();
+        Set<String> starNames = new HashSet<String>();
+        Set<SqlParser.QueryNode> starRels =
+                Collections.newSetFromMap(new IdentityHashMap<SqlParser.QueryNode, Boolean>());
+        scanQuery(root, r.q, words, starNames, starRels);
+        if (r.cte != null) {
+            String name = SqlParser.identName(r.cte.name);
+            if (!words.contains(name)) {
+                // 어디에서도 쓰이지 않는 WITH 항목은 뺀다
+                SqlParser.WithClause w = r.ownerQuery.with;
+                int at = w.ctes.indexOf(r.cte);
+                w.ctes.remove(at);
+                if (at == 0 && !w.ctes.isEmpty()) {
+                    w.ctes.get(0).comma = null;
+                }
+                if (w.ctes.isEmpty()) {
+                    r.ownerQuery.with = null;
+                }
+                return true;
+            }
+            if (r.cte.columns != null || starNames.contains(name)) {
+                return false;
+            }
+        } else if (starRels.contains(r.q)) {
+            return false;
+        }
+        SqlParser.QueryNode q = r.q;
+        if (q.branches.isEmpty() || !allUnionAll(q)) {
+            return false;
+        }
+        int n = -1;
+        for (Object b : q.branches) {
+            SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
+            if (hasDistinct(blk) || hasStar(blk)) {
+                return false;
+            }
+            if (blk.get(SqlParser.ClauseKind.GROUP_BY) == null && anyAgg(blk.items)) {
+                return false;
+            }
+            if (n >= 0 && blk.items.size() != n) {
+                return false;
+            }
+            n = blk.items.size();
+            SqlParser.Clause ob = blk.get(SqlParser.ClauseKind.ORDER_BY);
+            if (ob != null) {
+                for (SqlParser.Item it : ob.items) {
+                    if (!it.expr.parts.isEmpty() && it.expr.parts.get(0) instanceof SqlParser.TokNode
+                            && ((SqlParser.TokNode) it.expr.parts.get(0)).tok.type == SqlTokenizer.Type.NUMBER) {
+                        return false; // ORDER BY 1, 2 처럼 위치로 정렬
+                    }
+                    collectWords(it.expr, words, null);
+                }
+            }
+            for (SqlParser.Clause c : blk.clauses) {
+                if (c.kind == SqlParser.ClauseKind.GROUP_BY || c.kind == SqlParser.ClauseKind.HAVING) {
+                    for (SqlParser.Item it : c.items) {
+                        collectWords(it.expr, words, null);
+                    }
+                    collectWords(c.cond, words, null);
+                }
+            }
+        }
+        SqlParser.SelectBlock first = (SqlParser.SelectBlock) q.branches.get(0);
+        List<Integer> keep = new ArrayList<Integer>();
+        for (int i = 0; i < n; i++) {
+            String name = first.items.get(i).outputName();
+            if (name == null || words.contains(name)) {
+                keep.add(i);
+            }
+        }
+        if (keep.isEmpty()) {
+            keep.add(0);
+        }
+        if (keep.size() == n) {
+            return false;
+        }
+        for (Object b : q.branches) {
+            SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
+            List<SqlParser.Item> kept = new ArrayList<SqlParser.Item>();
+            for (int i : keep) {
+                kept.add(blk.items.get(i));
+            }
+            blk.items.clear();
+            blk.items.addAll(kept);
+        }
+        return true;
+    }
+
+    /** skip 의 본문을 제외한 문장 전체에서 식별자 단어와 * 사용처를 모은다 */
+    private void scanQuery(SqlParser.QueryNode q, SqlParser.QueryNode skip, Set<String> words,
+            Set<String> starNames, Set<SqlParser.QueryNode> starRels) {
+        if (q == null || q == skip) {
+            return;
+        }
+        if (q.with != null) {
+            for (SqlParser.Cte c : q.with.ctes) {
+                if (c.body != null) {
+                    scanQuery(c.body.query, skip, words, starNames, starRels);
+                }
+            }
+        }
+        for (Object b : q.branches) {
+            if (b instanceof SqlParser.GroupNode) {
+                scanQuery(((SqlParser.GroupNode) b).query, skip, words, starNames, starRels);
+            } else {
+                scanBlock((SqlParser.SelectBlock) b, skip, words, starNames, starRels);
+            }
+        }
+    }
+
+    private void scanBlock(SqlParser.SelectBlock b, SqlParser.QueryNode skip, Set<String> words,
+            Set<String> starNames, Set<SqlParser.QueryNode> starRels) {
+        Scan s = new Scan(skip, words, starNames, starRels);
+        for (SqlParser.Item it : b.items) {
+            s.expr(it.expr);
+            // * 또는 X.* 가 가리키는 관계는 컬럼을 줄일 수 없다
+            List<SqlParser.Node> ps = it.expr.parts;
+            if (!ps.isEmpty() && ps.get(ps.size() - 1) instanceof SqlParser.TokNode
+                    && ((SqlParser.TokNode) ps.get(ps.size() - 1)).tok.isSym("*")) {
+                String qual = ps.size() >= 3 && ps.get(ps.size() - 3) instanceof SqlParser.TokNode
+                        ? SqlParser.identName(((SqlParser.TokNode) ps.get(ps.size() - 3)).tok) : null;
+                if (ps.size() == 1 || qual != null) {
+                    SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
+                    if (f != null) {
+                        for (SqlParser.FromItem fi : f.from) {
+                            if (qual != null && !qual.equals(fi.refName())) {
+                                continue;
+                            }
+                            if (fi.subquery != null) {
+                                starRels.add(fi.subquery);
+                            }
+                            if (fi.tableName != null) {
+                                int d = fi.tableName.lastIndexOf('.');
+                                starNames.add(d >= 0 ? fi.tableName.substring(d + 1) : fi.tableName);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SqlParser.Clause fc = b.get(SqlParser.ClauseKind.FROM);
+        if (fc != null) {
+            boolean natural = false;
+            for (SqlParser.FromItem fi : fc.from) {
+                for (SqlTokenizer.Token t : fi.joinWords) {
+                    if (t.is("NATURAL")) {
+                        natural = true;
+                    }
+                }
+            }
+            // NATURAL JOIN 은 같은 이름의 컬럼끼리 묶으므로 컬럼을 줄이면 결과가 바뀔 수 있다
+            for (SqlParser.FromItem fi : fc.from) {
+                if (natural || (fi.body != null && fi.kind == SqlParser.FromKind.SUBQUERY && fi.body.parts.size() != 1)) {
+                    if (fi.subquery != null) {
+                        starRels.add(fi.subquery);
+                    }
+                    if (fi.tableName != null) {
+                        int d = fi.tableName.lastIndexOf('.');
+                        starNames.add(d >= 0 ? fi.tableName.substring(d + 1) : fi.tableName);
+                    }
+                }
+            }
+        }
+        for (SqlParser.Clause c : b.clauses) {
+            for (SqlParser.Item it : c.items) {
+                s.expr(it.expr);
+            }
+            s.expr(c.cond);
+            for (SqlParser.FromItem fi : c.from) {
+                s.expr(fi.body);
+                s.expr(fi.on);
+                if (fi.using != null) {
+                    s.node(fi.using);
+                }
+            }
+        }
+    }
+
+    /** 식 안의 식별자 단어 수집 (서브쿼리 안까지) */
+    private class Scan {
+        final SqlParser.QueryNode skip;
+        final Set<String> words;
+        final Set<String> starNames;
+        final Set<SqlParser.QueryNode> starRels;
+
+        Scan(SqlParser.QueryNode skip, Set<String> words, Set<String> starNames, Set<SqlParser.QueryNode> starRels) {
+            this.skip = skip;
+            this.words = words;
+            this.starNames = starNames;
+            this.starRels = starRels;
+        }
+
+        void expr(SqlParser.Expr e) {
+            if (e == null) {
+                return;
+            }
+            for (SqlParser.Node n : e.parts) {
+                node(n);
+            }
+        }
+
+        void node(SqlParser.Node n) {
+            if (n instanceof SqlParser.TokNode) {
+                SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+                if (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT) {
+                    words.add(SqlParser.identName(t));
+                    // 스키마.테이블 처럼 점이 들어간 단어 대비
+                    String w = SqlParser.identName(t);
+                    int d = w.lastIndexOf('.');
+                    if (d >= 0) {
+                        words.add(w.substring(d + 1));
+                    }
+                }
+            } else if (n instanceof SqlParser.GroupNode) {
+                SqlParser.GroupNode g = (SqlParser.GroupNode) n;
+                if (g.query != null) {
+                    scanQuery(g.query, skip, words, starNames, starRels);
+                }
+                for (SqlParser.Expr a : g.args) {
+                    expr(a);
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                expr(c.subject);
+                for (SqlParser.When w : c.whens) {
+                    expr(w.cond);
+                    expr(w.result);
+                }
+                expr(c.elseExpr);
+            }
+        }
+    }
+
+    private static void collectWords(SqlParser.Expr e, Set<String> words, Object unused) {
+        if (e == null) {
+            return;
+        }
+        for (SqlParser.Node n : e.parts) {
+            if (n instanceof SqlParser.TokNode) {
+                SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+                if (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT) {
+                    words.add(SqlParser.identName(t));
+                }
+            } else if (n instanceof SqlParser.GroupNode && ((SqlParser.GroupNode) n).query == null) {
+                for (SqlParser.Expr a : ((SqlParser.GroupNode) n).args) {
+                    collectWords(a, words, null);
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                collectWords(c.subject, words, null);
+                for (SqlParser.When w : c.whens) {
+                    collectWords(w.cond, words, null);
+                    collectWords(w.result, words, null);
+                }
+                collectWords(c.elseExpr, words, null);
+            }
+        }
     }
 
     // =====================================================================

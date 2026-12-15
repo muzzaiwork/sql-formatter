@@ -202,8 +202,8 @@ public class SqlTokenizer {
         if (sawUnterminatedString) {
             for (int[] m : multiLineStrings) {
                 issues.add(new Issue(m[0], m[1],
-                        "이 위치에서 시작한 문자열이 " + m[0] + "~" + m[2]
-                        + "줄에 걸쳐 있습니다. 닫는 따옴표(')가 빠졌는지 확인하세요. (닫히지 않은 따옴표의 실제 원인일 수 있습니다)",
+                        "\uc774 \uc704\uce58\uc5d0\uc11c \uc2dc\uc791\ud55c \ubb38\uc790\uc5f4\uc774 " + m[0] + "~" + m[2]
+                        + "\uc904\uc5d0 \uac78\uccd0 \uc788\uc2b5\ub2c8\ub2e4. \ub2eb\ub294 \ub530\uc634\ud45c(')\uac00 \ube60\uc84c\ub294\uc9c0 \ud655\uc778\ud558\uc138\uc694. (\ub2eb\ud788\uc9c0 \uc54a\uc740 \ub530\uc634\ud45c\uc758 \uc2e4\uc81c \uc6d0\uc778\uc77c \uc218 \uc788\uc2b5\ub2c8\ub2e4)",
                         true));
             }
         }
@@ -258,7 +258,7 @@ public class SqlTokenizer {
             issues.add(new Issue(sl, sc, "\uBB38\uC790\uC5F4 \uB9AC\uD130\uB7F4\uC758 \uC791\uC740\uB530\uC634\uD45C(')\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
             sawUnterminatedString = true;
         } else if (line > sl) {
-            // \uB2EB\uD614\uC9C0\uB9CC \uC5EC\uB7EC \uC904\uC5D0 \uAC78\uCE5C \uBB38\uC790\uC5F4 \u2014 \uC55E\uCABD \uB530\uC634\uD45C \uB204\uB77D\uC73C\uB85C \uB2E4\uC74C \uB530\uC634\uD45C\uAE4C\uC9C0 \uC0BC\uCF14\uC744 \uAC00\uB2A5\uC131\uC774 \uC788\uC5B4 \uAE30\uB85D\uD574 \uB454\uB2E4.
+            // 닫혔지만 여러 줄에 걸친 문자열 — 앞쪽 따옴표 누락으로 다음 따옴표까지 삼켔을 가능성이 있어 기록해 둔다.
             multiLineStrings.add(new int[]{sl, sc, line});
         }
         add(Type.STRING, start, sl, sc);

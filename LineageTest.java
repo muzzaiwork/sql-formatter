@@ -82,16 +82,46 @@ public class LineageTest {
         r = trace("select a.id, (select max(b.amt) from pay b where b.id = a.id) max_amt from emp a", "max_amt", null);
         check("\uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC \uCD94\uC801", r.traces.get(0).origins.contains("PAY.AMT"));
 
-        // ---- \uCD95\uC57D \uCFFC\uB9AC: \uCD94\uC801 \uCEEC\uB7FC\uB9CC \uB0A8\uAE30\uACE0 \uD615\uC81C SELECT \uD56D\uBAA9\uC740 \uC81C\uAC70, \uC601\uD5A5 \uC808(WHERE \uC804\uCCB4)\uC740 \uC720\uC9C0
+        // ---- 축약 쿼리: 추적 컬럼만 남기고 형제 SELECT 항목은 제거, 영향 절(WHERE 전체)은 유지
         r = trace("select a, b, c from t where a > 1 and b < 2", "a", null);
         check("\uCD95\uC57D: \uD615\uC81C \uCEEC\uB7FC \uC81C\uAC70", r.traces.get(0).extracts.get(0).equals(
                 "SELECT A\n  FROM T\n WHERE A > 1\n   AND B < 2"));
 
-        // ---- \uCD95\uC57D \uCFFC\uB9AC: DISTINCT \uAC00 \uC788\uC73C\uBA74 \uCD9C\uB825 \uBCF4\uC874\uC744 \uC704\uD574 \uCEEC\uB7FC\uC744 \uC81C\uAC70\uD558\uC9C0 \uC54A\uB294\uB2E4
+        // ---- 축약 쿼리: DISTINCT 가 있으면 출력 보존을 위해 컬럼을 제거하지 않는다
         r = trace("select distinct a, b from t where c = 1", "a", null);
         String distExtract = r.traces.get(0).extracts.get(0);
         check("\uCD95\uC57D: DISTINCT \uCD9C\uB825 \uBCF4\uC874",
                 distExtract.contains("SELECT DISTINCT A\n     , B\n") && distExtract.startsWith("-- DISTINCT"));
+
+        // ---- 실행 가능한 축약: 예시 2 는 인라인 뷰 구조를 유지하고 X.EMP_NM, 뷰 안의 EMP_NM 을 뺀다
+        r = trace(sql, "sal_grade", null);
+        check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: \uc608\uc2dc 2", r.executable != null && r.executable.equals(
+                "SELECT X.SAL_GRADE\n"
+                        + "  FROM (SELECT CASE WHEN NVL(B.SAL, 0) >= 5000 THEN 'H'\n"
+                        + "                    ELSE 'L'\n"
+                        + "               END AS SAL_GRADE\n"
+                        + "          FROM EMP A\n"
+                        + "          LEFT JOIN SALARY B\n"
+                        + "            ON A.EMP_ID = B.EMP_ID\n"
+                        + "           AND B.YEAR   = '2026'\n"
+                        + "         WHERE A.USE_YN = 'Y') X"));
+
+        // ---- 실행 가능한 축약: WITH 의 조인용 컬럼은 남기고 안 쓰는 컬럼·WITH 항목·ORDER BY 는 뺀다
+        r = trace("with rp as (select p.emp_id, max(p.pay_dt) last_dt, sum(p.amt) tot from pay p group by p.emp_id),"
+                + " unused as (select 1 x from dual)"
+                + " select e.emp_id, e.emp_nm, rp.tot from emp e left join rp on rp.emp_id = e.emp_id"
+                + " where e.use_yn = 'Y' order by e.emp_nm", "tot", null);
+        String ex = r.executable;
+        check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: WITH \uc815\ub9ac", ex != null && ex.contains("SELECT P.EMP_ID\n")
+                && ex.contains("SUM(P.AMT) TOT") && !ex.contains("LAST_DT") && !ex.contains("UNUSED")
+                && !ex.contains("ORDER BY") && ex.contains("SELECT RP.TOT\n") && ex.contains("GROUP BY P.EMP_ID"));
+        check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: \ub2e4\uc2dc \ud574\uc11d\ud574\ub3c4 \uc624\ub958 \uc5c6\uc74c", ex != null && reparseOk(ex));
+
+        // ---- 실행 가능한 축약: UNION(중복 제거)·DISTINCT 는 결과 컬럼을 줄이지 않는다
+        r = trace("select a, b from t union select a, b from u", "a", null);
+        check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: UNION \ubcf4\uc874", r.executable != null && r.executable.contains("SELECT A\n     , B\n  FROM T"));
+        r = trace("select x.a, x.b from (select * from t) x", "a", null);
+        check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: * \uc778\ub77c\uc778 \ubdf0 \ubcf4\uc874", r.executable != null && r.executable.contains("(SELECT *"));
 
         System.out.println(trace(sql, "sal_grade", null).toText());
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
@@ -108,6 +138,12 @@ public class LineageTest {
         SqlParser p = new SqlParser(SqlTokenizer.tokenize(sql));
         List<SqlParser.Statement> sts = p.parseStatements();
         return new SqlLineage(spec).trace(sts.get(0), col);
+    }
+
+    static boolean reparseOk(String sql) {
+        SqlParser p = new SqlParser(SqlTokenizer.tokenize(sql));
+        p.parseStatements();
+        return !p.hasErrors();
     }
 
     static void check(String name, boolean ok) {
