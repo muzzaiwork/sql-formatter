@@ -1,0 +1,521 @@
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 1단계: Tokenizer(Lexer)
+ *
+ * Oracle SQL(및 iBatis 태그 안의 SQL 조각)을 토큰으로 나눈다.
+ * - 키워드/식별자(WORD), 따옴표 식별자("..."), 문자열 리터럴('...', '' 이스케이프, q'[...]', N'...'),
+ *   숫자, 연산자, 괄호, 쉼표, 주석(--, 블록 주석), 힌트(블록 주석 + 기호),
+ *   바인드 변수(:var, #var#, $var$), Oracle 아우터 조인 기호 (+)
+ * - XML 엔티티(&lt; &gt; &amp;)는 비교 연산자 토큰으로 인식하되 원문 그대로 둔다.
+ * - 공백/줄바꿈은 토큰으로 만들지 않는다(포매팅 전후 비교 기준이 "공백 제외 토큰 목록"이므로).
+ * - 닫히지 않은 따옴표/주석은 예외 대신 Issue 로 기록하고 끝까지 토큰을 만든다.
+ *
+ * 이 파일 하나만으로 컴파일된다. (javac -encoding UTF-8 SqlTokenizer.java)
+ */
+public class SqlTokenizer {
+
+    /** 토큰 종류 */
+    public enum Type {
+        WORD,          // 키워드, 식별자 (대문자로 바꿔도 의미가 같다)
+        QUOTED_IDENT,  // "Mixed Case" 식별자 (원문 유지)
+        STRING,        // 문자열 리터럴 (원문 유지)
+        NUMBER,        // 숫자
+        BIND,          // :var, #var#, $var$ (원문 유지)
+        OPERATOR,      // = <> != >= <= < > + - * / || 등
+        LPAREN,        // (
+        RPAREN,        // )
+        COMMA,         // ,
+        DOT,           // .
+        SEMICOLON,     // ;
+        OUTER_JOIN,    // (+)
+        LINE_COMMENT,  // -- ...
+        BLOCK_COMMENT, // 블록 주석
+        HINT,          // 힌트 주석
+        OTHER          // 그 밖의 문자
+    }
+
+    /** 토큰 하나. line/col 은 1부터 시작한다. */
+    public static class Token {
+        public final Type type;
+        public final String text;   // 원문 텍스트
+        public final int line;
+        public final int col;
+        /** 토큰화한 원문 문자열 안의 시작/끝 위치 (원문 구간을 그대로 보존할 때 사용) */
+        public int start = -1;
+        public int end = -1;
+        /** 앞에 붙은 주석(파서가 채운다) */
+        public List<Token> leadingComments;
+        /** 같은 줄 뒤에 붙은 주석(파서가 채운다) */
+        public List<Token> trailingComments;
+        /** BETWEEN ... AND 의 AND 처럼 조건 분리 기준이 아닌 AND 표시(파서가 채운다) */
+        public boolean betweenAnd;
+
+        public Token(Type type, String text, int line, int col) {
+            this.type = type;
+            this.text = text;
+            this.line = line;
+            this.col = col;
+        }
+
+        public boolean isComment() {
+            return type == Type.LINE_COMMENT || type == Type.BLOCK_COMMENT;
+        }
+
+        /** 대소문자 무시 비교용 대문자 텍스트 (WORD 만 대문자화) */
+        public String upper() {
+            return type == Type.WORD ? text.toUpperCase(Locale.ROOT) : text;
+        }
+
+        /** 출력용 텍스트: WORD/NUMBER 는 대문자, 나머지는 원문 그대로 */
+        public String display() {
+            if (type == Type.WORD || type == Type.NUMBER) {
+                return text.toUpperCase(Locale.ROOT);
+            }
+            return text;
+        }
+
+        /** 같은 WORD 인지 (대소문자 무시) */
+        public boolean is(String word) {
+            return type == Type.WORD && text.equalsIgnoreCase(word);
+        }
+
+        /** 연산자/기호 텍스트 비교 */
+        public boolean isSym(String sym) {
+            return type != Type.WORD && type != Type.STRING && type != Type.QUOTED_IDENT
+                    && !isComment() && text.equals(sym);
+        }
+
+        /**
+         * 포매팅 전후 비교용 키. 공백은 이미 빠져 있고,
+         * 대소문자를 바꿔도 되는 WORD/NUMBER 만 대문자로 맞춘다.
+         * (문자열, 주석, 따옴표 식별자, 바인드 변수는 원문 그대로 비교)
+         */
+        public String compareKey() {
+            return type.name() + ":" + display();
+        }
+
+        @Override
+        public String toString() {
+            return type + "[" + text + "]@" + line + ":" + col;
+        }
+    }
+
+    /** 오류/경고 정보 (위치 + 원인) */
+    public static class Issue {
+        public final int line;
+        public final int col;
+        public final String message;
+        public final boolean warning; // true: 경고(포매팅은 계속), false: 오류(포매팅 중단)
+
+        public Issue(int line, int col, String message, boolean warning) {
+            this.line = line;
+            this.col = col;
+            this.message = message;
+            this.warning = warning;
+        }
+
+        @Override
+        public String toString() {
+            return (warning ? "[경고] " : "") + "Line " + line + ", Column " + col + ": " + message;
+        }
+    }
+
+    // ------------------------------------------------------------------
+
+    private final String src;
+    private int pos;
+    private int line;
+    private int col;
+    private final List<Token> tokens = new ArrayList<Token>();
+    private final List<Issue> issues = new ArrayList<Issue>();
+
+    public SqlTokenizer(String src) {
+        this(src, 1, 1);
+    }
+
+    /** iBatis 처럼 문서 중간의 SQL 조각을 토큰화할 때, 원문 기준 시작 위치를 넘겨 오류 위치를 맞춘다. */
+    public SqlTokenizer(String src, int startLine, int startCol) {
+        this.src = src == null ? "" : src;
+        this.line = startLine;
+        this.col = startCol;
+    }
+
+    /** 편의 메서드: 토큰 목록만 필요할 때 */
+    public static List<Token> tokenize(String sql) {
+        return new SqlTokenizer(sql).run();
+    }
+
+    public List<Issue> getIssues() {
+        return issues;
+    }
+
+    public List<Token> run() {
+        while (pos < src.length()) {
+            char c = src.charAt(pos);
+            if (Character.isWhitespace(c)) {
+                advance(1);
+                continue;
+            }
+            int sl = line, sc = col, start = pos;
+            if (c == '-' && peek(1) == '-') {
+                readLineComment(sl, sc, start);
+            } else if (c == '/' && peek(1) == '*') {
+                readBlockComment(sl, sc, start);
+            } else if (c == '\'') {
+                readString(sl, sc, start, 0);
+            } else if ((c == 'n' || c == 'N') && peek(1) == '\'') {
+                readString(sl, sc, start, 1);
+            } else if ((c == 'q' || c == 'Q') && peek(1) == '\'') {
+                readQQuote(sl, sc, start, 1);
+            } else if ((c == 'n' || c == 'N') && (peek(1) == 'q' || peek(1) == 'Q') && peek(2) == '\'') {
+                readQQuote(sl, sc, start, 2);
+            } else if (c == '"') {
+                readQuotedIdent(sl, sc, start);
+            } else if (Character.isDigit(c) || (c == '.' && Character.isDigit(peek(1)))) {
+                readNumber(sl, sc, start);
+            } else if (isIdentStart(c)) {
+                readWord(sl, sc, start);
+            } else if (c == '#' || c == '$') {
+                readIbatisBind(sl, sc, start, c);
+            } else if (c == ':' && (Character.isLetterOrDigit(peek(1)) || peek(1) == '_')) {
+                advance(1);
+                while (pos < src.length() && isIdentPart(src.charAt(pos))) {
+                    advance(1);
+                }
+                add(Type.BIND, start, sl, sc);
+            } else if (c == '(' && isOuterJoinMark()) {
+                readOuterJoin(sl, sc, start);
+            } else if (c == '&' && readEntityOperator(sl, sc, start)) {
+                // XML 엔티티 연산자 처리 완료
+            } else {
+                readSymbol(sl, sc, start, c);
+            }
+        }
+        return tokens;
+    }
+
+    // ------------------------------------------------------------------ 개별 토큰 읽기
+
+    private void readLineComment(int sl, int sc, int start) {
+        while (pos < src.length() && src.charAt(pos) != '\n' && src.charAt(pos) != '\r') {
+            advance(1);
+        }
+        add(Type.LINE_COMMENT, start, sl, sc);
+    }
+
+    private void readBlockComment(int sl, int sc, int start) {
+        boolean hint = peek(2) == '+';
+        advance(2);
+        boolean closed = false;
+        while (pos < src.length()) {
+            if (src.charAt(pos) == '*' && peek(1) == '/') {
+                advance(2);
+                closed = true;
+                break;
+            }
+            advance(1);
+        }
+        if (!closed) {
+            issues.add(new Issue(sl, sc, "블록 주석(/* */)이 닫히지 않았습니다.", false));
+        }
+        add(hint ? Type.HINT : Type.BLOCK_COMMENT, start, sl, sc);
+    }
+
+    /** '...' 문자열. '' 는 이스케이프된 작은따옴표. prefixLen 은 N' 같은 접두어 길이 */
+    private void readString(int sl, int sc, int start, int prefixLen) {
+        advance(prefixLen + 1);
+        boolean closed = false;
+        while (pos < src.length()) {
+            char ch = src.charAt(pos);
+            if (ch == '\'') {
+                if (peek(1) == '\'') {
+                    advance(2);
+                    continue;
+                }
+                advance(1);
+                closed = true;
+                break;
+            }
+            advance(1);
+        }
+        if (!closed) {
+            issues.add(new Issue(sl, sc, "문자열 리터럴의 작은따옴표(')가 닫히지 않았습니다.", false));
+        }
+        add(Type.STRING, start, sl, sc);
+    }
+
+    /** q'[...]' 형식의 Oracle 대체 따옴표 문자열 */
+    private void readQQuote(int sl, int sc, int start, int prefixLen) {
+        advance(prefixLen + 1); // q'
+        if (pos >= src.length()) {
+            issues.add(new Issue(sl, sc, "q'...' 문자열이 닫히지 않았습니다.", false));
+            add(Type.STRING, start, sl, sc);
+            return;
+        }
+        char open = src.charAt(pos);
+        char close;
+        switch (open) {
+            case '[': close = ']'; break;
+            case '{': close = '}'; break;
+            case '(': close = ')'; break;
+            case '<': close = '>'; break;
+            default: close = open;
+        }
+        advance(1);
+        boolean closed = false;
+        while (pos < src.length()) {
+            if (src.charAt(pos) == close && peek(1) == '\'') {
+                advance(2);
+                closed = true;
+                break;
+            }
+            advance(1);
+        }
+        if (!closed) {
+            issues.add(new Issue(sl, sc, "q'...' 문자열이 닫히지 않았습니다.", false));
+        }
+        add(Type.STRING, start, sl, sc);
+    }
+
+    private void readQuotedIdent(int sl, int sc, int start) {
+        advance(1);
+        boolean closed = false;
+        while (pos < src.length()) {
+            if (src.charAt(pos) == '"') {
+                advance(1);
+                closed = true;
+                break;
+            }
+            advance(1);
+        }
+        if (!closed) {
+            issues.add(new Issue(sl, sc, "큰따옴표(\") 식별자가 닫히지 않았습니다.", false));
+        }
+        add(Type.QUOTED_IDENT, start, sl, sc);
+    }
+
+    private void readNumber(int sl, int sc, int start) {
+        while (pos < src.length() && Character.isDigit(src.charAt(pos))) {
+            advance(1);
+        }
+        if (pos < src.length() && src.charAt(pos) == '.' && peek(1) != '.') {
+            advance(1);
+            while (pos < src.length() && Character.isDigit(src.charAt(pos))) {
+                advance(1);
+            }
+        }
+        if (pos < src.length() && (src.charAt(pos) == 'e' || src.charAt(pos) == 'E')) {
+            char n1 = peek(1);
+            if (Character.isDigit(n1) || ((n1 == '+' || n1 == '-') && Character.isDigit(peek(2)))) {
+                advance(2);
+                while (pos < src.length() && Character.isDigit(src.charAt(pos))) {
+                    advance(1);
+                }
+            }
+        }
+        add(Type.NUMBER, start, sl, sc);
+    }
+
+    private void readWord(int sl, int sc, int start) {
+        advance(1);
+        while (pos < src.length() && isIdentPart(src.charAt(pos))) {
+            advance(1);
+        }
+        add(Type.WORD, start, sl, sc);
+    }
+
+    /** #param#, #param:VARCHAR#, #list[]#, $param$ (iBatis). 짝이 없으면 일반 기호로 처리 */
+    private void readIbatisBind(int sl, int sc, int start, char mark) {
+        int p = pos + 1;
+        while (p < src.length()) {
+            char ch = src.charAt(p);
+            if (ch == mark) {
+                break;
+            }
+            if (Character.isWhitespace(ch) || ch == '\'' || ch == '(' || ch == ')' || ch == ',') {
+                p = -1;
+                break;
+            }
+            p++;
+        }
+        if (p > pos + 1 && p < src.length() && src.charAt(p) == mark) {
+            advance(p + 1 - pos);
+            add(Type.BIND, start, sl, sc);
+        } else {
+            advance(1);
+            add(Type.OTHER, start, sl, sc);
+        }
+    }
+
+    /** ( + ) 형태(괄호 안 공백 허용)인지 확인 */
+    private boolean isOuterJoinMark() {
+        int p = pos + 1;
+        while (p < src.length() && (src.charAt(p) == ' ' || src.charAt(p) == '\t')) {
+            p++;
+        }
+        if (p >= src.length() || src.charAt(p) != '+') {
+            return false;
+        }
+        p++;
+        while (p < src.length() && (src.charAt(p) == ' ' || src.charAt(p) == '\t')) {
+            p++;
+        }
+        return p < src.length() && src.charAt(p) == ')';
+    }
+
+    private void readOuterJoin(int sl, int sc, int start) {
+        while (src.charAt(pos) != ')') {
+            advance(1);
+        }
+        advance(1);
+        // 괄호 안 공백은 의미가 없으므로 "(+)" 로 정규화해 둔다.
+        Token t = new Token(Type.OUTER_JOIN, "(+)", sl, sc);
+        t.start = start;
+        t.end = pos;
+        tokens.add(t);
+    }
+
+    /** &lt; &gt; &lt;= &gt;= &lt;&gt; 같은 XML 엔티티 연산자 */
+    private boolean readEntityOperator(int sl, int sc, int start) {
+        String rest = src.substring(pos, Math.min(src.length(), pos + 10));
+        String[] ents = {"&lt;&gt;", "&lt;=", "&gt;=", "&lt;", "&gt;", "&amp;"};
+        for (String e : ents) {
+            if (rest.startsWith(e)) {
+                advance(e.length());
+                add(Type.OPERATOR, start, sl, sc);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void readSymbol(int sl, int sc, int start, char c) {
+        String two = pos + 1 < src.length() ? src.substring(pos, pos + 2) : "";
+        String[] twoOps = {"<>", "!=", "^=", "~=", ">=", "<=", "||", "=>", ":=", "**"};
+        for (String op : twoOps) {
+            if (two.equals(op)) {
+                advance(2);
+                add(Type.OPERATOR, start, sl, sc);
+                return;
+            }
+        }
+        advance(1);
+        Type t;
+        switch (c) {
+            case '(': t = Type.LPAREN; break;
+            case ')': t = Type.RPAREN; break;
+            case ',': t = Type.COMMA; break;
+            case '.': t = Type.DOT; break;
+            case ';': t = Type.SEMICOLON; break;
+            case '=': case '<': case '>': case '+': case '-': case '*': case '/':
+            case '@': case '%': case '|':
+                t = Type.OPERATOR; break;
+            default:
+                t = Type.OTHER;
+        }
+        add(t, start, sl, sc);
+    }
+
+    // ------------------------------------------------------------------ 보조
+
+    private static boolean isIdentStart(char c) {
+        return Character.isLetter(c) || c == '_';
+    }
+
+    private static boolean isIdentPart(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '#';
+    }
+
+    private char peek(int n) {
+        int p = pos + n;
+        return p < src.length() ? src.charAt(p) : '\0';
+    }
+
+    /** 위치를 n 글자 앞으로 옮기며 line/col 을 갱신한다. (\r\n 은 한 줄로 센다) */
+    private void advance(int n) {
+        for (int i = 0; i < n && pos < src.length(); i++) {
+            char ch = src.charAt(pos++);
+            if (ch == '\n') {
+                line++;
+                col = 1;
+            } else if (ch == '\r') {
+                if (pos < src.length() && src.charAt(pos) == '\n') {
+                    continue; // \r\n 의 \r 은 무시하고 \n 에서 줄을 바꾼다.
+                }
+                line++;
+                col = 1;
+            } else {
+                col++;
+            }
+        }
+    }
+
+    private void add(Type t, int start, int sl, int sc) {
+        Token tok = new Token(t, src.substring(start, pos), sl, sc);
+        tok.start = start;
+        tok.end = pos;
+        tokens.add(tok);
+    }
+
+    /** 토큰이 끝나는 줄 번호 (여러 줄 문자열/주석 고려) */
+    public static int endLine(Token t) {
+        int n = t.line;
+        String s = t.text;
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch == '\n' || (ch == '\r' && (i + 1 >= s.length() || s.charAt(i + 1) != '\n'))) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    // ------------------------------------------------------------------ 비교 유틸
+
+    /**
+     * 포매팅 전후 동일성 검사.
+     * - 공백/줄바꿈은 토큰이 아니므로 자동으로 제외된다.
+     * - 코드 토큰(주석 제외)은 순서까지 완전히 같아야 한다. (WORD/NUMBER 만 대소문자 무시)
+     * - 주석은 내용과 순서가 같아야 한다. 단, 쉼표 앞/뒤처럼 코드 토큰 사이에서 위치가 옮겨지는 것은 허용한다.
+     *   (콤마 앞 스타일 "A, -- 설명" 을 콤마 뒤 스타일로 바꾸면 주석이 쉼표 앞으로 이동하기 때문)
+     * @return 같으면 null, 다르면 첫 번째 차이 설명
+     */
+    public static String verifySame(List<Token> original, List<Token> formatted) {
+        List<Token> codeA = new ArrayList<Token>(), codeB = new ArrayList<Token>();
+        List<Token> comA = new ArrayList<Token>(), comB = new ArrayList<Token>();
+        split(original, codeA, comA);
+        split(formatted, codeB, comB);
+        String d = firstDifference(codeA, codeB, "토큰");
+        if (d != null) {
+            return d;
+        }
+        return firstDifference(comA, comB, "주석");
+    }
+
+    private static void split(List<Token> all, List<Token> code, List<Token> comments) {
+        for (Token t : all) {
+            if (t.isComment()) {
+                comments.add(t);
+            } else {
+                code.add(t);
+            }
+        }
+    }
+
+    private static String firstDifference(List<Token> a, List<Token> b, String what) {
+        int n = Math.min(a.size(), b.size());
+        for (int i = 0; i < n; i++) {
+            if (!a.get(i).compareKey().equals(b.get(i).compareKey())) {
+                return what + " #" + (i + 1) + " 불일치: 원본 '" + a.get(i).text + "' (Line " + a.get(i).line
+                        + ") / 결과 '" + b.get(i).text + "' (Line " + b.get(i).line + ")";
+            }
+        }
+        if (a.size() != b.size()) {
+            return what + " 개수 불일치: 원본 " + a.size() + "개 / 결과 " + b.size() + "개";
+        }
+        return null;
+    }
+}

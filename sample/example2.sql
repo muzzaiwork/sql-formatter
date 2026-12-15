@@ -1,0 +1,1 @@
+select x.emp_nm, x.sal_grade from (select a.emp_nm, case when nvl(b.sal,0) >= 5000 then 'H' else 'L' end as sal_grade from emp a left join salary b on a.emp_id=b.emp_id and b.year='2026' where a.use_yn='Y') x

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE sqlMap PUBLIC "-//ibatis.apache.org//DTD SQL Map 2.0//EN" "http://ibatis.apache.org/dtd/sql-map-2.dtd">
+<sqlMap namespace="Emp">
+  <!-- 공통 조건 -->
+  <sql id="empWhere">
+    <dynamic prepend="WHERE">
+      <isNotEmpty prepend="AND" property="empNm">emp_nm like #empNm# || '%'</isNotEmpty>
+      <isGreaterThan prepend="AND" property="minSal" compareValue="0">sal &gt; #minSal#</isGreaterThan>
+    </dynamic>
+  </sql>
+  <select id="selectEmp" parameterClass="map" resultClass="hashmap">
+    select emp_id, emp_nm, sal from emp <include refid="empWhere"/> order by emp_id
+  </select>
+  <insert id="insertEmp" parameterClass="emp">
+    <selectKey keyProperty="empId" resultClass="string">select emp_seq.nextval from dual</selectKey>
+    insert into emp (emp_id, emp_nm, sal, reg_dt) values (#empId#, #empNm#, #sal#, sysdate)
+  </insert>
+  <update id="updateEmp" parameterClass="emp">
+    update emp
+    <dynamic prepend="set">
+      <isNotNull prepend="," property="empNm">emp_nm = #empNm#</isNotNull>
+      <isNotNull prepend="," property="sal">sal = #sal#</isNotNull>
+    </dynamic>
+    where emp_id = #empId#
+  </update>
+</sqlMap>

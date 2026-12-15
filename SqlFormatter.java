@@ -1,0 +1,1452 @@
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 3단계: Formatter
+ *
+ * Parser 가 만든 AST 를 따라 줄바꿈/들여쓰기를 한다. 토큰 자체는 하나도 만들거나 버리지 않고,
+ * 원래 토큰을 순서대로 다시 쓰기만 한다. (WORD/NUMBER 만 대문자로 표시)
+ *
+ * 정렬 규칙 (기준 열 b = SELECT 가 시작하는 열)
+ *  - 절 키워드는 b+6 열에서 끝나도록 오른쪽 정렬: "SELECT", "  FROM", " WHERE", "   AND", "    ON"
+ *  - 목록은 콤마 앞(leading comma) 스타일: "     , "
+ *  - JOIN 은 FROM 과 같은 열, ON/AND 는 키워드 오른쪽 정렬
+ *  - 같은 조건 블록 안에서 비교 연산자(=, >=, LIKE, IN ...) 위치를 세로로 맞춤
+ *  - SELECT 목록의 별칭(AS)을 세로로 맞춤
+ *  - 서브쿼리/인라인 뷰는 여는 괄호 다음 열을 새 기준 열로 삼아 한 단계씩 들어감
+ *  - WITH 블록은 이름을 0열(기준 열)에 두고 블록 사이에 빈 줄
+ *  - UNION/UNION ALL/MINUS/INTERSECT 앞뒤로 빈 줄
+ *  - CASE: WHEN/ELSE 는 같은 열, END 는 CASE 와 같은 열, THEN 세로 정렬
+ *  - 함수가 3단계 이상 중첩되거나 120자를 넘으면 인자 단위 줄바꿈
+ *
+ * 포매팅 후 공백을 뺀 토큰 목록을 원본과 비교해서 다르면 원본을 그대로 돌려주고 경고한다.
+ *
+ * 컴파일: javac -encoding UTF-8 SqlTokenizer.java SqlParser.java TableSpec.java SqlFormatter.java
+ */
+public class SqlFormatter {
+
+    // =====================================================================
+    // 옵션 / 결과
+    // =====================================================================
+
+    public static class Options {
+        public int maxWidth = 120;
+        public int funcNestBreak = 3;
+        public TableSpec spec;                 // 있으면 테이블/컬럼 옆에 -- 설명 주석
+        public boolean abbreviateInlineViews;  // 컬럼 추적 발췌용: FROM 의 인라인 뷰를 (...) 로 줄임
+    }
+
+    public static class Result {
+        public String output;                  // 최종 출력 (검증 실패 시 원본)
+        public boolean hasErrors;              // 오류가 있어 포매팅하지 않음
+        public boolean verified;               // 토큰 비교 통과
+        public final List<SqlTokenizer.Issue> issues = new ArrayList<SqlTokenizer.Issue>();
+        public final List<String> warnings = new ArrayList<String>();
+        public List<SqlParser.Statement> statements = new ArrayList<SqlParser.Statement>();
+    }
+
+    private final Options opt;
+    /** RAW 문장을 원문 그대로 출력하기 위한 원본 문자열 */
+    private String src = "";
+    /** FROM 별칭 → 테이블명 범위 (명세 주석용) */
+    private final Deque<Map<String, String>> scopes = new ArrayDeque<Map<String, String>>();
+
+    public SqlFormatter() {
+        this(new Options());
+    }
+
+    public SqlFormatter(Options opt) {
+        this.opt = opt;
+    }
+
+    public Options getOptions() {
+        return opt;
+    }
+
+    // =====================================================================
+    // 진입점: 일반 Oracle SQL
+    // =====================================================================
+
+    public Result format(String sql) {
+        Result r = new Result();
+        SqlTokenizer tz = new SqlTokenizer(sql);
+        List<SqlTokenizer.Token> toks = tz.run();
+        r.issues.addAll(tz.getIssues());
+        if (hasError(r.issues)) {
+            r.hasErrors = true;
+            r.output = sql;
+            return r;
+        }
+        SqlParser parser = new SqlParser(toks);
+        List<SqlParser.Statement> sts = parser.parseStatements();
+        r.issues.addAll(parser.getIssues());
+        r.statements = sts;
+        if (parser.hasErrors()) {
+            r.hasErrors = true;
+            r.output = sql;
+            return r;
+        }
+        if (opt.spec != null) {
+            checkSpec(sts, r.issues);
+        }
+        src = sql;
+        Out o = new Out(0);
+        for (int i = 0; i < sts.size(); i++) {
+            if (i > 0) {
+                o.blank(0);
+            }
+            renderStatement(o, sts.get(i), 0);
+        }
+        String text = o.finish();
+        String diff = verify(toks, text, o.annos);
+        if (diff != null) {
+            r.warnings.add("포매팅 전후 토큰이 달라 원본을 그대로 돌려줍니다. (" + diff + ")");
+            r.output = sql;
+            r.verified = false;
+        } else {
+            r.output = text;
+            r.verified = true;
+        }
+        return r;
+    }
+
+    /** 원본 토큰과 결과 텍스트의 토큰을 비교. 명세 주석으로 추가한 주석은 빼고 비교한다. */
+    public static String verify(List<SqlTokenizer.Token> original, String formatted, List<String> addedComments) {
+        List<SqlTokenizer.Token> after = new SqlTokenizer(formatted).run();
+        if (addedComments != null && !addedComments.isEmpty()) {
+            List<String> remain = new ArrayList<String>(addedComments);
+            List<SqlTokenizer.Token> filtered = new ArrayList<SqlTokenizer.Token>();
+            for (SqlTokenizer.Token t : after) {
+                if (t.type == SqlTokenizer.Type.LINE_COMMENT && remain.remove(t.text)) {
+                    continue;
+                }
+                filtered.add(t);
+            }
+            after = filtered;
+        }
+        return SqlTokenizer.verifySame(original, after);
+    }
+
+    private static boolean hasError(List<SqlTokenizer.Issue> issues) {
+        for (SqlTokenizer.Issue i : issues) {
+            if (!i.warning) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** iBatis 등에서 조각/문장 하나를 기준 열 base 에 맞춰 렌더링 (src 는 RAW 출력용 원문) */
+    public String renderStatementText(SqlParser.Statement st, int base, String source, List<String> annosOut) {
+        String saveSrc = src;
+        src = source;
+        Out o = new Out(base);
+        renderStatement(o, st, base);
+        src = saveSrc;
+        String text = o.finish();
+        if (annosOut != null) {
+            annosOut.addAll(o.annos);
+        }
+        return text;
+    }
+
+    /** 컬럼 추적 발췌용: SELECT 블록 하나를 렌더링 */
+    public String renderBlockText(SqlParser.SelectBlock b) {
+        Out o = new Out(0);
+        renderBlock(o, b, 0);
+        return o.finish();
+    }
+
+    /** 식 하나를 한 줄로 렌더링 (컬럼 추적의 경로 표시용) */
+    public String renderExprText(SqlParser.Expr e) {
+        Options save = new Options();
+        save.maxWidth = Integer.MAX_VALUE / 4;
+        save.funcNestBreak = Integer.MAX_VALUE;
+        SqlFormatter f = new SqlFormatter(save);
+        f.singleLine = true;
+        Out o = new Out(0);
+        f.renderParts(o, e.parts, false);
+        return o.finish().replaceAll("\\s*\\n\\s*", " ");
+    }
+
+    /** CASE 를 한 줄로 그리기 위한 내부 플래그 (경로 표시용) */
+    private boolean singleLine;
+
+    // =====================================================================
+    // 출력 버퍼
+    // =====================================================================
+
+    static final char ANNO_MARK = '\u0001';
+
+    /** 열 위치를 추적하며 문자열을 쌓는 버퍼. 공백 정리는 직접 넣은 패딩에만 적용된다. */
+    static final class Out {
+        final StringBuilder sb = new StringBuilder();
+        int col;
+        int protect;          // 이 길이 앞(토큰 텍스트)은 공백 정리 대상이 아니다
+        boolean needNl;       // 줄 주석(--) 뒤라 다음 출력 전에 줄을 바꿔야 함
+        int cont;             // 강제 줄바꿈 시 들여쓰기
+        boolean lineHasComment;
+        String pendingAnno;   // 이 줄 끝에 붙일 명세 설명
+        final List<String> annos = new ArrayList<String>();
+
+        Out(int startCol) {
+            col = startCol;
+            cont = startCol;
+        }
+
+        void raw(String s) {
+            for (int i = 0; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c == '\n') {
+                    col = 0;
+                } else if (c != '\r') {
+                    col++;
+                }
+            }
+            sb.append(s);
+        }
+
+        void ensure() {
+            if (needNl) {
+                nl(cont);
+            }
+        }
+
+        /** 토큰 텍스트 출력 (보호 영역으로 표시) */
+        void tok(String s) {
+            ensure();
+            raw(s);
+            protect = sb.length();
+        }
+
+        /** 공백 하나 (이미 공백/줄 시작이면 생략) */
+        void sp() {
+            if (needNl || sb.length() == 0) {
+                return;
+            }
+            char c = sb.charAt(sb.length() - 1);
+            if (c != ' ' && c != '\n') {
+                raw(" ");
+            }
+        }
+
+        void padTo(int c) {
+            if (needNl) {
+                nl(c);
+                return;
+            }
+            while (col < c) {
+                raw(" ");
+            }
+        }
+
+        /** 정렬 위치까지 채운 뒤 공백 하나 */
+        void alignTo(int c) {
+            padTo(c);
+            raw(" ");
+        }
+
+        void trim() {
+            int len = sb.length();
+            while (len > protect && len > 0 && sb.charAt(len - 1) == ' ') {
+                len--;
+            }
+            sb.setLength(len);
+        }
+
+        void flushAnno() {
+            if (pendingAnno != null && !lineHasComment) {
+                trim();
+                raw(String.valueOf(ANNO_MARK) + pendingAnno);
+                annos.add("-- " + pendingAnno);
+                protect = sb.length();
+            }
+            pendingAnno = null;
+        }
+
+        void nl(int indent) {
+            flushAnno();
+            trim();
+            raw("\n");
+            spaces(indent);
+            needNl = false;
+            lineHasComment = false;
+        }
+
+        void blank(int indent) {
+            flushAnno();
+            trim();
+            raw("\n\n");
+            spaces(indent);
+            needNl = false;
+            lineHasComment = false;
+        }
+
+        void spaces(int n) {
+            for (int i = 0; i < n; i++) {
+                sb.append(' ');
+            }
+            col = n;
+        }
+
+        void annotate(String desc) {
+            if (desc != null && !desc.isEmpty() && pendingAnno == null) {
+                pendingAnno = desc.replace('\n', ' ').replace('\r', ' ');
+            }
+        }
+
+        boolean multi() {
+            return needNl || sb.indexOf("\n") >= 0;
+        }
+
+        /** 같은 시작 열에서 그린 하위 버퍼를 붙인다 */
+        void append(Out s) {
+            if (s.sb.length() == 0) {
+                needNl = needNl || s.needNl;
+                return;
+            }
+            int base = sb.length();
+            sb.append(s.sb);
+            col = s.col;
+            if (s.protect > 0) {
+                protect = base + s.protect;
+            }
+            needNl = s.needNl;
+            lineHasComment = s.sb.indexOf("\n") >= 0 ? s.lineHasComment : (lineHasComment || s.lineHasComment);
+            if (s.sb.indexOf("\n") >= 0) {
+                // 하위 버퍼가 줄을 바꿨다면 내 대기 주석은 이미 앞 줄에 붙었어야 하지만, 단순화를 위해 하위 것을 따른다.
+                pendingAnno = s.pendingAnno;
+            } else if (pendingAnno == null) {
+                pendingAnno = s.pendingAnno;
+            }
+            annos.addAll(s.annos);
+        }
+
+        /** 마지막 정리: 대기 주석 출력, 끝 공백 제거, 명세 주석 열 맞춤 */
+        String finish() {
+            flushAnno();
+            trim();
+            String text = sb.toString();
+            if (text.indexOf(ANNO_MARK) < 0) {
+                return text;
+            }
+            String[] lines = text.split("\n", -1);
+            int i = 0;
+            while (i < lines.length) {
+                if (lines[i].indexOf(ANNO_MARK) < 0) {
+                    i++;
+                    continue;
+                }
+                int j = i, max = 0;
+                while (j < lines.length && lines[j].indexOf(ANNO_MARK) >= 0) {
+                    int w = lines[j].indexOf(ANNO_MARK);
+                    if (w <= 100) {
+                        max = Math.max(max, w);
+                    }
+                    j++;
+                }
+                for (int k = i; k < j; k++) {
+                    int m = lines[k].indexOf(ANNO_MARK);
+                    StringBuilder b = new StringBuilder(lines[k].substring(0, m));
+                    int target = m <= 100 ? max : m;
+                    while (b.length() < target) {
+                        b.append(' ');
+                    }
+                    b.append("  -- ").append(lines[k].substring(m + 1));
+                    lines[k] = b.toString();
+                }
+                i = j;
+            }
+            StringBuilder out = new StringBuilder();
+            for (int k = 0; k < lines.length; k++) {
+                if (k > 0) {
+                    out.append('\n');
+                }
+                out.append(lines[k]);
+            }
+            return out.toString();
+        }
+    }
+
+    // =====================================================================
+    // 토큰 출력
+    // =====================================================================
+
+    private void writeToken(Out o, SqlTokenizer.Token t, boolean space) {
+        if (t == null) {
+            return;
+        }
+        if (t.leadingComments != null) {
+            for (SqlTokenizer.Token c : t.leadingComments) {
+                if (space) {
+                    o.sp();
+                }
+                o.tok(c.text);
+                if (c.type == SqlTokenizer.Type.LINE_COMMENT) {
+                    o.needNl = true;
+                    o.lineHasComment = true;
+                }
+                space = true;
+            }
+        }
+        if (space) {
+            o.sp();
+        }
+        o.tok(t.display());
+        if (t.trailingComments != null) {
+            for (SqlTokenizer.Token c : t.trailingComments) {
+                o.sp();
+                o.tok(c.text);
+                o.lineHasComment = true;
+                if (c.type == SqlTokenizer.Type.LINE_COMMENT) {
+                    o.needNl = true;
+                }
+            }
+        }
+    }
+
+    private void writeTokens(Out o, List<SqlTokenizer.Token> ts, boolean firstSpace) {
+        for (int i = 0; i < ts.size(); i++) {
+            writeToken(o, ts.get(i), i > 0 || firstSpace);
+        }
+    }
+
+    // =====================================================================
+    // 문장
+    // =====================================================================
+
+    private void renderStatement(Out o, SqlParser.Statement st, int b) {
+        o.cont = b;
+        switch (st.kind) {
+            case QUERY:
+                renderQuery(o, st.query, b);
+                break;
+            case FRAGMENT:
+                renderBlock(o, st.block, b);
+                break;
+            case INSERT:
+                renderInsert(o, st, b);
+                break;
+            case UPDATE:
+            case DELETE:
+                renderUpdateDelete(o, st, b);
+                break;
+            default:
+                renderRaw(o, st);
+        }
+        if (st.semicolon != null) {
+            writeToken(o, st.semicolon, false);
+        }
+        for (SqlTokenizer.Token c : st.tailComments) {
+            if (o.sb.length() > 0) {
+                o.nl(b);
+            }
+            o.tok(c.text);
+            o.lineHasComment = true;
+        }
+    }
+
+    /** 해석하지 못한 문장: 원문 구간을 그대로 출력 */
+    private void renderRaw(Out o, SqlParser.Statement st) {
+        if (st.rawTokens == null || st.rawTokens.isEmpty()) {
+            return;
+        }
+        SqlTokenizer.Token first = st.rawTokens.get(0), last = st.rawTokens.get(st.rawTokens.size() - 1);
+        if (first.leadingComments != null) {
+            for (SqlTokenizer.Token c : first.leadingComments) {
+                o.tok(c.text);
+                if (c.type == SqlTokenizer.Type.LINE_COMMENT) {
+                    o.needNl = true;
+                } else {
+                    o.sp();
+                }
+            }
+        }
+        if (first.start >= 0 && last.end <= src.length() && last.end > first.start) {
+            o.tok(src.substring(first.start, last.end));
+        } else {
+            writeTokens(o, st.rawTokens, false);
+            return;
+        }
+        if (last.trailingComments != null) {
+            for (SqlTokenizer.Token c : last.trailingComments) {
+                o.sp();
+                o.tok(c.text);
+                if (c.type == SqlTokenizer.Type.LINE_COMMENT) {
+                    o.needNl = true;
+                }
+            }
+        }
+    }
+
+    private void renderInsert(Out o, SqlParser.Statement st, int b) {
+        writeToken(o, st.verbTok, false);
+        writeToken(o, st.hint, true);
+        writeTokens(o, st.targetWords, true);
+        renderParts(o, st.target.parts, true);
+        String table = tableOf(st.target);
+        if (opt.spec != null && table != null) {
+            o.annotate(opt.spec.tableDesc(table));
+        }
+        if (st.insertColumns != null) {
+            o.nl(b + 5);
+            renderParenList(o, st.insertColumns, b, table);
+        }
+        if (st.valuesTok != null) {
+            o.nl(b);
+            writeToken(o, st.valuesTok, false);
+            if (st.values.query != null) {
+                renderGroup(o, st.values, true);
+            } else {
+                o.nl(b + 5);
+                renderParenList(o, st.values, b, null);
+            }
+        }
+        if (st.query != null) {
+            o.nl(b);
+            renderQuery(o, st.query, b);
+        }
+        if (st.block != null) {
+            renderClauses(o, st.block, b, true);
+        }
+    }
+
+    /** ( A\n , B\n ) 형태의 세로 목록 (INSERT 컬럼/값) */
+    private void renderParenList(Out o, SqlParser.GroupNode g, int b, String table) {
+        writeToken(o, g.open, false);
+        for (int i = 0; i < g.args.size(); i++) {
+            if (i > 0) {
+                o.nl(b + 5);
+                writeToken(o, g.commas.get(i - 1), false);
+            }
+            o.cont = b + 7;
+            renderParts(o, g.args.get(i).parts, true);
+            if (table != null && opt.spec != null) {
+                List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+                SqlParser.findColumnRefs(g.args.get(i), refs);
+                if (refs.size() == 1) {
+                    o.annotate(opt.spec.columnDesc(table, refs.get(0).column));
+                }
+            }
+        }
+        o.nl(b + 5);
+        writeToken(o, g.close, false);
+    }
+
+    private static String tableOf(SqlParser.Expr target) {
+        if (target == null || target.isEmpty() || !(target.parts.get(0) instanceof SqlParser.TokNode)) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (SqlParser.Node n : target.parts) {
+            if (!(n instanceof SqlParser.TokNode)) {
+                break;
+            }
+            SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+            if (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.DOT) {
+                if (t.type == SqlTokenizer.Type.WORD && sb.length() > 0 && sb.charAt(sb.length() - 1) != '.') {
+                    break; // 별칭
+                }
+                sb.append(t.display());
+            } else {
+                break;
+            }
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    private void renderUpdateDelete(Out o, SqlParser.Statement st, int b) {
+        writeToken(o, st.verbTok, false);
+        writeToken(o, st.hint, true);
+        writeTokens(o, st.targetWords, true);
+        renderParts(o, st.target.parts, true);
+        String table = tableOf(st.target);
+        Map<String, String> scope = new HashMap<String, String>();
+        if (table != null) {
+            scope.put(table, table);
+            List<SqlTokenizer.Token> ts = new ArrayList<SqlTokenizer.Token>();
+            SqlParser.collectTokens(st.target, ts);
+            SqlTokenizer.Token lastT = ts.get(ts.size() - 1);
+            if (lastT.type == SqlTokenizer.Type.WORD) {
+                scope.put(SqlParser.identName(lastT), table);
+            }
+            if (opt.spec != null) {
+                o.annotate(opt.spec.tableDesc(table));
+            }
+        }
+        scopes.push(scope);
+        renderClauses(o, st.block, b, true);
+        scopes.pop();
+    }
+
+    // =====================================================================
+    // 쿼리 / WITH / 집합 연산
+    // =====================================================================
+
+    private void renderQuery(Out o, SqlParser.QueryNode q, int b) {
+        if (q.with != null) {
+            renderWith(o, q.with, b);
+        }
+        for (int i = 0; i < q.branches.size(); i++) {
+            if (i > 0) {
+                o.blank(b);
+                writeTokens(o, q.setOps.get(i - 1), false);
+                o.blank(b);
+            }
+            Object br = q.branches.get(i);
+            if (br instanceof SqlParser.SelectBlock) {
+                renderBlock(o, (SqlParser.SelectBlock) br, b);
+            } else {
+                SqlParser.GroupNode g = (SqlParser.GroupNode) br;
+                writeToken(o, g.open, false);
+                o.ensure();
+                renderQuery(o, g.query, o.col);
+                writeToken(o, g.close, false);
+            }
+        }
+    }
+
+    private void renderWith(Out o, SqlParser.WithClause w, int b) {
+        writeToken(o, w.withTok, false);
+        for (int i = 0; i < w.ctes.size(); i++) {
+            SqlParser.Cte c = w.ctes.get(i);
+            if (c.comma != null) {
+                writeToken(o, c.comma, false);
+                o.blank(b);
+            } else {
+                o.nl(b);
+            }
+            writeToken(o, c.name, false);
+            if (c.columns != null) {
+                renderGroup(o, c.columns, true);
+            }
+            writeToken(o, c.asTok, true);
+            if (c.body.query != null) {
+                writeToken(o, c.body.open, true);
+                o.nl(b + 4);
+                renderQuery(o, c.body.query, b + 4);
+                o.nl(b);
+                writeToken(o, c.body.close, false);
+            } else {
+                renderGroup(o, c.body, true);
+            }
+        }
+        o.blank(b);
+    }
+
+    // =====================================================================
+    // SELECT 블록
+    // =====================================================================
+
+    private void renderBlock(Out o, SqlParser.SelectBlock blk, int b) {
+        scopes.push(scopeOf(blk));
+        if (blk.selectTok != null) {
+            renderSelectList(o, blk, b);
+        }
+        renderClauses(o, blk, b, blk.selectTok != null);
+        scopes.pop();
+    }
+
+    private Map<String, String> scopeOf(SqlParser.SelectBlock blk) {
+        Map<String, String> m = new HashMap<String, String>();
+        SqlParser.Clause f = blk.get(SqlParser.ClauseKind.FROM);
+        if (f != null) {
+            for (SqlParser.FromItem fi : f.from) {
+                if (fi.kind == SqlParser.FromKind.TABLE && fi.refName() != null) {
+                    m.put(fi.refName(), fi.tableName);
+                }
+            }
+        }
+        return m;
+    }
+
+    private void renderSelectList(Out o, SqlParser.SelectBlock blk, int b) {
+        writeToken(o, blk.selectTok, false);
+        writeToken(o, blk.hint, true);
+        writeTokens(o, blk.quantifier, true);
+        o.sp();
+        o.ensure();
+        int itemCol = b + 7;
+        List<SqlParser.Item> items = blk.items;
+        // 1) 각 항목을 실제 시작 열에서 미리 그려 폭을 잰다.
+        List<Out> subs = new ArrayList<Out>();
+        int firstCol = o.col;
+        for (int i = 0; i < items.size(); i++) {
+            int sc = i == 0 ? firstCol : itemCol;
+            Out s = new Out(sc);
+            s.cont = sc;
+            renderParts(s, items.get(i).expr.parts, false);
+            subs.add(s);
+        }
+        // 2) 별칭 정렬 위치
+        int target = -1;
+        int count = 0;
+        for (int i = 0; i < items.size(); i++) {
+            SqlParser.Item it = items.get(i);
+            Out s = subs.get(i);
+            // 힌트/DISTINCT 때문에 첫 항목 시작 열이 다르면 첫 항목은 정렬에서 뺀다.
+            if (i == 0 && firstCol != itemCol) {
+                continue;
+            }
+            if (it.alias != null && !s.multi() && s.col - itemCol <= 60) {
+                target = Math.max(target, s.col);
+                count++;
+            }
+        }
+        if (count < 2) {
+            target = -1;
+        }
+        // 3) 출력
+        for (int i = 0; i < items.size(); i++) {
+            SqlParser.Item it = items.get(i);
+            if (i > 0) {
+                o.cont = b + 5;
+                o.nl(b + 5);
+                writeToken(o, it.comma, false);
+                o.sp();
+            }
+            o.ensure();
+            o.cont = o.col;
+            o.append(subs.get(i));
+            if (it.alias != null) {
+                Out s = subs.get(i);
+                if (target >= 0 && !s.multi() && s.col <= target && !(i == 0 && firstCol != itemCol)) {
+                    o.alignTo(target);
+                    if (it.asTok != null) {
+                        writeToken(o, it.asTok, false);
+                        writeToken(o, it.alias, true);
+                    } else {
+                        writeToken(o, it.alias, false);
+                    }
+                } else {
+                    writeToken(o, it.asTok, true);
+                    writeToken(o, it.alias, true);
+                }
+            }
+            annotateExpr(o, it.expr);
+        }
+    }
+
+    /** 절 키워드를 b+6 에서 끝나게 배치할 시작 열 */
+    private static int kwCol(int b, SqlParser.Clause c) {
+        if (c.keywords.isEmpty()) {
+            return b;
+        }
+        int len = c.keywords.get(0).text.length();
+        return Math.max(b, b + 6 - len);
+    }
+
+    private void renderClauses(Out o, SqlParser.SelectBlock blk, int b, boolean afterSomething) {
+        boolean first = !afterSomething;
+        for (SqlParser.Clause c : blk.clauses) {
+            int kc = kwCol(b, c);
+            if (c.kind == SqlParser.ClauseKind.COND_FRAGMENT || c.kind == SqlParser.ClauseKind.LIST_FRAGMENT) {
+                kc = b;
+            }
+            if (first) {
+                o.padTo(kc);
+            } else {
+                o.nl(kc);
+            }
+            first = false;
+            o.cont = b + 7;
+            switch (c.kind) {
+                case FROM:
+                    renderFrom(o, c, b);
+                    break;
+                case WHERE:
+                case HAVING:
+                case START_WITH:
+                case CONNECT_BY:
+                    writeTokens(o, c.keywords, false);
+                    o.sp();
+                    renderCondition(o, c.cond, b + 6, -1);
+                    break;
+                case COND_FRAGMENT:
+                    // iBatis 조각: 첫 조건과 AND 줄의 시작 열이 달라 연산자 정렬은 하지 않는다.
+                    renderCondition(o, c.cond, b + 3, -1, false);
+                    break;
+                case LIST_FRAGMENT:
+                    renderList(o, c.items, b, b, false);
+                    break;
+                case SET:
+                    writeTokens(o, c.keywords, false);
+                    o.sp();
+                    renderList(o, c.items, b + 5, b, true);
+                    break;
+                case GROUP_BY:
+                case ORDER_BY:
+                case INTO:
+                    writeTokens(o, c.keywords, false);
+                    o.sp();
+                    renderList(o, c.items, b + 5, b, false);
+                    break;
+                default:
+                    writeTokens(o, c.keywords, false);
+                    renderParts(o, c.cond.parts, true);
+            }
+        }
+    }
+
+    /** 쉼표 목록 (GROUP BY / ORDER BY / SET / 조각). alignEq 이면 = 위치 정렬 */
+    private void renderList(Out o, List<SqlParser.Item> items, int commaCol, int b, boolean alignEq) {
+        o.ensure();
+        int firstCol = o.col;
+        int target = -1;
+        List<int[]> ops = new ArrayList<int[]>();
+        if (alignEq) {
+            List<List<SqlParser.Node>> preds = new ArrayList<List<SqlParser.Node>>();
+            List<Integer> cols = new ArrayList<Integer>();
+            for (int i = 0; i < items.size(); i++) {
+                preds.add(items.get(i).expr.parts);
+                cols.add(i == 0 ? firstCol : commaCol + 2);
+            }
+            target = alignTarget(preds, cols, ops);
+        }
+        for (int i = 0; i < items.size(); i++) {
+            SqlParser.Item it = items.get(i);
+            if (i > 0 || it.comma != null) {
+                if (i > 0) {
+                    o.nl(commaCol);
+                }
+                writeToken(o, it.comma, false);
+                o.sp();
+            }
+            o.ensure();
+            o.cont = o.col;
+            if (target >= 0 && ops.get(i) != null) {
+                renderPredicateAligned(o, it.expr.parts, ops.get(i), target);
+            } else {
+                renderParts(o, it.expr.parts, false);
+            }
+            writeToken(o, it.asTok, true);
+            writeToken(o, it.alias, true);
+            annotateExpr(o, it.expr);
+        }
+    }
+
+    // =====================================================================
+    // FROM
+    // =====================================================================
+
+    private void renderFrom(Out o, SqlParser.Clause c, int b) {
+        writeTokens(o, c.keywords, false);
+        o.sp();
+        for (int i = 0; i < c.from.size(); i++) {
+            SqlParser.FromItem fi = c.from.get(i);
+            if (i > 0) {
+                if (fi.comma != null) {
+                    o.nl(b + 5);
+                    writeToken(o, fi.comma, false);
+                    o.sp();
+                } else {
+                    o.nl(b + 2);
+                    writeTokens(o, fi.joinWords, false);
+                    o.sp();
+                }
+            }
+            o.ensure();
+            o.cont = o.col;
+            if (opt.abbreviateInlineViews && fi.kind == SqlParser.FromKind.SUBQUERY) {
+                o.tok("(...)");
+            } else {
+                renderParts(o, fi.body.parts, false);
+            }
+            writeToken(o, fi.asTok, true);
+            writeToken(o, fi.alias, true);
+            if (fi.kind == SqlParser.FromKind.TABLE && opt.spec != null) {
+                o.annotate(opt.spec.tableDesc(fi.tableName));
+            }
+            if (fi.onTok != null) {
+                o.nl(b + 4);
+                writeToken(o, fi.onTok, false);
+                o.sp();
+                renderCondition(o, fi.on, b + 6, -1);
+            }
+            if (fi.usingTok != null) {
+                o.nl(b + 1);
+                writeToken(o, fi.usingTok, false);
+                if (fi.using != null) {
+                    renderGroup(o, fi.using, true);
+                }
+            }
+        }
+    }
+
+    // =====================================================================
+    // 조건식 (WHERE / ON / HAVING / CONNECT BY ...)
+    // =====================================================================
+
+    private static class Pred {
+        SqlTokenizer.Token conn; // AND / OR (첫 조건은 보통 null)
+        final List<SqlParser.Node> parts = new ArrayList<SqlParser.Node>();
+    }
+
+    private static List<Pred> splitPredicates(SqlParser.Expr e) {
+        List<Pred> preds = new ArrayList<Pred>();
+        Pred cur = new Pred();
+        for (SqlParser.Node n : e.parts) {
+            if (n instanceof SqlParser.TokNode) {
+                SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+                if ((t.is("AND") || t.is("OR")) && !t.betweenAnd) {
+                    if (!cur.parts.isEmpty() || cur.conn != null) {
+                        preds.add(cur);
+                    }
+                    cur = new Pred();
+                    cur.conn = t;
+                    continue;
+                }
+            }
+            cur.parts.add(n);
+        }
+        if (!cur.parts.isEmpty() || cur.conn != null) {
+            preds.add(cur);
+        }
+        return preds;
+    }
+
+    private static boolean hasTopLevelAndOr(SqlParser.Expr e) {
+        for (SqlParser.Node n : e.parts) {
+            if (n instanceof SqlParser.TokNode) {
+                SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+                if ((t.is("AND") || t.is("OR")) && !t.betweenAnd) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 조건 안의 비교 연산자 위치 [시작, 끝] (없으면 null). 왼쪽이 비어 있으면 null */
+    private static int[] findCompareOp(List<SqlParser.Node> parts) {
+        for (int i = 0; i < parts.size(); i++) {
+            SqlParser.Node n = parts.get(i);
+            if (!(n instanceof SqlParser.TokNode)) {
+                continue;
+            }
+            SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+            boolean op = (t.type == SqlTokenizer.Type.OPERATOR && SqlParser.COMPARE_OPS.contains(t.text))
+                    || t.is("LIKE") || t.is("LIKEC") || t.is("LIKE2") || t.is("LIKE4") || t.is("IN")
+                    || t.is("IS") || t.is("BETWEEN");
+            if (op) {
+                int start = i;
+                if (i > 0 && parts.get(i - 1) instanceof SqlParser.TokNode
+                        && ((SqlParser.TokNode) parts.get(i - 1)).tok.is("NOT")) {
+                    start = i - 1;
+                }
+                if (start == 0) {
+                    return null;
+                }
+                return new int[]{start, i};
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 비교 연산자 정렬 위치 계산. preds[i] 를 cols[i] 열에서 시작할 때 왼쪽 피연산자가 끝나는 열의 최댓값.
+     * 정렬 대상이 2개 미만이면 -1. ops 에는 각 조건의 연산자 위치(정렬 대상이 아니면 null)를 담는다.
+     */
+    private int alignTarget(List<List<SqlParser.Node>> preds, List<Integer> cols, List<int[]> ops) {
+        int target = -1, count = 0;
+        for (int i = 0; i < preds.size(); i++) {
+            List<SqlParser.Node> ps = preds.get(i);
+            int[] op = findCompareOp(ps);
+            if (op != null) {
+                Out s = new Out(cols.get(i));
+                renderParts(s, ps.subList(0, op[0]), false);
+                if (s.multi() || s.col - cols.get(i) > 50) {
+                    op = null;
+                } else {
+                    target = Math.max(target, s.col);
+                    count++;
+                }
+            }
+            ops.add(op);
+        }
+        return count >= 2 ? target : -1;
+    }
+
+    private void renderPredicateAligned(Out o, List<SqlParser.Node> parts, int[] op, int target) {
+        renderParts(o, parts.subList(0, op[0]), false);
+        o.alignTo(target);
+        for (int k = op[0]; k <= op[1]; k++) {
+            writeToken(o, ((SqlParser.TokNode) parts.get(k)).tok, k > op[0]);
+        }
+        renderParts(o, parts.subList(op[1] + 1, parts.size()), true, parts.get(op[1]));
+    }
+
+    /**
+     * 조건을 AND/OR 단위로 줄바꿈해 출력한다.
+     * connEnd >= 0 : 두 번째 조건부터 AND/OR 를 connEnd 열에서 끝나게 오른쪽 정렬
+     * connLeft >= 0: AND/OR 를 connLeft 열에서 시작 (괄호 안 조건)
+     */
+    private void renderCondition(Out o, SqlParser.Expr e, int connEnd, int connLeft) {
+        renderCondition(o, e, connEnd, connLeft, true);
+    }
+
+    private void renderCondition(Out o, SqlParser.Expr e, int connEnd, int connLeft, boolean align) {
+        if (e == null || e.isEmpty()) {
+            return;
+        }
+        o.ensure();
+        int firstCol = o.col;
+        List<Pred> preds = splitPredicates(e);
+        // 내용 시작 열 계산
+        List<Integer> cols = new ArrayList<Integer>();
+        List<List<SqlParser.Node>> partsList = new ArrayList<List<SqlParser.Node>>();
+        for (int i = 0; i < preds.size(); i++) {
+            Pred p = preds.get(i);
+            int c;
+            if (i == 0) {
+                c = firstCol + (p.conn != null ? p.conn.text.length() + 1 : 0);
+            } else if (connLeft >= 0) {
+                c = connLeft + p.conn.text.length() + 1;
+            } else {
+                c = Math.max(0, connEnd - p.conn.text.length()) + p.conn.text.length() + 1;
+            }
+            cols.add(c);
+            partsList.add(p.parts);
+        }
+        List<int[]> ops = new ArrayList<int[]>();
+        int target = preds.size() >= 2 && align ? alignTarget(partsList, cols, ops) : -1;
+        for (int i = 0; i < preds.size(); i++) {
+            Pred p = preds.get(i);
+            if (i > 0) {
+                int cc = connLeft >= 0 ? connLeft : Math.max(0, connEnd - p.conn.text.length());
+                o.nl(cc);
+                writeToken(o, p.conn, false);
+                o.sp();
+            } else if (p.conn != null) {
+                writeToken(o, p.conn, false);
+                o.sp();
+            }
+            o.ensure();
+            o.cont = o.col;
+            if (target >= 0 && ops.get(i) != null) {
+                renderPredicateAligned(o, p.parts, ops.get(i), target);
+            } else {
+                renderParts(o, p.parts, false);
+            }
+            // 명세 주석: 왼쪽이 단일 컬럼이면 그 컬럼 설명
+            if (opt.spec != null) {
+                int[] op = findCompareOp(p.parts);
+                if (op != null) {
+                    SqlParser.Expr left = new SqlParser.Expr();
+                    left.parts.addAll(p.parts.subList(0, op[0]));
+                    annotateExpr(o, left);
+                }
+            }
+        }
+    }
+
+    // =====================================================================
+    // 식
+    // =====================================================================
+
+    private void renderParts(Out o, List<SqlParser.Node> parts, boolean leadingSpace) {
+        renderParts(o, parts, leadingSpace, null);
+    }
+
+    /**
+     * 노드 목록을 간격 규칙에 맞춰 출력한다.
+     * before: 이 목록 바로 앞에 있던 노드 (단항 연산자 판단용, 없으면 null)
+     */
+    private void renderParts(Out o, List<SqlParser.Node> parts, boolean leadingSpace, SqlParser.Node before) {
+        SqlParser.Node prev = null;
+        boolean prevUnary = false;
+        SqlParser.Node prevPrev = before;
+        for (int i = 0; i < parts.size(); i++) {
+            SqlParser.Node n = parts.get(i);
+            boolean space = prev == null ? leadingSpace : (!prevUnary && needSpace(prev, n));
+            if (!space && prev != null && lastTokenOf(prev) != null && lastTokenOf(prev).isSym("-")
+                    && n.first() != null && n.first().text.startsWith("-")) {
+                space = true; // "- -" 를 붙이면 "--"(주석)이 되므로 반드시 띄운다
+            }
+            if (n instanceof SqlParser.TokNode) {
+                SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+                writeToken(o, t, space);
+                boolean unary = (t.isSym("-") || t.isSym("+")) && isOperandStart(prev == null ? prevPrev : prev);
+                prevUnary = unary;
+            } else if (n instanceof SqlParser.GroupNode) {
+                if (space) {
+                    o.sp();
+                }
+                renderGroup(o, (SqlParser.GroupNode) n, false);
+                prevUnary = false;
+            } else {
+                if (space) {
+                    o.sp();
+                }
+                renderCase(o, (SqlParser.CaseNode) n);
+                prevUnary = false;
+            }
+            prev = n;
+        }
+    }
+
+    /** 이 노드 다음 토큰은 피연산자 시작인지 (즉, 뒤의 - / + 는 단항) */
+    private static boolean isOperandStart(SqlParser.Node prev) {
+        if (prev == null) {
+            return true;
+        }
+        if (!(prev instanceof SqlParser.TokNode)) {
+            return false;
+        }
+        SqlTokenizer.Token t = ((SqlParser.TokNode) prev).tok;
+        switch (t.type) {
+            case OPERATOR: case COMMA: case LPAREN:
+                return true;
+            case WORD:
+                return SqlParser.KEYWORDS.contains(t.upper()) && !t.is("END") && !t.is("NULL");
+            default:
+                return false;
+        }
+    }
+
+    private static SqlTokenizer.Token lastTokenOf(SqlParser.Node n) {
+        if (n instanceof SqlParser.TokNode) {
+            return ((SqlParser.TokNode) n).tok;
+        }
+        if (n instanceof SqlParser.GroupNode) {
+            return ((SqlParser.GroupNode) n).close;
+        }
+        return ((SqlParser.CaseNode) n).endTok;
+    }
+
+    private static boolean needSpace(SqlParser.Node prev, SqlParser.Node n) {
+        SqlTokenizer.Token a = lastTokenOf(prev);
+        if (n instanceof SqlParser.GroupNode) {
+            if (((SqlParser.GroupNode) n).functionCall) {
+                return false;
+            }
+            return !(a != null && (a.type == SqlTokenizer.Type.DOT || a.isSym("@")));
+        }
+        SqlTokenizer.Token b = n.first();
+        if (a == null || b == null) {
+            return true;
+        }
+        if (b.type == SqlTokenizer.Type.COMMA || b.type == SqlTokenizer.Type.DOT || a.type == SqlTokenizer.Type.DOT
+                || b.type == SqlTokenizer.Type.OUTER_JOIN || b.type == SqlTokenizer.Type.SEMICOLON) {
+            return false;
+        }
+        if (a.isSym("@") || b.isSym("@") || a.isSym("%") || b.isSym("%")) {
+            return false;
+        }
+        return true;
+    }
+
+    /** 괄호 그룹: 서브쿼리 / 인자 목록 (필요하면 인자 단위 줄바꿈) */
+    private void renderGroup(Out o, SqlParser.GroupNode g, boolean space) {
+        if (space) {
+            o.sp();
+        }
+        o.ensure();
+        if (g.query != null) {
+            writeToken(o, g.open, false);
+            o.ensure();
+            if (singleLine) {
+                o.tok("SELECT ...");
+            } else {
+                renderQuery(o, g.query, o.col);
+            }
+            writeToken(o, g.close, false);
+            return;
+        }
+        int c0 = o.col;
+        Out inline = new Out(c0);
+        inline.cont = c0 + 1;
+        renderGroupInline(inline, g);
+        boolean fits = !inline.multi() && inline.col <= opt.maxWidth;
+        boolean deep = g.functionCall && functionDepth(g) >= opt.funcNestBreak && g.args.size() > 1;
+        if (singleLine || (fits && !deep)) {
+            o.append(inline);
+            return;
+        }
+        if (g.args.size() == 1 && hasTopLevelAndOr(g.args.get(0))) {
+            // 괄호로 묶인 조건: AND/OR 를 괄호 다음 열에 맞춰 줄바꿈
+            writeToken(o, g.open, false);
+            o.ensure();
+            renderCondition(o, g.args.get(0), -1, o.col);
+            writeToken(o, g.close, false);
+            return;
+        }
+        if (g.args.size() <= 1) {
+            o.append(inline);
+            return;
+        }
+        // 인자 단위 줄바꿈: 첫 인자는 괄호 바로 뒤, 다음 인자부터는 ", " 를 앞에 두고 첫 인자 열에 맞춤
+        writeToken(o, g.open, false);
+        int argCol = c0 + 1;
+        for (int i = 0; i < g.args.size(); i++) {
+            if (i > 0) {
+                o.nl(Math.max(0, argCol - 2));
+                writeToken(o, g.commas.get(i - 1), false);
+                o.sp();
+            }
+            o.ensure();
+            o.cont = o.col;
+            renderParts(o, g.args.get(i).parts, false);
+        }
+        writeToken(o, g.close, false);
+    }
+
+    private void renderGroupInline(Out o, SqlParser.GroupNode g) {
+        writeToken(o, g.open, false);
+        for (int i = 0; i < g.args.size(); i++) {
+            if (i > 0) {
+                writeToken(o, g.commas.get(i - 1), false);
+            }
+            renderParts(o, g.args.get(i).parts, i > 0);
+        }
+        writeToken(o, g.close, false);
+    }
+
+    /** 함수 중첩 깊이 (NVL(SUBSTR(TO_CHAR(x))) = 3) */
+    static int functionDepth(SqlParser.Node n) {
+        int d = 0;
+        if (n instanceof SqlParser.GroupNode) {
+            SqlParser.GroupNode g = (SqlParser.GroupNode) n;
+            for (SqlParser.Expr a : g.args) {
+                for (SqlParser.Node c : a.parts) {
+                    d = Math.max(d, functionDepth(c));
+                }
+            }
+            return g.functionCall ? d + 1 : d;
+        }
+        if (n instanceof SqlParser.CaseNode) {
+            SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+            List<SqlParser.Expr> es = new ArrayList<SqlParser.Expr>();
+            es.add(c.subject);
+            for (SqlParser.When w : c.whens) {
+                es.add(w.cond);
+                es.add(w.result);
+            }
+            es.add(c.elseExpr);
+            for (SqlParser.Expr e : es) {
+                if (e != null) {
+                    for (SqlParser.Node x : e.parts) {
+                        d = Math.max(d, functionDepth(x));
+                    }
+                }
+            }
+        }
+        return d;
+    }
+
+    /** CASE: WHEN/ELSE 는 같은 열, END 는 CASE 열, THEN 세로 정렬 */
+    private void renderCase(Out o, SqlParser.CaseNode c) {
+        o.ensure();
+        int c0 = o.col;
+        writeToken(o, c.caseTok, false);
+        if (c.subject != null) {
+            renderParts(o, c.subject.parts, true);
+        }
+        if (singleLine) {
+            for (SqlParser.When w : c.whens) {
+                writeToken(o, w.whenTok, true);
+                renderParts(o, w.cond.parts, true);
+                writeToken(o, w.thenTok, true);
+                renderParts(o, w.result.parts, true);
+            }
+            if (c.elseTok != null) {
+                writeToken(o, c.elseTok, true);
+                renderParts(o, c.elseExpr.parts, true);
+            }
+            writeToken(o, c.endTok, true);
+            return;
+        }
+        o.sp();
+        o.ensure();
+        int whenCol = o.col;
+        // THEN 정렬 위치
+        List<Out> conds = new ArrayList<Out>();
+        int target = -1;
+        boolean allSingle = true;
+        for (SqlParser.When w : c.whens) {
+            Out s = new Out(whenCol + w.whenTok.text.length() + 1);
+            s.cont = s.col;
+            renderParts(s, w.cond.parts, false);
+            conds.add(s);
+            if (s.multi()) {
+                allSingle = false;
+            } else {
+                target = Math.max(target, s.col);
+            }
+        }
+        if (!allSingle) {
+            target = -1;
+        }
+        for (int i = 0; i < c.whens.size(); i++) {
+            SqlParser.When w = c.whens.get(i);
+            if (i > 0) {
+                o.nl(whenCol);
+            }
+            writeToken(o, w.whenTok, false);
+            o.sp();
+            o.ensure();
+            o.append(conds.get(i));
+            if (target >= 0) {
+                o.alignTo(target);
+                writeToken(o, w.thenTok, false);
+            } else {
+                writeToken(o, w.thenTok, true);
+            }
+            o.sp();
+            o.ensure();
+            o.cont = o.col;
+            renderParts(o, w.result.parts, false);
+        }
+        if (c.elseTok != null) {
+            o.nl(whenCol);
+            writeToken(o, c.elseTok, false);
+            o.sp();
+            o.ensure();
+            o.cont = o.col;
+            renderParts(o, c.elseExpr.parts, false);
+        }
+        o.nl(c0);
+        writeToken(o, c.endTok, false);
+    }
+
+    // =====================================================================
+    // 테이블 명세: 주석 / 존재 확인
+    // =====================================================================
+
+    /** 식이 가리키는 컬럼이 하나뿐이면 그 컬럼 설명을 줄 끝 주석으로 예약 */
+    private void annotateExpr(Out o, SqlParser.Expr e) {
+        if (opt.spec == null || e == null) {
+            return;
+        }
+        List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+        SqlParser.findColumnRefs(e, refs);
+        Set<String> distinct = new HashSet<String>();
+        for (SqlParser.ColumnRef r : refs) {
+            distinct.add(r.toString());
+        }
+        if (distinct.size() != 1) {
+            return;
+        }
+        SqlParser.ColumnRef r = refs.get(0);
+        String table = resolveTable(r);
+        if (table != null) {
+            o.annotate(opt.spec.columnDesc(table, r.column));
+        }
+    }
+
+    /** 현재 범위에서 컬럼 참조의 테이블 찾기 */
+    private String resolveTable(SqlParser.ColumnRef r) {
+        if (r.qualifier != null) {
+            for (Map<String, String> s : scopes) {
+                if (s.containsKey(r.qualifier)) {
+                    return s.get(r.qualifier);
+                }
+            }
+            return null;
+        }
+        Map<String, String> s = scopes.peek();
+        if (s == null) {
+            return null;
+        }
+        List<String> tables = opt.spec.tablesHaving(new ArrayList<String>(new HashSet<String>(s.values())), r.column);
+        return tables.size() == 1 ? tables.get(0) : null;
+    }
+
+    /** 명세가 있을 때: 명세에 없는 테이블/컬럼을 경고로 알린다. */
+    private void checkSpec(List<SqlParser.Statement> sts, List<SqlTokenizer.Issue> issues) {
+        Set<String> cteNames = new HashSet<String>();
+        List<SqlParser.SelectBlock> blocks = new ArrayList<SqlParser.SelectBlock>();
+        for (SqlParser.Statement st : sts) {
+            if (st.query != null) {
+                collectBlocks(st.query, blocks, cteNames);
+            }
+        }
+        for (SqlParser.SelectBlock b : blocks) {
+            Map<String, String> scope = new HashMap<String, String>();
+            SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
+            if (f == null) {
+                continue;
+            }
+            for (SqlParser.FromItem fi : f.from) {
+                if (fi.kind != SqlParser.FromKind.TABLE || cteNames.contains(fi.tableName)) {
+                    continue;
+                }
+                if (!opt.spec.hasTable(fi.tableName)) {
+                    SqlTokenizer.Token t = fi.body.firstToken();
+                    issues.add(new SqlTokenizer.Issue(t.line, t.col, "명세에 없는 테이블입니다: " + fi.tableName, true));
+                } else {
+                    scope.put(fi.refName(), fi.tableName);
+                }
+            }
+            List<SqlParser.Expr> exprs = new ArrayList<SqlParser.Expr>();
+            for (SqlParser.Item it : b.items) {
+                exprs.add(it.expr);
+            }
+            for (SqlParser.Clause c : b.clauses) {
+                for (SqlParser.Item it : c.items) {
+                    exprs.add(it.expr);
+                }
+                for (SqlParser.FromItem fi : c.from) {
+                    exprs.add(fi.on);
+                }
+                exprs.add(c.cond);
+            }
+            for (SqlParser.Expr e : exprs) {
+                List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+                SqlParser.findColumnRefs(e, refs);
+                for (SqlParser.ColumnRef r : refs) {
+                    if (r.qualifier != null && scope.containsKey(r.qualifier)
+                            && !opt.spec.hasColumn(scope.get(r.qualifier), r.column)) {
+                        issues.add(new SqlTokenizer.Issue(r.token.line, r.token.col, "명세에 없는 컬럼입니다: "
+                                + scope.get(r.qualifier) + "." + r.column, true));
+                    }
+                }
+            }
+        }
+    }
+
+    /** 쿼리 안의 모든 SELECT 블록 (서브쿼리 포함) 과 WITH 이름 */
+    static void collectBlocks(SqlParser.QueryNode q, List<SqlParser.SelectBlock> out, Set<String> cteNames) {
+        if (q.with != null) {
+            for (SqlParser.Cte c : q.with.ctes) {
+                cteNames.add(SqlParser.identName(c.name));
+                if (c.body.query != null) {
+                    collectBlocks(c.body.query, out, cteNames);
+                }
+            }
+        }
+        for (Object br : q.branches) {
+            if (br instanceof SqlParser.SelectBlock) {
+                SqlParser.SelectBlock b = (SqlParser.SelectBlock) br;
+                out.add(b);
+                List<SqlParser.QueryNode> subs = new ArrayList<SqlParser.QueryNode>();
+                for (SqlParser.Item it : b.items) {
+                    SqlParser.findSubqueries(it.expr, subs);
+                }
+                for (SqlParser.Clause c : b.clauses) {
+                    for (SqlParser.FromItem fi : c.from) {
+                        if (fi.subquery != null) {
+                            subs.add(fi.subquery);
+                        }
+                        SqlParser.findSubqueries(fi.on, subs);
+                    }
+                    SqlParser.findSubqueries(c.cond, subs);
+                    for (SqlParser.Item it : c.items) {
+                        SqlParser.findSubqueries(it.expr, subs);
+                    }
+                }
+                for (SqlParser.QueryNode s : subs) {
+                    collectBlocks(s, out, cteNames);
+                }
+            } else if (((SqlParser.GroupNode) br).query != null) {
+                collectBlocks(((SqlParser.GroupNode) br).query, out, cteNames);
+            }
+        }
+    }
+}

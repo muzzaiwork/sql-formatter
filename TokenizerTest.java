@@ -1,0 +1,83 @@
+import java.util.List;
+
+/**
+ * 1단계 Tokenizer 테스트 (JUnit 없이 main 으로 실행)
+ * 컴파일: javac -encoding UTF-8 SqlTokenizer.java TokenizerTest.java
+ * 실행  : java TokenizerTest
+ */
+public class TokenizerTest {
+
+    static int pass = 0, fail = 0;
+
+    public static void main(String[] args) {
+        // 1. 기본 토큰 분리
+        expect("select a.emp_id,'it''s' from emp where x>=1",
+                "WORD[select] WORD[a] DOT[.] WORD[emp_id] COMMA[,] STRING['it''s'] WORD[from] WORD[emp] WORD[where] WORD[x] OPERATOR[>=] NUMBER[1]");
+        // 2. 주석과 힌트
+        expect("select /*+ index(a) */ a -- 주석\n/* 블록 */ from t",
+                "WORD[select] HINT[/*+ index(a) */] WORD[a] LINE_COMMENT[-- 주석] BLOCK_COMMENT[/* 블록 */] WORD[from] WORD[t]");
+        // 3. 바인드 변수 3종
+        expect("where a = :v1 and b = #empNm# and c = $col$ and d = #list[]#",
+                "WORD[where] WORD[a] OPERATOR[=] BIND[:v1] WORD[and] WORD[b] OPERATOR[=] BIND[#empNm#] WORD[and] WORD[c] OPERATOR[=] BIND[$col$] WORD[and] WORD[d] OPERATOR[=] BIND[#list[]#]");
+        // 4. 아우터 조인 (+), 괄호 안 공백 허용
+        expect("a.x = b.x( + )", "WORD[a] DOT[.] WORD[x] OPERATOR[=] WORD[b] DOT[.] WORD[x] OUTER_JOIN[(+)]");
+        // 5. XML 엔티티 연산자 (iBatis)
+        expect("a &lt;= b and c &lt;&gt; d", "WORD[a] OPERATOR[&lt;=] WORD[b] WORD[and] WORD[c] OPERATOR[&lt;&gt;] WORD[d]");
+        // 6. q-quote 문자열, 숫자
+        expect("q'[it's]' 1.5e3 .5", "STRING[q'[it's]'] NUMBER[1.5e3] NUMBER[.5]");
+        // 7. V$ 뷰, # 포함 식별자
+        expect("select * from v$session", "WORD[select] OPERATOR[*] WORD[from] WORD[v$session]");
+
+        // 8. 닫히지 않은 따옴표 → 오류 위치
+        SqlTokenizer tz = new SqlTokenizer("select a\n  from t where b = 'abc");
+        tz.run();
+        check("닫히지 않은 따옴표 감지", tz.getIssues().size() == 1
+                && tz.getIssues().get(0).line == 2 && tz.getIssues().get(0).col == 20);
+
+        // 9. 닫히지 않은 블록 주석
+        tz = new SqlTokenizer("select /* abc from t");
+        tz.run();
+        check("닫히지 않은 블록 주석 감지", tz.getIssues().size() == 1 && tz.getIssues().get(0).col == 8);
+
+        // 10. 공백만 다른 두 SQL 은 비교 결과가 같아야 한다
+        String a = "select a.x,b.y from t a ,u b where a.x=b.x";
+        String b = "SELECT A.X\n     , B.Y\n  FROM T A\n     , U B\n WHERE A.X = B.X";
+        check("공백 무시 비교(같음)", SqlTokenizer.verifySame(SqlTokenizer.tokenize(a), SqlTokenizer.tokenize(b)) == null);
+        // 11. 문자열 대소문자가 바뀌면 다르다고 판단해야 한다
+        check("문자열 변경 감지", SqlTokenizer.verifySame(SqlTokenizer.tokenize("x = 'y'"),
+                SqlTokenizer.tokenize("X = 'Y'")) != null);
+        // 12. 바인드 변수 대소문자 변경 감지
+        check("바인드 변수 변경 감지", SqlTokenizer.verifySame(SqlTokenizer.tokenize("x = #empNm#"),
+                SqlTokenizer.tokenize("X = #EMPNM#")) != null);
+
+        System.out.println("TokenizerTest: 성공 " + pass + " / 실패 " + fail);
+        if (fail > 0) {
+            System.exit(1);
+        }
+    }
+
+    static void expect(String sql, String expected) {
+        List<SqlTokenizer.Token> toks = SqlTokenizer.tokenize(sql);
+        StringBuilder sb = new StringBuilder();
+        for (SqlTokenizer.Token t : toks) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(t.type).append('[').append(t.text).append(']');
+        }
+        check(sql, sb.toString().equals(expected));
+        if (!sb.toString().equals(expected)) {
+            System.out.println("   기대: " + expected);
+            System.out.println("   실제: " + sb);
+        }
+    }
+
+    static void check(String name, boolean ok) {
+        if (ok) {
+            pass++;
+        } else {
+            fail++;
+            System.out.println("[실패] " + name);
+        }
+    }
+}
