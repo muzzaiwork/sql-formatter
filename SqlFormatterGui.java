@@ -27,8 +27,14 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JTextPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.text.AttributeSet;
+import javax.swing.text.JTextComponent;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 import javax.swing.undo.CannotRedoException;
 import javax.swing.undo.CannotUndoException;
 import javax.swing.undo.UndoManager;
@@ -48,9 +54,18 @@ import javax.swing.undo.UndoManager;
  */
 public class SqlFormatterGui extends JFrame {
 
-    private final JTextArea input = new JTextArea();
+    // 입력/결과 창은 구문 색상을 입히기 위해 JTextPane 을 쓰고, 긴 줄이 접히지 않도록 가로 줄바꿈을 끈다.
+    private final JTextPane input = new JTextPane() {
+        public boolean getScrollableTracksViewportWidth() {
+            return false;
+        }
+    };
     private final JTextArea logArea = new JTextArea();   // 로그(입력 유형·오류·경고·검증 상태·추적)
-    private final JTextArea output = new JTextArea();     // 포매팅 결과(정렬된 쿼리)
+    private final JTextPane output = new JTextPane() {    // 포매팅 결과(정렬된 쿼리)
+        public boolean getScrollableTracksViewportWidth() {
+            return false;
+        }
+    };
     private final JTextField specField = new JTextField();
     private final JTextField traceField = new JTextField();
     private final JLabel status = new JLabel(" ");
@@ -67,9 +82,7 @@ public class SqlFormatterGui extends JFrame {
         output.setFont(mono);
         logArea.setEditable(false);
         output.setEditable(false);
-        input.setTabSize(4);
         logArea.setTabSize(4);
-        output.setTabSize(4);
         input.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         logArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         output.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
@@ -129,8 +142,24 @@ public class SqlFormatterGui extends JFrame {
             }
         });
 
+        // 입력 창: 타이핑할 때마다 구문 색상을 다시 입힌다(변경 알림 안에서 바로 바꾸면 예외가 나므로 invokeLater 로 미룸).
+        input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                scheduleRecolor();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                scheduleRecolor();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                // 속성(색)만 바뀐 경우이므로 다시 칠하지 않는다(무한 루프 방지).
+            }
+        });
+
         input.setText("select a.emp_id,a.emp_nm,b.dept_nm from emp a,dept b "
                 + "where a.dept_id=b.dept_id and a.use_yn='Y'");
+        SqlSyntax.recolor(input);
         setPreferredSize(new Dimension(900, 720));
         pack();
         setLocationRelativeTo(null);
@@ -199,11 +228,11 @@ public class SqlFormatterGui extends JFrame {
         return p;
     }
 
-    private JPanel titled(String title, JTextArea area) {
+    private JPanel titled(String title, JTextComponent area) {
         return titled(title, area, false);
     }
 
-    private JPanel titled(String title, JTextArea area, boolean gutter) {
+    private JPanel titled(String title, JTextComponent area, boolean gutter) {
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBorder(BorderFactory.createTitledBorder(title));
         JScrollPane sp = new JScrollPane(area);
@@ -215,11 +244,19 @@ public class SqlFormatterGui extends JFrame {
         return panel;
     }
 
+    private void scheduleRecolor() {
+        SwingUtilities.invokeLater(new Runnable() {
+            public void run() {
+                SqlSyntax.recolor(input);
+            }
+        });
+    }
+
     /** 텍스트 영역 왼쪽에 줄 번호를 그리는 거터. JScrollPane 의 행 머리글로 붙여 함께 스크롤된다. */
     static class LineGutter extends JComponent {
-        private final JTextArea area;
+        private final JTextComponent area;
 
-        LineGutter(JTextArea area) {
+        LineGutter(JTextComponent area) {
             this.area = area;
             setFont(area.getFont());
             // 본문이 바뀌면 줄 수/높이가 달라지므로 거터를 다시 그린다.
@@ -244,7 +281,7 @@ public class SqlFormatterGui extends JFrame {
         }
 
         public Dimension getPreferredSize() {
-            int lines = Math.max(1, area.getLineCount());
+            int lines = Math.max(1, area.getDocument().getDefaultRootElement().getElementCount());
             int digits = Math.max(3, Integer.toString(lines).length());
             FontMetrics fm = getFontMetrics(area.getFont());
             int w = fm.charWidth('0') * digits + 12;
@@ -279,6 +316,91 @@ public class SqlFormatterGui extends JFrame {
                 } catch (Exception ignore) {
                     // 레이아웃 전이면 생략
                 }
+            }
+        }
+    }
+
+    /**
+     * SQL 토큰 종류에 맞춰 글자 색을 입힌다(키워드·문자열·숫자·주석·바인드 변수·식별자 등).
+     * 토크나이저는 닫히지 않은 따옴표 등 깨진 입력에서도 예외 없이 토큰을 돌려주므로 타이핑 중에도 안전하다.
+     */
+    static final class SqlSyntax {
+        private static final SimpleAttributeSet DEF = attr(new Color(30, 30, 30), false, false);
+        private static final SimpleAttributeSet KEYWORD = attr(new Color(0, 0, 200), true, false);
+        private static final SimpleAttributeSet STR = attr(new Color(0, 130, 0), false, false);
+        private static final SimpleAttributeSet NUM = attr(new Color(0, 110, 150), false, false);
+        private static final SimpleAttributeSet COMMENT = attr(new Color(130, 130, 130), false, true);
+        private static final SimpleAttributeSet BINDV = attr(new Color(160, 0, 160), false, false);
+        private static final SimpleAttributeSet QUOTED = attr(new Color(150, 100, 0), false, false);
+        private static final SimpleAttributeSet PUNCT = attr(new Color(110, 110, 110), false, false);
+
+        private SqlSyntax() {
+        }
+
+        private static SimpleAttributeSet attr(Color c, boolean bold, boolean italic) {
+            SimpleAttributeSet a = new SimpleAttributeSet();
+            StyleConstants.setForeground(a, c);
+            if (bold) {
+                StyleConstants.setBold(a, true);
+            }
+            if (italic) {
+                StyleConstants.setItalic(a, true);
+            }
+            return a;
+        }
+
+        static void recolor(JTextPane pane) {
+            StyledDocument doc = pane.getStyledDocument();
+            int len = doc.getLength();
+            String text;
+            try {
+                text = doc.getText(0, len);
+            } catch (Exception e) {
+                return;
+            }
+            // 먼저 전체를 기본색으로 되돌린 뒤 토큰별로 덮어쓴다.
+            doc.setCharacterAttributes(0, len, DEF, true);
+            List<SqlTokenizer.Token> toks;
+            try {
+                toks = SqlTokenizer.tokenize(text);
+            } catch (Throwable t) {
+                return;
+            }
+            for (SqlTokenizer.Token tk : toks) {
+                AttributeSet a = attrFor(tk);
+                if (a == null || tk.start < 0 || tk.end <= tk.start || tk.end > len) {
+                    continue;
+                }
+                doc.setCharacterAttributes(tk.start, tk.end - tk.start, a, false);
+            }
+        }
+
+        private static AttributeSet attrFor(SqlTokenizer.Token tk) {
+            switch (tk.type) {
+                case LINE_COMMENT:
+                case BLOCK_COMMENT:
+                case HINT:
+                    return COMMENT;
+                case STRING:
+                    return STR;
+                case NUMBER:
+                    return NUM;
+                case BIND:
+                    return BINDV;
+                case QUOTED_IDENT:
+                    return QUOTED;
+                case WORD:
+                    return SqlParser.KEYWORDS.contains(tk.upper()) ? KEYWORD : DEF;
+                case OPERATOR:
+                case LPAREN:
+                case RPAREN:
+                case COMMA:
+                case DOT:
+                case SEMICOLON:
+                case OUTER_JOIN:
+                    return PUNCT;
+                default:
+                    return DEF;
             }
         }
     }
@@ -337,6 +459,7 @@ public class SqlFormatterGui extends JFrame {
             // \uACB0\uACFC \uCC3D: \uC131\uACF5 \uC2DC \uC815\uB82C\uB41C \uCFFC\uB9AC, \uC624\uB958 \uC2DC \uC6D0\uBCF8 \uCFFC\uB9AC\uB97C \uBCF4\uC5EC\uC8FC\uACE0 \uC624\uB958 \uBD80\uBD84\uC744 \uBE68\uAC04\uC0C9\uC73C\uB85C \uCE60\uD55C\uB2E4.
             if (rep.hasErrors) {
                 output.setText(sql);
+                SqlSyntax.recolor(output);
                 int first = addHighlights(output, sql, 0, rep.issues, true);
                 output.setCaretPosition(first >= 0 ? first : 0);
                 int n = 0;
@@ -348,10 +471,12 @@ public class SqlFormatterGui extends JFrame {
                 status.setText("\uC624\uB958 " + n + "\uAC74. \uB85C\uADF8\u00B7\uC785\uB825\uCE78\u00B7\uACB0\uACFC\uCC3D\uC758 \uBE68\uAC04\uC0C9 \uBD80\uBD84\uC744 \uACE0\uCE58\uC138\uC694.");
             } else if (!rep.verified) {
                 output.setText(rep.formatted);
+                SqlSyntax.recolor(output);
                 output.setCaretPosition(0);
                 status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).");
             } else {
                 output.setText(rep.formatted);
+                SqlSyntax.recolor(output);
                 output.setCaretPosition(0);
                 status.setText("\uBCC0\uD658 \uC644\uB8CC (\uC720\uD615: " + (rep.ibatis ? "iBatis" : "Oracle SQL") + ", \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC).");
             }
@@ -382,7 +507,7 @@ public class SqlFormatterGui extends JFrame {
      * \uC8FC\uC5B4\uC9C4 \uD14D\uC2A4\uD2B8 \uC601\uC5ED\uC5D0\uC11C, base \uC624\uD504\uC14B \uB4A4\uC5D0 \uB193\uC778 sql \uC548\uC758 \uC624\uB958/\uACBD\uACE0 \uC704\uCE58\uB97C \uCE60\uD55C\uB2E4.
      * errorsOnly \uC774\uBA74 \uC624\uB958\uB9CC \uCE60\uD55C\uB2E4. \uCCAB \uC624\uB958\uC758 (\uC601\uC5ED \uB0B4) \uC624\uD504\uC14B\uC744 \uB3CC\uB824\uC900\uB2E4(\uC5C6\uC73C\uBA74 -1).
      */
-    private int addHighlights(JTextArea area, String sql, int base, List<SqlTokenizer.Issue> issues, boolean errorsOnly) {
+    private int addHighlights(JTextComponent area, String sql, int base, List<SqlTokenizer.Issue> issues, boolean errorsOnly) {
         javax.swing.text.Highlighter h = area.getHighlighter();
         int first = -1;
         int docLen = area.getDocument().getLength();
