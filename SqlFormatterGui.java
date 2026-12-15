@@ -3,6 +3,9 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Rectangle;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
@@ -74,9 +77,9 @@ public class SqlFormatterGui extends JFrame {
         add(buildOptions(), BorderLayout.NORTH);
 
         // \uC704: \uC785\uB825 / \uC544\uB798: (\uB85C\uADF8 + \uACB0\uACFC) \uB85C \uB098\uB208 \uCC3D
-        JPanel inPanel = titled("\uC785\uB825 (SQL \uB610\uB294 iBatis XML)", input);
+        JPanel inPanel = titled("\uC785\uB825 (SQL \uB610\uB294 iBatis XML)", input, true);
         JPanel logPanel = titled("\uB85C\uADF8 (\uC720\uD615\u00B7\uC624\uB958\u00B7\uACBD\uACE0\u00B7\uAC80\uC99D\u00B7\uCD94\uC801)", logArea);
-        JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output);
+        JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output, true);
 
         JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, logPanel, resPanel);
         outSplit.setResizeWeight(0.35);
@@ -197,12 +200,87 @@ public class SqlFormatterGui extends JFrame {
     }
 
     private JPanel titled(String title, JTextArea area) {
+        return titled(title, area, false);
+    }
+
+    private JPanel titled(String title, JTextArea area, boolean gutter) {
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBorder(BorderFactory.createTitledBorder(title));
         JScrollPane sp = new JScrollPane(area);
+        if (gutter) {
+            sp.setRowHeaderView(new LineGutter(area));
+        }
         sp.setPreferredSize(new Dimension(880, 300));
         panel.add(sp, BorderLayout.CENTER);
         return panel;
+    }
+
+    /** 텍스트 영역 왼쪽에 줄 번호를 그리는 거터. JScrollPane 의 행 머리글로 붙여 함께 스크롤된다. */
+    static class LineGutter extends JComponent {
+        private final JTextArea area;
+
+        LineGutter(JTextArea area) {
+            this.area = area;
+            setFont(area.getFont());
+            // 본문이 바뀌면 줄 수/높이가 달라지므로 거터를 다시 그린다.
+            area.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                    refresh();
+                }
+
+                public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                    refresh();
+                }
+
+                public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                    refresh();
+                }
+            });
+        }
+
+        private void refresh() {
+            revalidate();
+            repaint();
+        }
+
+        public Dimension getPreferredSize() {
+            int lines = Math.max(1, area.getLineCount());
+            int digits = Math.max(3, Integer.toString(lines).length());
+            FontMetrics fm = getFontMetrics(area.getFont());
+            int w = fm.charWidth('0') * digits + 12;
+            return new Dimension(w, Math.max(area.getPreferredSize().height, 1));
+        }
+
+        protected void paintComponent(Graphics g) {
+            Rectangle clip = g.getClipBounds();
+            g.setColor(new Color(245, 245, 245));
+            g.fillRect(clip.x, clip.y, clip.width, clip.height);
+            g.setColor(new Color(170, 170, 170));
+            g.drawLine(getWidth() - 1, clip.y, getWidth() - 1, clip.y + clip.height);
+            g.setFont(area.getFont());
+            FontMetrics fm = g.getFontMetrics();
+            g.setColor(new Color(120, 120, 120));
+            javax.swing.text.Element root = area.getDocument().getDefaultRootElement();
+            int n = root.getElementCount();
+            for (int i = 0; i < n; i++) {
+                try {
+                    int off = root.getElement(i).getStartOffset();
+                    Rectangle r = area.modelToView(off);
+                    if (r == null) {
+                        continue;
+                    }
+                    if (r.y + r.height < clip.y || r.y > clip.y + clip.height) {
+                        continue;
+                    }
+                    String num = Integer.toString(i + 1);
+                    int x = getWidth() - fm.stringWidth(num) - 6;
+                    int y = r.y + fm.getAscent();
+                    g.drawString(num, x, y);
+                } catch (Exception ignore) {
+                    // 레이아웃 전이면 생략
+                }
+            }
+        }
     }
 
     private void paste() {

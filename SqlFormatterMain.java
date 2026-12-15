@@ -201,8 +201,16 @@ public class SqlFormatterMain {
         for (int i = 0; i < caret; i++) {
             bar.append(' ');
         }
-        out.append("    ").append(snippet).append('\n');
-        out.append("    ").append(bar).append("^\n");
+        // 왼쪽에 줄 번호를 붙인다. 캐럿(^) 줄은 번호 자리를 공백으로 채워 폭을 맞춘다.
+        String num = Integer.toString(line);
+        String gutter = num + " | ";
+        StringBuilder blank = new StringBuilder();
+        for (int i = 0; i < num.length(); i++) {
+            blank.append(' ');
+        }
+        blank.append(" | ");
+        out.append(gutter).append(snippet).append('\n');
+        out.append(blank).append(bar).append("^\n");
     }
 
     // =====================================================================
