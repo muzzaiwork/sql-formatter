@@ -197,8 +197,15 @@ public class SqlFormatterGui extends JFrame {
             SqlFormatterMain.Report rep = SqlFormatterMain.process(sql, spec, traces);
             output.setText(rep.text);
             output.setCaretPosition(0);
+            highlightIssues(sql, rep);
             if (rep.hasErrors) {
-                status.setText("\uC624\uB958\uAC00 \uC788\uC5B4 \uC815\uB82C\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uACB0\uACFC\uCC3D\uC758 \uC704\uCE58\uB97C \uD655\uC778\uD558\uC138\uC694.");
+                int n = 0;
+                for (SqlTokenizer.Issue i : rep.issues) {
+                    if (!i.warning) {
+                        n++;
+                    }
+                }
+                status.setText("\uC624\uB958 " + n + "\uAC74. \uC785\uB825\uCE78\uC758 \uBE68\uAC04\uC0C9 \uBD80\uBD84\uC744 \uC218\uC815\uD558\uC138\uC694. (\uC774 \uC904\uB85C \uCEE4\uC11C \uC774\uB3D9\uD568)");
             } else if (!rep.verified) {
                 status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uACB0\uACFC\uCC3D \uACBD\uACE0 \uCC38\uACE0).");
             } else {
@@ -208,6 +215,72 @@ public class SqlFormatterGui extends JFrame {
             output.setText("\uBCC0\uD658 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4: " + ex);
             status.setText("\uC624\uB958: " + ex.getMessage());
         }
+    }
+
+    // \uBE68\uAC04\uC0C9: \uC624\uB958, \uC8FC\uD669\uC0C9: \uACBD\uACE0. \uC785\uB825\uCE78\uC5D0\uC11C \uD574\uB2F9 \uC704\uCE58\uB97C \uCE60\uD558\uACE0 \uCCAB \uC624\uB958\uB85C \uCEE4\uC11C\uB97C \uC62E\uAE34\uB2E4.
+    private static final javax.swing.text.Highlighter.HighlightPainter ERR_PAINT =
+            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 150, 150));
+    private static final javax.swing.text.Highlighter.HighlightPainter WARN_PAINT =
+            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 220, 140));
+
+    private void highlightIssues(String sql, SqlFormatterMain.Report rep) {
+        javax.swing.text.Highlighter h = input.getHighlighter();
+        h.removeAllHighlights();
+        int firstErr = -1;
+        for (SqlTokenizer.Issue i : rep.issues) {
+            int off = offsetOf(sql, i.line, i.col);
+            if (off < 0) {
+                continue;
+            }
+            int end = Math.min(sql.length(), highlightEnd(sql, off));
+            try {
+                h.addHighlight(off, Math.max(off + 1, end), i.warning ? WARN_PAINT : ERR_PAINT);
+            } catch (Exception ignore) {
+                // \uBC94\uC704 \uBC16\uC774\uBA74 \uD45C\uC2DC\uB9CC \uC0DD\uB7B5
+            }
+            if (!i.warning && firstErr < 0) {
+                firstErr = off;
+            }
+        }
+        if (firstErr >= 0) {
+            input.setCaretPosition(Math.min(firstErr, input.getDocument().getLength()));
+            input.requestFocusInWindow();
+        }
+    }
+
+    /** \uC624\uB958 \uC704\uCE58\uBD80\uD130 \uAC19\uC740 \uD1A0\uD070(\uB610\uB294 \uC904 \uB05D)\uAE4C\uC9C0\uB97C \uCE60\uD560 \uB05D \uC704\uCE58 */
+    private static int highlightEnd(String sql, int off) {
+        if (off >= sql.length()) {
+            return off + 1;
+        }
+        char c = sql.charAt(off);
+        if (Character.isLetterOrDigit(c) || c == '_') {
+            int e = off;
+            while (e < sql.length() && (Character.isLetterOrDigit(sql.charAt(e)) || sql.charAt(e) == '_')) {
+                e++;
+            }
+            return e;
+        }
+        return off + 1; // \uAD04\uD638/\uC27C\uD45C/\uC5F0\uC0B0\uC790 \uB4F1\uC740 \uD55C \uAE00\uC790\uB9CC
+    }
+
+    /** (line, col) \u2192 \uC785\uB825 \uBB38\uC790\uC5F4\uC758 \uC624\uD504\uC14B. \uC904\uBC14\uAFC8\uC740 \n \uAE30\uC900(\uD14D\uC2A4\uD2B8\uC601\uC5ED\uACFC \uB3D9\uC77C) */
+    private static int offsetOf(String sql, int line, int col) {
+        if (line < 1 || col < 1) {
+            return -1;
+        }
+        String s = sql.replace("\r\n", "\n").replace('\r', '\n');
+        int pos = 0, ln = 1;
+        while (ln < line) {
+            int nl = s.indexOf('\n', pos);
+            if (nl < 0) {
+                return -1;
+            }
+            pos = nl + 1;
+            ln++;
+        }
+        int off = pos + (col - 1);
+        return off <= s.length() ? off : s.length();
     }
 
     public static void main(String[] args) {

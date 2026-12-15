@@ -125,6 +125,7 @@ public class SqlFormatterMain {
         for (SqlTokenizer.Issue i : rep.issues) {
             if (!i.warning) {
                 out.append("- Line ").append(i.line).append(", Column ").append(i.col).append(": ").append(i.message).append('\n');
+                appendLocation(out, input, i.line, i.col);
                 anyError = true;
             }
         }
@@ -134,6 +135,7 @@ public class SqlFormatterMain {
         for (SqlTokenizer.Issue i : rep.issues) {
             if (i.warning) {
                 out.append("- [\uACBD\uACE0] Line ").append(i.line).append(", Column ").append(i.col).append(": ").append(i.message).append('\n');
+                appendLocation(out, input, i.line, i.col);
             }
         }
         // 6. 동일성 검증 실패 경고 (성공하면 따로 표시하지 않는다)
@@ -151,6 +153,37 @@ public class SqlFormatterMain {
         }
         rep.text = out.toString();
         return rep;
+    }
+
+    /**
+     * 오류 위치를 눈으로 짚을 수 있게, 해당 줄의 일부를 발췌하고 그 아래에 ^ 로 열을 가리킨다.
+     * 줄이 길면 오류 지점 앞뒤만 잘라서 보여 준다. (한글 폭은 고려하지 않으므로 ^ 가 1~2칸 어긋날 수 있다)
+     */
+    static void appendLocation(StringBuilder out, String src, int line, int col) {
+        if (src == null || line < 1 || col < 1) {
+            return;
+        }
+        String[] lines = src.replace("\r\n", "\n").replace('\r', '\n').split("\n", -1);
+        if (line > lines.length) {
+            return;
+        }
+        String text = lines[line - 1];
+        int idx = Math.min(col - 1, text.length());
+        int before = 50, after = 20;
+        int start = Math.max(0, idx - before);
+        int end = Math.min(text.length(), idx + after);
+        String prefix = start > 0 ? "... " : "";
+        String suffix = end < text.length() ? " ..." : "";
+        // 탭은 폭이 들쭉날쭉하므로 공백으로 바꿔 ^ 위치가 맞게 한다.
+        String body = text.substring(start, end).replace('\t', ' ');
+        String snippet = prefix + body + suffix;
+        int caret = prefix.length() + (idx - start);
+        StringBuilder bar = new StringBuilder();
+        for (int i = 0; i < caret; i++) {
+            bar.append(' ');
+        }
+        out.append("    ").append(snippet).append('\n');
+        out.append("    ").append(bar).append("^\n");
     }
 
     // =====================================================================
