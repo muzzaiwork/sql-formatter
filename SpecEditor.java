@@ -539,7 +539,13 @@ public class SpecEditor {
         if (g.header) {
             int ht = -1, hc = -1, hd = -1;
             for (int j = 0; j < r0.length; j++) {
-                String h = r0[j].trim().toUpperCase(Locale.ROOT).replace(" ", "");
+                String h = r0[j].trim().toUpperCase(Locale.ROOT).replace(" ", "").replace("\"", "");
+                // OWNER||'.'||TABLE_NAME 처럼 식 그대로 제목이 된 경우: 끝 이름으로 본다
+                if (h.endsWith("TABLE_NAME")) {
+                    h = "TABLE_NAME";
+                } else if (h.endsWith("COLUMN_NAME")) {
+                    h = "COLUMN_NAME";
+                }
                 if (ht < 0 && (h.equals("TABLE_NAME") || h.equals("TABLE") || h.equals("TAB_NAME") || h.equals("TABLE_ID")
                         || h.equals("\ud14c\uc774\ube14") || h.equals("\ud14c\uc774\ube14\uba85") || h.equals("\ud14c\uc774\ube14ID") || h.equals("\ud14c\uc774\ube14\uc601\ubb38\uba85"))) {
                     ht = j;
@@ -558,7 +564,11 @@ public class SpecEditor {
             } else {
                 if (hc >= 0) {
                     g.col = hc;
-                    g.table = ht;
+                    if (ht >= 0) {
+                        g.table = ht;
+                    } else if (g.table == hc) {
+                        g.table = -1;
+                    }
                 } else if (ht >= 0 && ht != g.col) {
                     g.table = ht;
                 }
@@ -1297,7 +1307,7 @@ public class SpecEditor {
             int[] c = importFileData(f);
             refreshAll(selectedTable());
             status.setText(f.getName() + ": \ud14c\uc774\ube14 +" + c[0] + ", \uceec\ub7fc +" + c[1] + ", \ub36e\uc5b4\uc4f4 \uc124\uba85 " + c[2]
-                    + " (" + c[3] + "\uc904, " + (c[4] == 1 ? "UTF-8" : "MS949") + ")");
+                    + " (" + c[3] + "\uc904, " + lastEncoding + ")");
         } catch (Exception ex) {
             status.setText("\uba85\uc138 \ubd88\ub7ec\uc624\uae30 \uc2e4\ud328: " + ex.getMessage());
         }
@@ -1309,10 +1319,24 @@ public class SpecEditor {
      * 이미 있는 테이블·컬럼은 설명을 새 값으로 덮어쓴다(새 값이 비어 있으면 기존 설명 유지).
      * 반환: [추가된 테이블, 추가된 컬럼, 덮어쓴 설명, 읽은 줄 수, 1=UTF-8/0=MS949]
      */
+    /** 마지막으로 불러온 파일의 인코딩 (UTF-8 / UTF-16 / MS949) */
+    String lastEncoding = "";
+
     int[] importFileData(File f) throws java.io.IOException {
         byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
-        boolean[] utf8 = new boolean[1];
-        String text = decodeAuto(b, utf8);
+        String[] enc = new String[1];
+        String text = decodeAuto(b, enc);
+        lastEncoding = enc[0];
+        int bad = 0;
+        for (int i = 0; i < text.length() && i < 20000; i++) {
+            char ch = text.charAt(i);
+            if (ch == 0 || ch == '\uFFFD') {
+                bad++;
+            }
+        }
+        if (bad > 20) {
+            throw new java.io.IOException("\ud30c\uc77c \uc778\ucf54\ub529\uc744 \uc54c \uc218 \uc5c6\uc2b5\ub2c8\ub2e4. CSV \ub97c UTF-8 \ub610\ub294 ANSI(MS949)\ub85c \ub2e4\uc2dc \uc800\uc7a5\ud574 \uc8fc\uc138\uc694.");
+        }
         List<String[]> rows = text.indexOf('\t') < 0 && text.indexOf(',') >= 0 ? parseCsv(text) : splitCells(text);
         Guess g = guess(rows, false);
         int[] c;
@@ -1332,13 +1356,20 @@ public class SpecEditor {
                 c[1]++;
             }
         }
-        return new int[]{c[0], c[1], c[2], rows.size(), utf8[0] ? 1 : 0};
+        return new int[]{c[0], c[1], c[2], rows.size(), "UTF-8".equals(enc[0]) ? 1 : 0};
     }
 
     /** BOM 이 있으면 그대로, 없으면 UTF-8 로 엄격히 읽어 보고 깨지면 MS949(한글 윈도우 기본) */
-    static String decodeAuto(byte[] b, boolean[] utf8Out) {
+    static String decodeAuto(byte[] b, String[] encOut) {
+        // UTF-16 (Orange·Toad·엑셀의 "유니코드" 내보내기): BOM 또는 0 바이트가 한쪽 자리에 몰려 있으면
+        String u16 = utf16Of(b);
+        if (u16 != null) {
+            encOut[0] = "UTF-16";
+            return new String(b, u16.endsWith("+BOM") ? 2 : 0, b.length - (u16.endsWith("+BOM") ? 2 : 0),
+                    java.nio.charset.Charset.forName(u16.startsWith("LE") ? "UTF-16LE" : "UTF-16BE"));
+        }
         if (b.length >= 3 && (b[0] & 0xFF) == 0xEF && (b[1] & 0xFF) == 0xBB && (b[2] & 0xFF) == 0xBF) {
-            utf8Out[0] = true;
+            encOut[0] = "UTF-8";
             return new String(b, 3, b.length - 3, java.nio.charset.StandardCharsets.UTF_8);
         }
         try {
@@ -1346,13 +1377,44 @@ public class SpecEditor {
                     .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
                     .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
                     .decode(java.nio.ByteBuffer.wrap(b)).toString();
-            utf8Out[0] = true;
+            encOut[0] = "UTF-8";
             return t;
         } catch (java.nio.charset.CharacterCodingException e) {
-            utf8Out[0] = false;
+            encOut[0] = "MS949";
             String cs = java.nio.charset.Charset.isSupported("MS949") ? "MS949" : "EUC-KR";
             return new String(b, java.nio.charset.Charset.forName(cs));
         }
+    }
+
+    /** UTF-16 이면 "LE"/"BE"(+BOM), 아니면 null */
+    static String utf16Of(byte[] b) {
+        if (b.length >= 2 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xFE) {
+            return "LE+BOM";
+        }
+        if (b.length >= 2 && (b[0] & 0xFF) == 0xFE && (b[1] & 0xFF) == 0xFF) {
+            return "BE+BOM";
+        }
+        int n = Math.min(b.length, 4000) & ~1;
+        if (n < 4) {
+            return null;
+        }
+        int evenZero = 0, oddZero = 0;
+        for (int i = 0; i < n; i += 2) {
+            if (b[i] == 0) {
+                evenZero++;
+            }
+            if (b[i + 1] == 0) {
+                oddZero++;
+            }
+        }
+        int half = n / 2;
+        if (oddZero * 10 > half * 3 && evenZero * 10 < half) {
+            return "LE";
+        }
+        if (evenZero * 10 > half * 3 && oddZero * 10 < half) {
+            return "BE";
+        }
+        return null;
     }
 
     /** CSV 전체 읽기: 따옴표 안의 쉼표·줄바꿈(여러 줄 코멘트)도 한 칸으로. 칸 안 줄바꿈은 공백으로 바꾼다 */

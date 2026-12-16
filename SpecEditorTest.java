@@ -135,6 +135,25 @@ public class SpecEditorTest {
         check("CSV \ud30c\uc77c \ubd88\ub7ec\uc624\uae30(MS949, \ub36e\uc5b4\uc4f0\uae30)", fc[4] == 0 && "\uacc4\uc88c \uc6d0\uc7a5".equals(ft.desc) && "BIZSB".equals(ft.schema)
                 && "\uacc4\uc88c\ubc88\ud638, \uc2e0\uaddc".equals(ft.findCol("ACCT_NO")[1]) && "\uc794\uc561 (\uc6d0)".equals(ft.findCol("BAL")[1])
                 && "\uc9c0\uc810".equals(ft.findCol("BR_CD")[1]) && ef.tableCount() == 1);
+        // UTF-16 으로 내보낸 CSV(BOM 있음, 쉼표) / UTF-16 탭 구분(BOM 없음): 제목줄이 OWNER||'.'||TABLE_NAME 이어도
+        String u16 = "\"OWNER||'.'||TABLE_NAME\",\"COLUMN_NAME\",\"COMMENTS\"\r\n\"BIZCI.CIHS_CUSTOMER_CI\",\"\",\"\uace0\uac1d\uc815\ubcf4CI\uc774\ub825\"\r\n"
+                + "\"BIZCI.CIHS_CUSTOMER_CI\",\"CI_VAL\",\"CI\uac12\"\r\n\"BIZCI.CIHS_CUSTOMER_CI\",\"CUST_NO\",\"\uace0\uac1d\ubc88\ud638\"\r\n";
+        for (int k = 0; k < 2; k++) {
+            File uf = File.createTempFile("spec16", ".csv");
+            java.io.OutputStream uo = new java.io.FileOutputStream(uf);
+            String body = k == 0 ? u16 : u16.replace("\",\"", "\t").replace("\"", "");
+            if (k == 0) {
+                uo.write(new byte[]{(byte) 0xFF, (byte) 0xFE});
+            }
+            uo.write(body.getBytes("UTF-16LE"));
+            uo.close();
+            SpecEditor eu = new SpecEditor(null, null);
+            int[] uc = eu.importFileData(uf);
+            uf.delete();
+            SpecEditor.Tbl ut = eu.findTable("CIHS_CUSTOMER_CI");
+            check("UTF-16 CSV \ubd88\ub7ec\uc624\uae30 " + k, ut != null && "UTF-16".equals(eu.lastEncoding) && "BIZCI".equals(ut.schema)
+                    && "\uace0\uac1d\uc815\ubcf4CI\uc774\ub825".equals(ut.desc) && "\uace0\uac1d\ubc88\ud638".equals(ut.findCol("CUST_NO")[1]) && eu.tableCount() == 1 && uc[1] == 2);
+        }
         // 스키마: OWNER.TABLE_NAME 결과를 붙여넣으면 스키마를 기억하고, 저장·복원·명세에 이어진다
         SpecEditor es = new SpecEditor(null, null);
         List<String[]> srows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\nBIZSB.TB_ACCT\tBAL\t\uc794\uc561\nTB_X\tC\t\uc124\uba85\n");
