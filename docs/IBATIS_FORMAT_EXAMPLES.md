@@ -2,7 +2,7 @@
 
 한 줄로 붙어 있거나 소문자로 섞여 있는 iBatis 쿼리를 넣었을 때의 정렬 결과입니다. 결과는 프로그램 출력을 그대로 붙였습니다.
 
-> 이 문서의 결과는 CLI 기본값(키워드 오른쪽 정렬, 주석 제자리) 기준입니다. 화면은 기본으로 **키워드 왼쪽 정렬 + 주석은 항목 위 줄로** 가 켜져 있어 모양이 조금 다릅니다([정렬 스타일](GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)).
+> 이 문서의 결과는 화면 기본 모양(**키워드 왼쪽 정렬 + 주석은 항목 위 줄로**, CLI 는 `-left -hoist`) 기준입니다. 두 체크를 끄면 키워드 오른쪽 정렬·주석 제자리 모양이 됩니다([정렬 스타일](GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)).
 
 공통 동작
 - 동적 태그(`dynamic`, `isNotEmpty`, `iterate`, `include` 등)는 지우거나 옮기지 않습니다. 태그가 문장 중간에 있어도 **문장 전체를 하나로 보고** 정렬한 뒤 태그를 제자리에 되돌립니다.
@@ -46,27 +46,27 @@ order by a.open_dt desc
          , C.CUST_NM
          , A.BAL_AMT
          , A.OPEN_DT
-      FROM TB_ACCT A
+    FROM   TB_ACCT A
          , TB_CUST C
-     <dynamic prepend="where">
-         <isNotEmpty prepend="and" property="brCd">
-             A.BR_CD     = #brCd#
-         </isNotEmpty>
-         <isNotEmpty prepend="and" property="custNm">
-             C.CUST_NM   LIKE '%' || #custNm# || '%'
-         </isNotEmpty>
-         <isNotEmpty prepend="and" property="statList">
-             A.ACCT_STAT IN
-                 <iterate property="statList" open="(" close=")" conjunction=",">
-                     #statList[]#
-                 </iterate>
-         </isNotEmpty>
-         <isEqual prepend="and" property="onlyLive" compareValue="Y">
-             A.CLOSE_DT  IS NULL
-         </isEqual>
-     </dynamic>
+    <dynamic prepend="where">
+        <isNotEmpty prepend="and" property="brCd">
+            A.BR_CD     = #brCd#
+        </isNotEmpty>
+        <isNotEmpty prepend="and" property="custNm">
+            C.CUST_NM   LIKE '%' || #custNm# || '%'
+        </isNotEmpty>
+        <isNotEmpty prepend="and" property="statList">
+            A.ACCT_STAT IN
+                <iterate property="statList" open="(" close=")" conjunction=",">
+                    #statList[]#
+                </iterate>
+        </isNotEmpty>
+        <isEqual prepend="and" property="onlyLive" compareValue="Y">
+            A.CLOSE_DT  IS NULL
+        </isEqual>
+    </dynamic>
        AND A.CUST_NO   = C.CUST_NO
-     ORDER BY A.OPEN_DT DESC
+    ORDER BY A.OPEN_DT DESC
 </select>
 ```
 
@@ -95,21 +95,21 @@ order by $sortCol$ $sortDir$) pg where rownum <![CDATA[<=]]> #endRow#) where rnu
 </sql>
 <select id="selAcctPage" parameterClass="map" resultClass="hashmap">
     SELECT *
-      FROM (SELECT ROWNUM RNUM
+    FROM   (SELECT ROWNUM RNUM
                  , PG.*
-              FROM (SELECT <include refid="acctCols"/>
+            FROM   (SELECT <include refid="acctCols"/>
                          , B.BR_NM
-                      FROM TB_ACCT A
-                      JOIN TB_BRANCH B
+                    FROM   TB_ACCT A
+                    JOIN   TB_BRANCH B
                         ON B.BR_CD = A.BR_CD
-                     WHERE A.OPEN_DT <![CDATA[ >= ]]> #fromDt#
+                    WHERE  A.OPEN_DT <![CDATA[ >= ]]> #fromDt#
                        AND A.OPEN_DT <![CDATA[ < ]]> #toDt#
                        <isNotEmpty prepend="and" property="brCd">
                            A.BR_CD   = #brCd#
                        </isNotEmpty>
-                     ORDER BY $sortCol$ $sortDir$) PG
-             WHERE ROWNUM <![CDATA[ <= ]]> #endRow#)
-     WHERE RNUM <![CDATA[ >= ]]> #startRow#
+                    ORDER BY $sortCol$ $sortDir$) PG
+            WHERE  ROWNUM <![CDATA[ <= ]]> #endRow#)
+    WHERE  RNUM <![CDATA[ >= ]]> #startRow#
 </select>
 ```
 
@@ -139,19 +139,19 @@ where c.use_yn = 'Y'
     BAL AS (
         SELECT B.CUST_NO
              , SUM(B.BAL_AMT) BAL_SUM
-          FROM TB_ACCT_BAL B
-         WHERE B.BASE_DT = #baseDt#
+        FROM   TB_ACCT_BAL B
+        WHERE  B.BASE_DT = #baseDt#
            <isNotEmpty prepend="and" property="prodCd">
                B.PROD_CD = #prodCd#
            </isNotEmpty>
-         GROUP BY B.CUST_NO
+        GROUP BY B.CUST_NO
     ),
     TX AS (
         SELECT T.CUST_NO
              , COUNT(*) TX_CNT
-          FROM TB_TX_HIST T
-         WHERE T.TX_DT BETWEEN #fromDt# AND #toDt#
-         GROUP BY T.CUST_NO
+        FROM   TB_TX_HIST T
+        WHERE  T.TX_DT BETWEEN #fromDt# AND #toDt#
+        GROUP BY T.CUST_NO
     )
     SELECT C.CUST_NO
          , C.CUST_NM
@@ -161,12 +161,12 @@ where c.use_yn = 'Y'
            END GRADE
          , NVL(BAL.BAL_SUM, 0) BAL_SUM
          , NVL(TX.TX_CNT, 0)   TX_CNT
-      FROM TB_CUST C
-      LEFT JOIN BAL
+    FROM   TB_CUST C
+    LEFT JOIN BAL
         ON BAL.CUST_NO = C.CUST_NO
-      LEFT JOIN TX
+    LEFT JOIN TX
         ON TX.CUST_NO = C.CUST_NO
-     WHERE C.USE_YN = 'Y'
+    WHERE  C.USE_YN = 'Y'
 </select>
 ```
 
@@ -193,10 +193,10 @@ order by 2, 1
          , D.ACCT_NO
          , D.DEP_AMT AMT
          , (SELECT MAX(X.MEMO)
-              FROM TB_MEMO X
-             WHERE X.ACCT_NO = D.ACCT_NO) MEMO
-      FROM TB_DEPOSIT D
-     WHERE D.DEP_DT  = #baseDt#
+            FROM   TB_MEMO X
+            WHERE  X.ACCT_NO = D.ACCT_NO) MEMO
+    FROM   TB_DEPOSIT D
+    WHERE  D.DEP_DT  = #baseDt#
        <isNotEmpty prepend="and" property="acctNo">
            D.ACCT_NO = #acctNo#
        </isNotEmpty>
@@ -205,12 +205,12 @@ order by 2, 1
          , W.ACCT_NO
          , -W.WDR_AMT
          , NULL
-      FROM TB_WITHDRAW W
-     WHERE W.WDR_DT  = #baseDt#
+    FROM   TB_WITHDRAW W
+    WHERE  W.WDR_DT  = #baseDt#
        <isNotEmpty prepend="and" property="acctNo">
            W.ACCT_NO = #acctNo#
        </isNotEmpty>
-     ORDER BY 2
+    ORDER BY 2
          , 1
 </select>
 ```
@@ -235,7 +235,7 @@ values (#acctNo#, #custNo#, #brCd#, '01', sysdate <isNotEmpty prepend="," proper
 <insert id="insAcct" parameterClass="map">
     <selectKey keyProperty="acctNo" resultClass="string">
         SELECT 'A' || LPAD(SEQ_ACCT.NEXTVAL, 9, '0')
-          FROM DUAL
+        FROM   DUAL
     </selectKey>
     INSERT INTO TB_ACCT
          ( ACCT_NO
@@ -279,7 +279,7 @@ where acct_no = #acctNo# and acct_stat &lt;&gt; '99'
 ```xml
 <update id="updAcct" parameterClass="map">
     UPDATE TB_ACCT
-       SET UPD_DT    = SYSDATE
+    SET    UPD_DT    = SYSDATE
          , UPD_ID    = #userId#
          <isNotEmpty prepend="," property="acctNm">
              ACCT_NM   = #acctNm#
@@ -287,7 +287,7 @@ where acct_no = #acctNo# and acct_stat &lt;&gt; '99'
          <isNotEmpty prepend="," property="stat">
              ACCT_STAT = #stat#
          </isNotEmpty>
-     WHERE ACCT_NO   = #acctNo#
+    WHERE  ACCT_NO   = #acctNo#
        AND ACCT_STAT &lt;&gt; '99'
 </update>
 ```
@@ -315,16 +315,16 @@ when not matched then insert (base_dt, br_cd, cnt, tot, reg_dt) values (#baseDt#
     USING (SELECT A.BR_CD
                 , COUNT(*)       CNT
                 , SUM(A.BAL_AMT) TOT
-             FROM TB_ACCT A
-            WHERE A.ACCT_STAT = '01'
+           FROM   TB_ACCT A
+           WHERE  A.ACCT_STAT = '01'
               <isNotEmpty prepend="and" property="brCd">
                   A.BR_CD     = #brCd#
               </isNotEmpty>
-            GROUP BY A.BR_CD) V
+           GROUP BY A.BR_CD) V
        ON (S.BASE_DT = #baseDt# AND S.BR_CD = V.BR_CD)
      WHEN MATCHED THEN
           UPDATE
-             SET S.CNT    = V.CNT
+          SET    S.CNT    = V.CNT
                , S.TOT    = V.TOT
                , S.UPD_DT = SYSDATE
      WHEN NOT MATCHED THEN
@@ -355,21 +355,22 @@ select c.cust_no, c.cust_nm -- 고객명
 ```xml
 <select id="selLoanCust" parameterClass="map" resultClass="hashmap">
     SELECT C.CUST_NO
-         , C.CUST_NM -- 고객명
-      FROM TB_CUST C
-     WHERE 1 = 1
+           -- 고객명
+         , C.CUST_NM
+    FROM   TB_CUST C
+    WHERE  1 = 1
        /* 대출 보유 고객만 */
        <isNotEmpty prepend="and" property="loanStat">
            EXISTS (SELECT 1
-                     FROM TB_LOAN L
-                    WHERE L.CUST_NO   = C.CUST_NO
+                   FROM   TB_LOAN L
+                   WHERE  L.CUST_NO   = C.CUST_NO
                       AND L.LOAN_STAT = #loanStat#
                       <isNotEmpty prepend="and" property="loanType">
                           L.LOAN_TYPE = #loanType#
                       </isNotEmpty>
                       )
        </isNotEmpty>
-     ORDER BY C.CUST_NM
+    ORDER BY C.CUST_NM
 </select>
 ```
 

@@ -217,6 +217,8 @@ public class SqlFormatter {
     // =====================================================================
 
     static final char ANNO_MARK = '\u0001';
+    /** 명세 설명 열 맞춤에 넣는 줄의 최대 폭. 이보다 긴 줄(긴 DECODE 등)은 제 줄 끝에 붙여 다른 줄의 설명 열을 밀지 않는다 */
+    static final int ANNO_ALIGN_MAX = 60;
     /** 줄 끝의 iBatis 태그 표식들 (IbatisFormatter 가 넣는 주석 모양 표식) */
     static final java.util.regex.Pattern TRAIL_MARKS = java.util.regex.Pattern.compile("(\\s*/\\*~[TDC]\\d+[<>{}\\[\\]]\\*/)+\\s*$");
 
@@ -448,7 +450,7 @@ public class SqlFormatter {
                     }
                     int w = visualLen(TRAIL_MARKS.matcher(lines[j].substring(0, lines[j].indexOf(ANNO_MARK))).replaceFirst(""))
                             + (j == 0 ? startCol : 0);
-                    if (w <= 100) {
+                    if (w <= ANNO_ALIGN_MAX) {
                         max = Math.max(max, w);
                     }
                     j++;
@@ -472,7 +474,7 @@ public class SqlFormatter {
                     }
                     StringBuilder b = new StringBuilder(head);
                     int vm = visualLen(b.toString()) + (k == 0 ? startCol : 0);
-                    int target = vm <= 100 ? max : vm;
+                    int target = vm <= ANNO_ALIGN_MAX ? max : vm;
                     for (int pad = vm; pad < target; pad++) {
                         b.append(' ');
                     }

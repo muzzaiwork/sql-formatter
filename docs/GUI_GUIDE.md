@@ -65,13 +65,13 @@ SELECT A.EMP_ID
      , A.EMP_NM
      , B.DEPT_NM
      , NVL(C.SAL, 0) SAL
-  FROM EMP A
+FROM   EMP A
      , DEPT B
      , SALARY C
- WHERE A.DEPT_ID = B.DEPT_ID
+WHERE  A.DEPT_ID = B.DEPT_ID
    AND A.EMP_ID  = C.EMP_ID(+)
    AND A.USE_YN  = 'Y'
- ORDER BY A.EMP_NM
+ORDER BY A.EMP_NM
 ```
 
 ### 예시 2: iBatis 쿼리
@@ -88,22 +88,22 @@ SELECT A.EMP_ID
     TX AS (
         SELECT T.ACCT_NO
              , SUM(T.TX_AMT) TX_SUM
-          FROM TB_TX_HIST T
-         WHERE T.TX_DT BETWEEN #fromDt# AND #toDt#
+        FROM   TB_TX_HIST T
+        WHERE  T.TX_DT BETWEEN #fromDt# AND #toDt#
            <isNotEmpty prepend="AND" property="txCd">
                T.TX_CD = #txCd#
            </isNotEmpty>
-         GROUP BY T.ACCT_NO
+        GROUP BY T.ACCT_NO
     )
     SELECT A.ACCT_NO
     ...
-     WHERE A.BR_CD   = #brCd#
+    WHERE  A.BR_CD   = #brCd#
        <isNotEmpty prepend="AND" property="custNm">
            C.CUST_NM LIKE #custNm# || '%'
        </isNotEmpty>
        ...
        AND A.OPEN_DT <![CDATA[ <= ]]> #baseDt#
-     ORDER BY A.ACCT_NO
+    ORDER BY A.ACCT_NO
 </select>
 ```
 
@@ -126,15 +126,15 @@ SELECT A.EMP_ID
 - 쉼표 뒤 주석(`, /* 심사방식 */ A.PRD_CD`), 항목 끝 주석(`A.CUST_NO -- 고객`), 막아 둔 옛 코드(`-- decode(...)`)가 모두 그 항목 위 줄로 갑니다. 첫 항목의 주석은 `SELECT` 위로 갑니다.
 - 주석 내용과 순서는 그대로입니다. 위치만 바뀌고, 동일성 검증(주석 순서 포함)을 거칩니다.
 - 첫 조건(`WHERE` 바로 뒤)처럼 위로 올릴 자리가 없는 주석, 식 안쪽(함수 괄호 안) 주석, iBatis 태그와 맞붙은 주석은 그대로 둡니다.
-- 명세 설명(`-- 상품코드`)은 항목 오른쪽 끝에 붙고, 위로 올린 주석 줄이 사이에 있어도 앞뒤 항목과 같은 열로 맞춥니다.
+- 명세 설명(`-- 상품코드`)은 항목 오른쪽 끝에 붙고, 위로 올린 주석 줄이 사이에 있어도 앞뒤 항목과 같은 열로 맞춥니다. 60자보다 긴 줄(예시의 `DECODE(...)`)은 열 맞춤에서 빼고 그 줄 끝에 붙입니다.
 
 예시 ([`sample/style_demo.sql`](../sample/style_demo.sql), 명세 [`sample/style_spec.csv`](../sample/style_spec.csv))
 ```sql
 SELECT ''          AS COL01
        /* 심사방식 */
-     , RQ.PRD_CD   AS COL02                                                    -- 상품코드
+     , RQ.PRD_CD   AS COL02  -- 상품코드
        /* 상품코드 */
-     , RQ.LOAN_DCD AS COL03                                                    -- 대출구분코드
+     , RQ.LOAN_DCD AS COL03  -- 대출구분코드
        /* 대출구분코드 */
        -- decode(rq.rqst_path_cd, '03', '1', '2') as col04, /* 채널구분 */
      , DECODE(RQ.RQST_PATH_CD, '03', '1', '23', '1', '24', '3', '2') AS COL04  -- 신청경로코드
@@ -203,20 +203,20 @@ WITH
 TX AS (
     SELECT T.ACCT_NO
          , SUM(T.TX_AMT) TX_SUM
-      FROM TB_TX_HIST T
-     WHERE T.TX_DT BETWEEN #fromDt# AND #toDt#
+    FROM   TB_TX_HIST T
+    WHERE  T.TX_DT BETWEEN #fromDt# AND #toDt#
        AND T.TX_CD = #txCd#
-     GROUP BY T.ACCT_NO
+    GROUP BY T.ACCT_NO
 )
 SELECT CASE WHEN NVL(TX.TX_SUM, 0) >= 1000000 THEN 'VIP'
             ELSE 'NORMAL'
        END CUST_GRADE
-  FROM TB_ACCT A
-  JOIN TB_CUST C
+FROM   TB_ACCT A
+JOIN   TB_CUST C
     ON C.CUST_NO = A.CUST_NO
-  LEFT JOIN TX
+LEFT JOIN TX
     ON TX.ACCT_NO = A.ACCT_NO
- WHERE A.BR_CD   = #brCd#
+WHERE  A.BR_CD   = #brCd#
    AND C.CUST_NM LIKE #custNm# || '%'
    AND A.ACCT_NO IN (#acctNos#)
    AND A.OPEN_DT <= #baseDt#

@@ -3,7 +3,7 @@
 테이블 명세(테이블·컬럼 설명, 스키마)를 등록하는 순서를 화면으로 따라 하고, 등록하면 정렬 결과가 어떻게 달라지는지 예시로 보여 줍니다.
 빨간 테두리와 번호가 누를 곳·볼 곳입니다.
 
-> 이 문서의 텍스트 결과는 CLI 기본값(키워드 오른쪽 정렬, 주석 제자리) 기준입니다. 화면은 기본으로 **키워드 왼쪽 정렬 + 주석은 항목 위 줄로** 가 켜져 있어 캡처 화면과 모양이 조금 다릅니다([정렬 스타일](GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)).
+> 이 문서의 텍스트 결과와 캡처는 화면 기본 모양(**키워드 왼쪽 정렬 + 주석은 항목 위 줄로**, CLI 는 `-left -hoist`) 기준입니다. 두 체크를 끄면 키워드 오른쪽 정렬·주석 제자리 모양이 됩니다([정렬 스타일](GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)).
 
 - [따라 하기: 명세 등록부터 적용까지](#따라-하기-명세-등록부터-적용까지)
 - [행이 많을 때: CSV 로 내보내 불러오기](#행이-많을-때-csv-로-내보내-불러오기)
@@ -136,17 +136,17 @@ SELECT A.ACCT_NO
      , C.CUST_NM
      , A.BAL
      , SUM(T.TX_AMT) TX_SUM
-  FROM TB_ACCT A
-  JOIN TB_CUST C
+FROM   TB_ACCT A
+JOIN   TB_CUST C
     ON C.CUST_NO = A.CUST_NO
-  LEFT JOIN TB_TX_HIST T
+LEFT JOIN TB_TX_HIST T
     ON T.ACCT_NO = A.ACCT_NO
    AND T.TX_DT   >= :fromDt
- WHERE A.BR_CD = :brCd
- GROUP BY A.ACCT_NO
+WHERE  A.BR_CD = :brCd
+GROUP BY A.ACCT_NO
      , C.CUST_NM
      , A.BAL
- ORDER BY A.ACCT_NO
+ORDER BY A.ACCT_NO
 ```
 
 **명세 등록 후 정렬** (맨 위 **테이블명에 스키마 붙이기(명세 기준)** 켬)
@@ -154,28 +154,28 @@ SELECT A.ACCT_NO
 ![명세 적용 후](images/10_spec_after.png)
 
 ```sql
-SELECT A.ACCT_NO                -- 계좌번호
-     , C.CUST_NM                -- 고객명
-     , A.BAL                    -- 잔액
-     , SUM(T.TX_AMT) TX_SUM     -- 거래금액
-  FROM BIZSB.TB_ACCT A          -- 계좌 원장
-  JOIN BIZSB.TB_CUST C          -- 고객 기본
-    ON C.CUST_NO = A.CUST_NO    -- 고객번호
-  LEFT JOIN BIZSB.TB_TX_HIST T  -- 거래 내역
-    ON T.ACCT_NO = A.ACCT_NO    -- 계좌번호
-   AND T.TX_DT   >= :fromDt     -- 거래일자
- WHERE A.BR_CD = :brCd          -- 지점코드
- GROUP BY A.ACCT_NO             -- 계좌번호
-     , C.CUST_NM                -- 고객명
-     , A.BAL                    -- 잔액
- ORDER BY A.ACCT_NO             -- 계좌번호
+SELECT A.ACCT_NO              -- 계좌번호
+     , C.CUST_NM              -- 고객명
+     , A.BAL                  -- 잔액
+     , SUM(T.TX_AMT) TX_SUM   -- 거래금액
+FROM   BIZSB.TB_ACCT A        -- 계좌 원장
+JOIN   BIZSB.TB_CUST C        -- 고객 기본
+    ON C.CUST_NO = A.CUST_NO  -- 고객번호
+LEFT JOIN BIZSB.TB_TX_HIST T  -- 거래 내역
+    ON T.ACCT_NO = A.ACCT_NO  -- 계좌번호
+   AND T.TX_DT   >= :fromDt   -- 거래일자
+WHERE  A.BR_CD = :brCd        -- 지점코드
+GROUP BY A.ACCT_NO            -- 계좌번호
+     , C.CUST_NM              -- 고객명
+     , A.BAL                  -- 잔액
+ORDER BY A.ACCT_NO            -- 계좌번호
 ```
 
 달라진 점
 - FROM·JOIN 의 테이블 옆에 **테이블 설명**(`-- 계좌 원장`)이 붙었습니다.
 - SELECT 항목, ON·WHERE 조건, GROUP BY·ORDER BY 항목 옆에 **컬럼 설명**이 붙었습니다. `SUM(T.TX_AMT)` 처럼 함수로 감싼 컬럼도 컬럼이 하나면 붙습니다.
 - 명세에 스키마가 있어서 `TB_ACCT` 가 `BIZSB.TB_ACCT` 로 바뀌었습니다. 로그 칸 둘째 줄에 `스키마 붙임(명세 기준): TB_ACCT → BIZSB.TB_ACCT, …` 로 무엇을 바꿨는지 나옵니다. 체크를 끄면 테이블명은 그대로 두고 설명만 붙입니다.
-- 설명 주석은 이어진 줄끼리 같은 열로 맞춥니다.
+- 설명 주석은 이어진 줄끼리 같은 열로 맞춥니다. 60자보다 긴 줄은 열 맞춤에서 빼고 그 줄 끝에 바로 붙여, 짧은 줄의 설명이 멀리 밀려나지 않게 합니다.
 
 ## 예시 2. 설명을 붙이는 곳과 붙이지 않는 곳
 
@@ -196,10 +196,10 @@ SELECT ACCT_NO  -- 계좌번호
      , A.BAL - NVL(A.HOLD_AMT, 0)           AVAIL_AMT
      , C.CUST_NM || '(' || A.CUST_NO || ')' CUST_INFO
      , X.ETC_CD
-  FROM BIZSB.TB_ACCT A  -- 계좌 원장
+FROM   BIZSB.TB_ACCT A  -- 계좌 원장
      , BIZSB.TB_CUST C  -- 고객 기본
      , TB_ETC X
- WHERE A.CUST_NO = C.CUST_NO        -- 고객번호
+WHERE  A.CUST_NO = C.CUST_NO        -- 고객번호
    AND A.OPEN_DT BETWEEN :f AND :t  -- 개설일자
    AND X.ACCT_NO = A.ACCT_NO
 ```
@@ -246,9 +246,9 @@ select a.acct_no, c.cust_nm, a.bal
     SELECT A.ACCT_NO              -- 계좌번호
          , C.CUST_NM              -- 고객명
          , A.BAL                  -- 잔액
-      FROM BIZSB.TB_ACCT A        -- 계좌 원장
+    FROM   BIZSB.TB_ACCT A        -- 계좌 원장
          , BIZSB.TB_CUST C        -- 고객 기본
-     WHERE A.CUST_NO = C.CUST_NO  -- 고객번호
+    WHERE  A.CUST_NO = C.CUST_NO  -- 고객번호
        <isNotEmpty prepend="AND" property="brCd">
            A.BR_CD   = #brCd#     -- 지점코드
        </isNotEmpty>

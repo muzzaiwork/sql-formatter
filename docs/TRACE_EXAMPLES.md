@@ -1,6 +1,6 @@
 # 컬럼 추적 예시 모음 (복잡한 iBatis 케이스)
 
-> 이 문서의 결과는 CLI 기본값(키워드 오른쪽 정렬, 주석 제자리) 기준입니다. 화면은 기본으로 **키워드 왼쪽 정렬 + 주석은 항목 위 줄로** 가 켜져 있어 모양이 조금 다릅니다([정렬 스타일](GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)).
+> 이 문서의 결과는 화면 기본 모양(**키워드 왼쪽 정렬 + 주석은 항목 위 줄로**, CLI 는 `-left -hoist`) 기준입니다. 두 체크를 끄면 키워드 오른쪽 정렬·주석 제자리 모양이 됩니다([정렬 스타일](GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)).
 
 추적 컬럼을 넣으면 **그 컬럼 값과 행(건수)에 영향을 주는 부분만 남긴 축약 쿼리**가 나옵니다. 아래는 실무에서 자주 보는 복잡한 형태 13가지를 실제로 돌린 입력과 결과입니다. 결과는 프로그램 출력을 그대로 붙였습니다.
 
@@ -67,35 +67,35 @@ WITH
 FEE AS (
     SELECT F.ACCT_NO
          , SUM(F.FEE_AMT) TOT_FEE
-      FROM TB_FEE F
-     WHERE F.FEE_DT BETWEEN #fromDt# AND #toDt#
+    FROM   TB_FEE F
+    WHERE  F.FEE_DT BETWEEN #fromDt# AND #toDt#
        AND F.FEE_CD = #feeCd#
-     GROUP BY F.ACCT_NO
+    GROUP BY F.ACCT_NO
 ),
 
 TX AS (
     SELECT T.ACCT_NO
-      FROM TB_TX_HIST T
-     WHERE T.TX_DT = #baseDt#
-     GROUP BY T.ACCT_NO
+    FROM   TB_TX_HIST T
+    WHERE  T.TX_DT = #baseDt#
+    GROUP BY T.ACCT_NO
 ),
 
 CUST AS (
     SELECT C.CUST_NO
          , C.CUST_NM
-      FROM TB_CUST C
-     WHERE C.USE_YN = 'Y'
+    FROM   TB_CUST C
+    WHERE  C.USE_YN = 'Y'
 )
 
 SELECT NVL(FEE.TOT_FEE, 0) TOT_FEE
-  FROM TB_ACCT A
-  JOIN CUST CU
+FROM   TB_ACCT A
+JOIN   CUST CU
     ON CU.CUST_NO = A.CUST_NO
-  LEFT JOIN FEE
+LEFT JOIN FEE
     ON FEE.ACCT_NO = A.ACCT_NO
-  LEFT JOIN TX
+LEFT JOIN TX
     ON TX.ACCT_NO = A.ACCT_NO
- WHERE A.BR_CD     = #brCd#
+WHERE  A.BR_CD     = #brCd#
    AND CU.CUST_NM  LIKE #custNm# || '%'
    AND FEE.TOT_FEE &gt; 0
 ```
@@ -139,24 +139,24 @@ select c.cust_no, c.cust_nm, c.birth_dt, g.cd_nm grade_nm, b.br_nm
 -- 최종 SELECT * 는 추적 컬럼 CUST_NM 만 꺼내도록 바꿨습니다.
 -- $치환$ 이 있어 인라인 뷰·WITH 의 컬럼은 줄이지 않았습니다($치환$ 이 어느 컬럼을 가리킬지 알 수 없음).
 SELECT CUST_NM
-  FROM (SELECT ROWNUM RNUM
+FROM   (SELECT ROWNUM RNUM
              , PG.*
-          FROM (SELECT C.CUST_NO
+        FROM   (SELECT C.CUST_NO
                      , C.CUST_NM
                      , C.BIRTH_DT
                      , G.CD_NM GRADE_NM
                      , B.BR_NM
-                  FROM TB_CUST C
+                FROM   TB_CUST C
                      , TB_CODE G
                      , TB_BRANCH B
-                 WHERE C.GRADE_CD  = G.CD(+)
+                WHERE  C.GRADE_CD  = G.CD(+)
                    AND G.GRP_CD(+) = 'GRADE'
                    AND C.BR_CD     = B.BR_CD
                    AND C.CUST_NM   LIKE '%' || #custNm# || '%'
                    AND C.BR_CD     IN (#brCds[]#)
-                 ORDER BY $sortCol$ $sortDir$) PG
-         WHERE ROWNUM &lt;= #endRow#)
- WHERE RNUM &gt;= #startRow#
+                ORDER BY $sortCol$ $sortDir$) PG
+        WHERE  ROWNUM &lt;= #endRow#)
+WHERE  RNUM &gt;= #startRow#
 ```
 
 볼 점
@@ -190,22 +190,22 @@ select 'FEE', f.acct_no, -f.fee_amt, f.fee_dt, null from tb_fee f
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT D.DEP_AMT AMT
-  FROM TB_DEPOSIT D
- WHERE D.DEP_DT  = #baseDt#
+FROM   TB_DEPOSIT D
+WHERE  D.DEP_DT  = #baseDt#
    AND D.ACCT_NO = #acctNo#
 
 UNION ALL
 
 SELECT -W.WDR_AMT
-  FROM TB_WITHDRAW W
- WHERE W.WDR_DT  = #baseDt#
+FROM   TB_WITHDRAW W
+WHERE  W.WDR_DT  = #baseDt#
    AND W.ACCT_NO = #acctNo#
 
 UNION ALL
 
 SELECT -F.FEE_AMT
-  FROM TB_FEE F
- WHERE F.FEE_DT = #baseDt#
+FROM   TB_FEE F
+WHERE  F.FEE_DT = #baseDt#
    AND F.FEE_CD IN ('01', '02')
 ```
 
@@ -237,14 +237,14 @@ select c.cust_no, c.cust_nm,
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 LAST_LOGIN 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT (SELECT MAX(L.LOGIN_DT)
-          FROM TB_LOGIN_HIST L
-         WHERE L.CUST_NO = C.CUST_NO
+        FROM   TB_LOGIN_HIST L
+        WHERE  L.CUST_NO = C.CUST_NO
            AND L.CHNL_CD = #chnl#) LAST_LOGIN
-  FROM TB_CUST C
-  LEFT JOIN TB_CUST_ADDR D
+FROM   TB_CUST C
+LEFT JOIN TB_CUST_ADDR D
     ON D.CUST_NO = C.CUST_NO
    AND D.ADDR_GB = 'HOME'
- WHERE C.CUST_NO = #custNo#
+WHERE  C.CUST_NO = #custNo#
 ```
 
 볼 점
@@ -285,27 +285,27 @@ WITH
 BAL AS (
     SELECT B.CUST_NO
          , SUM(B.BAL_AMT) BAL_SUM
-      FROM TB_ACCT_BAL B
-     WHERE B.BASE_DT = #baseDt#
-     GROUP BY B.CUST_NO
+    FROM   TB_ACCT_BAL B
+    WHERE  B.BASE_DT = #baseDt#
+    GROUP BY B.CUST_NO
 ),
 
 TX AS (
     SELECT T.CUST_NO
          , COUNT(*) TX_CNT
-      FROM TB_TX_HIST T
-     WHERE T.TX_DT BETWEEN #fromDt# AND #toDt#
-     GROUP BY T.CUST_NO
+    FROM   TB_TX_HIST T
+    WHERE  T.TX_DT BETWEEN #fromDt# AND #toDt#
+    GROUP BY T.CUST_NO
 )
 
 SELECT CASE WHEN BAL.BAL_SUM &gt;= 100000000 AND TX.TX_CNT &gt;= 10 THEN 'VVIP'
             WHEN BAL.BAL_SUM &gt;= 10000000 OR TX.TX_CNT &gt;= 30   THEN 'VIP'
             ELSE 'NORMAL'
        END GRADE
-  FROM TB_CUST C
+FROM   TB_CUST C
      , BAL
      , TX
- WHERE C.CUST_NO = BAL.CUST_NO(+)
+WHERE  C.CUST_NO = BAL.CUST_NO(+)
    AND C.CUST_NO = TX.CUST_NO(+)
    AND C.USE_YN  = 'Y'
 ```
@@ -346,24 +346,24 @@ select z.acct_no, z.final_amt, z.cust_nm, z.rk
 -- 결과 컬럼 FINAL_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT Z.FINAL_AMT
-  FROM (SELECT Y.NET_AMT * (1 - Y.TAX_RATE) FINAL_AMT
-          FROM (SELECT X.GROSS_AMT - X.FEE_AMT                 NET_AMT
+FROM   (SELECT Y.NET_AMT * (1 - Y.TAX_RATE) FINAL_AMT
+        FROM   (SELECT X.GROSS_AMT - X.FEE_AMT                 NET_AMT
                      , NVL(R.TAX_RATE, 0.154)                  TAX_RATE
                      , RANK() OVER (ORDER BY X.GROSS_AMT DESC) RK
-                  FROM (SELECT SUM(I.INT_AMT) GROSS_AMT
+                FROM   (SELECT SUM(I.INT_AMT) GROSS_AMT
                              , SUM(I.FEE_AMT) FEE_AMT
-                          FROM TB_ACCT A
+                        FROM   TB_ACCT A
                              , TB_CUST C
                              , TB_INTEREST I
-                         WHERE A.CUST_NO = C.CUST_NO
+                        WHERE  A.CUST_NO = C.CUST_NO
                            AND A.ACCT_NO = I.ACCT_NO
                            AND I.PAY_DT  LIKE #ym# || '%'
                            AND A.PROD_CD = #prodCd#
-                         GROUP BY A.ACCT_NO
+                        GROUP BY A.ACCT_NO
                              , C.CUST_NM) X
-                  LEFT JOIN TB_TAX_RATE R
+                LEFT JOIN TB_TAX_RATE R
                     ON R.CUST_GB = 'P') Y
-         WHERE Y.RK &lt;= 100) Z
+        WHERE  Y.RK &lt;= 100) Z
 ```
 
 볼 점
@@ -393,13 +393,13 @@ select v.cust_no, v.bal_amt, v.acct_cnt, e.emp_nm
 -- 단, 동시에 참일 수 없는 태그(isEmpty/isNotEmpty, 값이 다른 isEqual)는 한쪽(값이 있는 쪽·처음 값)만 넣었습니다.
 -- 결과 컬럼 BAL_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT V.BAL_AMT
-  FROM (SELECT T.*
-          FROM (SELECT SUM(B.BAL_AMT) BAL_AMT
-                  FROM TB_ACCT_BAL B
-                 GROUP BY B.CUST_NO) T) V
-  LEFT JOIN TB_EMP E
+FROM   (SELECT T.*
+        FROM   (SELECT SUM(B.BAL_AMT) BAL_AMT
+                FROM   TB_ACCT_BAL B
+                GROUP BY B.CUST_NO) T) V
+LEFT JOIN TB_EMP E
     ON E.EMP_ID = #empId#
- WHERE V.BAL_AMT &gt; #minBal#
+WHERE  V.BAL_AMT &gt; #minBal#
 ```
 
 볼 점
@@ -429,11 +429,11 @@ select a.br_cd, b.br_nm, count(*) cnt, sum(a.bal) bal_sum, max(a.open_dt) last_o
 -- 결과 컬럼 CNT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT COUNT(*) CNT
-  FROM TB_ACCT A
-  JOIN TB_BRANCH B
+FROM   TB_ACCT A
+JOIN   TB_BRANCH B
     ON B.BR_CD = A.BR_CD
- WHERE A.ACCT_STAT = '01'
- GROUP BY A.BR_CD
+WHERE  A.ACCT_STAT = '01'
+GROUP BY A.BR_CD
      , B.BR_NM
 HAVING COUNT(*) &gt;= #minCnt#
 ```
@@ -465,10 +465,10 @@ select distinct b.br_cd, b.br_nm, r.region_nm
 SELECT DISTINCT B.BR_CD
      , B.BR_NM
      , R.REGION_NM
-  FROM TB_ACCT A
+FROM   TB_ACCT A
      , TB_BRANCH B
      , TB_REGION R
- WHERE A.BR_CD     = B.BR_CD
+WHERE  A.BR_CD     = B.BR_CD
    AND B.REGION_CD = R.REGION_CD
    AND R.REGION_CD = #regionCd#
 ```
@@ -500,10 +500,10 @@ select #baseDt#, a.br_cd, count(*), sum(a.bal)
 -- 결과 컬럼 TOT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- INSERT 문은 SELECT 부분만 남겼습니다(실행해도 데이터가 바뀌지 않습니다).
 SELECT SUM(A.BAL)
-  FROM TB_ACCT A
- WHERE A.ACCT_STAT = '01'
+FROM   TB_ACCT A
+WHERE  A.ACCT_STAT = '01'
    AND A.BR_CD     = #brCd#
- GROUP BY A.BR_CD
+GROUP BY A.BR_CD
 ```
 
 볼 점
@@ -536,11 +536,11 @@ select c.cust_no, c.cust_nm, c.reg_dt
 -- 결과 컬럼 CUST_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT C.CUST_NM
-  FROM TB_CUST C
- WHERE 1        = 1
+FROM   TB_CUST C
+WHERE  1        = 1
    AND EXISTS (SELECT 1
-                 FROM TB_LOAN L
-                WHERE L.CUST_NO   = C.CUST_NO
+               FROM   TB_LOAN L
+               WHERE  L.CUST_NO   = C.CUST_NO
                   AND L.LOAN_STAT = #loanStat#)
    AND C.REG_DT >= #regFrom#
 ```
@@ -569,11 +569,11 @@ select c.cust_no, c.cust_nm, s.sum_amt, s.last_dt
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 CUST_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT C.CUST_NM
-  FROM TB_CUST C
+FROM   TB_CUST C
      , (SELECT ACCT.CUST_NO
-          FROM TB_ACCT ACCT
-         GROUP BY ACCT.CUST_NO) S
- WHERE C.CUST_NO = S.CUST_NO
+        FROM   TB_ACCT ACCT
+        GROUP BY ACCT.CUST_NO) S
+WHERE  C.CUST_NO = S.CUST_NO
    AND C.USE_YN  = 'Y'
 ```
 
@@ -602,8 +602,8 @@ select a.acct_no, a.amt, a.reg_dt from tb_a a where a.st = '1'
 -- 결과 컬럼 AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT A.AMT
-  FROM TB_A A
- WHERE A.ST = '1'
+FROM   TB_A A
+WHERE  A.ST = '1'
 ```
 
 볼 점

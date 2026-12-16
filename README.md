@@ -35,7 +35,7 @@
 | 컬럼 하나만 추적 | **추적 컬럼** 칸에 컬럼명(여러 개면 쉼표)을 넣고 Ctrl+Enter. 결과 칸에 축약 쿼리, 로그 칸에 추적 경로·원천·가공 로직이 나옵니다. 칸을 비우면 다시 전체 정렬 |
 | 조인 구조·위험 확인 | 오른쪽 아래 **구조·조인 분석** 탭. 줄을 더블클릭하면 결과 칸의 해당 위치로 이동 |
 | 컬럼 설명 주석 달기 | **테이블 명세 편집** 에서 명세 등록([4. 테이블 명세 등록](#4-테이블-명세-등록)) |
-| 정렬 모양 바꾸기 | 맨 위 **키워드 왼쪽 정렬**(`FROM   TB_A`), **주석은 항목 위 줄로**(항목 앞뒤 주석을 그 항목 바로 위 줄로) 체크. 둘 다 기본 켬이고 끄면 키워드 오른쪽 정렬·주석 제자리입니다([정렬 스타일](docs/GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)). 아래 텍스트 예시들은 CLI 기본(끈 상태) 기준입니다 |
+| 정렬 모양 바꾸기 | 맨 위 **키워드 왼쪽 정렬**(`FROM   TB_A`), **주석은 항목 위 줄로**(항목 앞뒤 주석을 그 항목 바로 위 줄로) 체크. 둘 다 기본 켬이고 끄면 키워드 오른쪽 정렬·주석 제자리입니다([정렬 스타일](docs/GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)). 아래 텍스트 예시들도 이 기본 모양(CLI 는 `-left -hoist`)으로 적었습니다 |
 | 되돌리기 | Ctrl+Z / Ctrl+Y |
 
 ![화면 구성](docs/images/02_ibatis.png)
@@ -71,9 +71,9 @@ select a.acct_no, c.cust_nm, a.bal_amt from tb_acct a, tb_cust c where a.cust_no
     SELECT A.ACCT_NO
          , C.CUST_NM
          , A.BAL_AMT
-      FROM TB_ACCT A
+    FROM   TB_ACCT A
          , TB_CUST C
-     WHERE A.CUST_NO = C.CUST_NO
+    WHERE  A.CUST_NO = C.CUST_NO
        <isNotEmpty prepend="and" property="brCd">
            A.BR_CD   = #brCd#
        </isNotEmpty>
@@ -86,9 +86,9 @@ select a.acct_no, c.cust_nm, a.bal_amt from tb_acct a, tb_cust c where a.cust_no
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 BAL_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT A.BAL_AMT
-  FROM TB_ACCT A
+FROM   TB_ACCT A
      , TB_CUST C
- WHERE A.CUST_NO = C.CUST_NO
+WHERE  A.CUST_NO = C.CUST_NO
    AND A.BR_CD   = #brCd#
 ```
 
@@ -121,10 +121,10 @@ SELECT A.BAL_AMT
 -- 명세 없이                     -- 명세 적용 후
 SELECT A.ACCT_NO                 SELECT A.ACCT_NO              -- 계좌번호
      , C.CUST_NM                      , C.CUST_NM              -- 고객명
-  FROM TB_ACCT A                   FROM BIZSB.TB_ACCT A        -- 계좌 원장
-  JOIN TB_CUST C                   JOIN BIZSB.TB_CUST C        -- 고객 기본
+FROM   TB_ACCT A                 FROM   BIZSB.TB_ACCT A        -- 계좌 원장
+JOIN   TB_CUST C                 JOIN   BIZSB.TB_CUST C        -- 고객 기본
     ON C.CUST_NO = A.CUST_NO         ON C.CUST_NO = A.CUST_NO  -- 고객번호
- WHERE A.BR_CD = :brCd            WHERE A.BR_CD = :brCd        -- 지점코드
+WHERE  A.BR_CD = :brCd           WHERE  A.BR_CD = :brCd        -- 지점코드
 ```
 
 ![명세 적용 후 화면](docs/images/10_spec_after.png)
