@@ -439,6 +439,19 @@ public class SpecEditor {
 
     /** 설명이 비어 있어도 등록한 테이블·컬럼은 모두 저장한다 */
     public void save(File f) throws Exception {
+        // 임시 파일에 다 쓴 뒤 바꿔치기한다 (쓰는 도중 강제 종료돼도 기존 파일이 반쯤 잘리지 않게)
+        File dir = f.getAbsoluteFile().getParentFile();
+        File tmp = new File(dir, f.getName() + ".tmp");
+        writeTo(tmp);
+        try {
+            java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.io.IOException atomicFail) {
+            java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private void writeTo(File f) throws Exception {
         BufferedWriter bw = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f), "UTF-8"));
         try {
             for (Tbl t : tables) {

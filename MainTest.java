@@ -140,6 +140,14 @@ public class MainTest {
         check("\ubcf5\uc0ac \ud310\uc815: \ub418\ub3cc\ub824 \uac19\uc544\uc9d0", SqlFormatterGui.copyState(outY, runY, new String(runY.toCharArray())) == SqlFormatterGui.COPY_OK);
         check("\ubcf5\uc0ac \ud310\uc815: \ubcc0\ud658 \uc804", SqlFormatterGui.copyState("", null, runY) == SqlFormatterGui.COPY_EMPTY
                 && SqlFormatterGui.copyState(outY, null, runY) == SqlFormatterGui.COPY_OK);
+        // UX: 오류가 있어 결과 칸이 원문이면 복사하지 않고, 칸 제목도 '원문' 으로
+        check("\uBCF5\uC0AC \uD310\uC815: \uC624\uB958 \uC788\uC74C", SqlFormatterGui.copyState(runY, runY, runY, true) == SqlFormatterGui.COPY_ERROR);
+        check("\uBCF5\uC0AC \uD310\uC815: \uC624\uB958\uC5EC\uB3C4 \uC785\uB825 \uBC14\uB00C\uBA74 \uBE48 \uACB0\uACFC \uC6B0\uC120", SqlFormatterGui.copyState("", runY, runY, true) == SqlFormatterGui.COPY_EMPTY);
+        check("\uBCF5\uC0AC \uD310\uC815: \uAC80\uC99D \uC2E4\uD328(\uC6D0\uBCF8 \uC720\uC9C0)\uB294 \uBCF5\uC0AC", SqlFormatterGui.copyState(outY, runY, runY, false) == SqlFormatterGui.COPY_OK);
+        check("\uACB0\uACFC \uCE78 \uC81C\uBAA9: \uC815\uC0C1", SqlFormatterGui.resultTitle(false, true).equals(SqlFormatterGui.RES_TITLE));
+        check("\uACB0\uACFC \uCE78 \uC81C\uBAA9: \uC624\uB958", SqlFormatterGui.resultTitle(true, false).equals(SqlFormatterGui.RES_TITLE_ERROR)
+                && SqlFormatterGui.resultTitle(true, true).equals(SqlFormatterGui.RES_TITLE_ERROR));
+        check("\uACB0\uACFC \uCE78 \uC81C\uBAA9: \uAC80\uC99D \uC2E4\uD328", SqlFormatterGui.resultTitle(false, false).equals(SqlFormatterGui.RES_TITLE_ORIGINAL));
 
         // C10 \uC785\uB825 \uCE78 \uB418\uB3CC\uB9AC\uAE30: \uC0C9\uCE60\uC740 \uAE30\uB85D\uD558\uC9C0 \uC54A\uACE0 \uAE00\uC790\uB9CC, [\uBD99\uC5EC\uB123\uAE30] \uC804\uCCB4 \uAD50\uCCB4\uB294 \uD55C \uBB36\uC74C
         try {
