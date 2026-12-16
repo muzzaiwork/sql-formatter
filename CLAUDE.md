@@ -6,8 +6,8 @@ SqlMate: Oracle SQL / iBatis 포매터 (JDK 1.8 표준 API만, 폐쇄망용). �
 **기준 문서: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)** — 개발 환경·설계 방침·기능 요구사항·처리 순서·출력 형식. 모든 판단은 이 문서를 우선한다. 요구사항 자체를 바꾸는 제안은 사람(관찰자)만 승인할 수 있다.
 
 ## 빌드·테스트
-- 전체: `bash build.sh` (컴파일 + 테스트 10종: Tokenizer·Parser·Formatter·Lineage·Ibatis·Main·SpecEditor·Analyzer·Fuzz·Stress)
-- 실행: `java -Dfile.encoding=UTF-8 -cp classes SqlMateGui` (GUI 전용, CLI 없음). 출력 확인은 `SqlMateMain.process(...).text` 를 부르는 /tmp 실행기로 (`.claude/agents/legacy-dev.md` 참고)
+- 전체: `bash build.sh` (컴파일 + 테스트 10종: Tokenizer·Parser·Formatter·Lineage·Ibatis·Engine·SpecEditor·Analyzer·Fuzz·Stress)
+- 실행: `java -Dfile.encoding=UTF-8 -cp classes SqlMateGui` (GUI 전용, CLI 없음). 출력 확인은 `SqlMateEngine.process(...).text` 를 부르는 /tmp 실행기로 (`.claude/agents/legacy-dev.md` 참고)
 - GUI 는 창을 띄우지 않는다. 화면 확인은 오프스크린 캡처 도구로 (준비 예정)
 - 테스트는 JUnit 없이 main 메서드로 입력·기대 결과 비교 (요구사항 설계 방침)
 

@@ -289,3 +289,4 @@
 ## 2026-12-17 CLI 제거 — GUI 전용
 - 👤: "cli는 안쓰고 gui만 쓸거야 제거해줘"
 - 🧑‍💻 개발: `SqlMateMain.main()`·`usage()`·`readAll()`(명령줄 옵션·표준 입력·`-o` 파일 저장)과 CLI 에서만 쓰던 `TableSpec.fromFile()` 삭제. `SqlMateMain.process()`·`Report` 는 화면이 부르는 공용 처리 로직이라 그대로 두었고, 이를 검사하는 `MainTest` 도 유지(명령줄을 부르는 테스트는 원래 없음). README 6장(콘솔 실행)·1장 콘솔 안내·5장 이클립스 ②(현재 파일 점검) 삭제, docs 의 `-left -hoist`·`-skeleton`·`-spec`·`-schema` 안내 삭제, build.sh/build.bat 실행 예·Release 노트 콘솔 줄을 SqlMateGui 로, README.pdf 재생성. 에이전트 문서·CLAUDE.md 의 출력 확인 방법은 /tmp 실행기(`SqlMateMain.process(...).text`)로 바꿈. 정렬 결과 변화 없음. `bash build.sh` 10종 통과(테스트 수 변화 없음).
+- 👤: "엔진으로바꾸자" → 🧑‍💻 개발: main 메서드가 없어진 `SqlMateMain` 을 `SqlMateEngine` 으로, `MainTest` 를 `EngineTest` 로 이름 변경(코드·build.sh/bat·CLAUDE.md·에이전트 문서·REFERENCE·BACKLOG 참조). README 는 바뀐 곳이 없어 PDF 그대로. `bash build.sh` 10종 통과.

@@ -50,7 +50,7 @@ import javax.swing.undo.UndoManager;
  * 컴파일: javac -encoding UTF-8 -d classes *.java
  * 실행  : java -cp classes SqlMateGui
  *
- * 처리 로직은 SqlMateMain.process 에 있습니다 (명령줄 실행은 지원하지 않습니다).
+ * 처리 로직은 SqlMateEngine.process 에 있습니다 (명령줄 실행은 지원하지 않습니다).
  */
 public class SqlMateGui extends JFrame {
 
@@ -1118,7 +1118,7 @@ public class SqlMateGui extends JFrame {
             SqlFormatter.defaultLeftKeywords = leftCk.isSelected();
             SqlFormatter.defaultHoistComments = hoistCk.isSelected();
             SqlFormatter.defaultCompactExpr = compactCk.isSelected();
-            SqlMateMain.Report rep = SqlMateMain.process(sql, spec, traces, schemaCk.isSelected());
+            SqlMateEngine.Report rep = SqlMateEngine.process(sql, spec, traces, schemaCk.isSelected());
             output.getHighlighter().removeAllHighlights();
             highlightInput(sql, rep);
 
@@ -1278,7 +1278,7 @@ public class SqlMateGui extends JFrame {
             new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 220, 140));
 
     /** 입력칸에서 오류(빨강)·경고(주황) 위치를 칠하고 첫 오류로 커서를 옮긴다. */
-    private void highlightInput(String sql, SqlMateMain.Report rep) {
+    private void highlightInput(String sql, SqlMateEngine.Report rep) {
         input.getHighlighter().removeAllHighlights();
         int firstErr = addHighlights(input, sql, 0, rep.issues, false);
         if (firstErr >= 0) {

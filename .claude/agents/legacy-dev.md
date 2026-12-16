@@ -23,7 +23,7 @@ tools: Read, Grep, Glob, Bash
      public class Run { public static void main(String[] a) throws Exception {
        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] f = new byte[8192]; int n;
        while ((n = System.in.read(f)) > 0) b.write(f, 0, n);
-       System.out.print(SqlMateMain.process(new String(b.toByteArray(), "UTF-8"), null, java.util.Arrays.asList(a)).text); } }
+       System.out.print(SqlMateEngine.process(new String(b.toByteArray(), "UTF-8"), null, java.util.Arrays.asList(a)).text); } }
      EOF
      javac -encoding UTF-8 -cp classes -d /tmp/sm /tmp/sm/Run.java
      java -Dfile.encoding=UTF-8 -cp classes:/tmp/sm Run [추적컬럼] < sample/example2.sql

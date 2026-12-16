@@ -15,7 +15,7 @@ public class FuzzTest {
             for (int k = 0; k < n; k++) sb.append(parts[r.nextInt(parts.length)]).append(r.nextInt(4)==0?"\n":" ");
             String s = sb.toString();
             try {
-                SqlMateMain.Report rep = SqlMateMain.process(s, null, Arrays.asList("x"));
+                SqlMateEngine.Report rep = SqlMateEngine.process(s, null, Arrays.asList("x"));
                 if (!rep.hasErrors) { formatted++; if (!rep.verified) { unverified++; if (unverified < 4) System.out.println("UNVERIFIED: " + s + "\n" + rep.warnings); } }
             } catch (Throwable t) { exc++; if (exc < 4) { System.out.println("EXC: " + s); t.printStackTrace(System.out);} }
         }

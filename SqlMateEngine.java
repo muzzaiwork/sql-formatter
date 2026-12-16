@@ -19,7 +19,7 @@ import java.util.Locale;
  * 컴파일(전체):
  *   javac -encoding UTF-8 -d classes *.java
  */
-public class SqlMateMain {
+public class SqlMateEngine {
 
     /** 처리 결과 (테스트에서 내용을 확인할 수 있도록 나눠 둔다) */
     public static class Report {

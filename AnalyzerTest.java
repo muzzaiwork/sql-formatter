@@ -70,7 +70,7 @@ public class AnalyzerTest {
         check("\uba85\uc138 \uc124\uba85", has(r, "EMP \uc0ac\uc6d0") && has(r, "DEPT \ubd80\uc11c"));
 
         // ---- iBatis: 문장마다 펼쳐서 분석
-        SqlMateMain.Report rep = SqlMateMain.process("<sqlMap><select id=\"a\">select * from t1 x, t2 y"
+        SqlMateEngine.Report rep = SqlMateEngine.process("<sqlMap><select id=\"a\">select * from t1 x, t2 y"
                 + " <isNotEmpty property=\"k\" prepend=\"where\">x.id = y.id</isNotEmpty></select>"
                 + "<select id=\"b\">select * from t3 p, t4 q where p.id = q.id(+) and q.c = #c#</select></sqlMap>", null, null);
         check("iBatis \ubd84\uc11d", rep.analysis != null && rep.analysis.riskCount == 1 && has(rep.analysis, "<select id=\"a\">")
@@ -91,7 +91,7 @@ public class AnalyzerTest {
         if (!tree.startsWith("\uba54\uc778 \ucffc\ub9ac")) {
             System.out.println(tree);
         }
-        SqlMateMain.Report rp = SqlMateMain.process("<select id=\"q\">select a from t <isNotEmpty property=\"p\">where b = #p#</isNotEmpty></select>", null, null, false);
+        SqlMateEngine.Report rp = SqlMateEngine.process("<select id=\"q\">select a from t <isNotEmpty property=\"p\">where b = #p#</isNotEmpty></select>", null, null, false);
         String itree = rp.analysis.skeleton.toTree();
         check("iBatis \ucffc\ub9ac \ud2b8\ub9ac", itree.contains("q") && itree.contains("\u251c FROM") && itree.contains("B = #p#"));
         if (!itree.contains("B = #p#")) {

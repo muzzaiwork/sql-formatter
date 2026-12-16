@@ -69,7 +69,7 @@ public class StressTest {
                     }
                 }
             }
-            SqlMateMain.Report r = SqlMateMain.process(body, null, cols);
+            SqlMateEngine.Report r = SqlMateEngine.process(body, null, cols);
             if (expect.equals("ok") && r.hasErrors) {
                 probs.add("\uc624\ud0d0: " + firstError(r));
             }
@@ -85,7 +85,7 @@ public class StressTest {
                     if (ex.contains("FROM (...)")) {
                         continue; // 블록별 발췌 (실행용 아님)
                     }
-                    SqlMateMain.Report r3 = SqlMateMain.process(ex, null, null);
+                    SqlMateEngine.Report r3 = SqlMateEngine.process(ex, null, null);
                     if (r3.hasErrors || r3.ibatis) {
                         probs.add("\ucd95\uc57d \ucffc\ub9ac \uc7ac\ud574\uc11d \uc2e4\ud328: " + firstError(r3) + "\n" + ex);
                     }
@@ -97,13 +97,13 @@ public class StressTest {
         report(name, probs);
     }
 
-    static List<String> checkFormatted(SqlMateMain.Report r) {
+    static List<String> checkFormatted(SqlMateEngine.Report r) {
         List<String> probs = new ArrayList<String>();
         if (!r.verified) {
             probs.add("\ub3d9\uc77c\uc131 \uac80\uc99d \uc2e4\ud328 " + r.warnings);
             return probs;
         }
-        SqlMateMain.Report r2 = SqlMateMain.process(r.formatted, null, null);
+        SqlMateEngine.Report r2 = SqlMateEngine.process(r.formatted, null, null);
         if (r2.hasErrors) {
             probs.add("\uc815\ub82c \uacb0\uacfc\ub97c \ub2e4\uc2dc \ub123\uc73c\uba74 \uc624\ub958: " + firstError(r2));
         } else if (!r2.formatted.equals(r.formatted)) {
@@ -179,7 +179,7 @@ public class StressTest {
             n++;
             List<String> probs = new ArrayList<String>();
             try {
-                SqlMateMain.Report rep = SqlMateMain.process(x, null, Arrays.asList("A"));
+                SqlMateEngine.Report rep = SqlMateEngine.process(x, null, Arrays.asList("A"));
                 if (rep.hasErrors) {
                     probs.add("\uc624\ud0d0: " + firstError(rep));
                 } else {
@@ -200,7 +200,7 @@ public class StressTest {
         return s.replace("<", "&lt;").replace(">", "&gt;");
     }
 
-    static String firstError(SqlMateMain.Report r) {
+    static String firstError(SqlMateEngine.Report r) {
         for (SqlTokenizer.Issue i : r.issues) {
             if (!i.warning) {
                 return "Line " + i.line + ", Column " + i.col + ": " + i.message;

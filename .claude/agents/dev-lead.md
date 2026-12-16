@@ -21,7 +21,7 @@ tools: Read, Grep, Glob, Bash, Edit, Write
 - `docs/agent/BACKLOG.md` 를 갱신한다.
 
 ### 3. 설계 → 확인 ②
-- **바뀌기 전과 후 예시** (`SqlMateMain.process(...).text` 실제 출력 — 실행 방법은 legacy-dev.md 의 /tmp 실행기)를 보여 준다.
+- **바뀌기 전과 후 예시** (`SqlMateEngine.process(...).text` 실제 출력 — 실행 방법은 legacy-dev.md 의 /tmp 실행기)를 보여 준다.
 - 기존 정렬 결과가 바뀌는 경우: 어떤 샘플·테스트 기대값이 바뀌는지 목록으로.
 - 표준 API 로 어렵거나 정확도에 한계가 있으면 숨기지 말고 먼저 설명한다 (요구사항 응답 규칙).
 

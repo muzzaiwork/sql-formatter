@@ -6,7 +6,7 @@
 ## 진행 중
 - [C57] 서브쿼리 안 동적 태그 + `isEqual`/`isNotEqual` 양자택일 ORDER BY 면 정렬하지 않고 경고도 0건 — 요구사항 1-3·설계 방침(경고) 위반 · 현업(높음) · 중간~큼 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C57 선택, 확인 ②: 승인 — 추천안 1, ⓐ+ⓑ)
   - 구현: IbatisFormatter.java — ⓑ `renderWhole`·`renderRootWhole` 이 실패하면 양자택일 모드로 한 번 더(Emitter `twins`·`deferTwin`: `hasPositiveTwin` 에 걸리는 뒤 갈래는 내용 없이 자리만, 태그 줄은 표시 글 `<~TWn~>`). `placeTwins` 가 표시 글을 태그로 되돌리고 뒤 갈래를 조각 단위로 그려 앞 갈래(`twinPartner`)와 같은 태그 열·내용 열로 끼움. 기존 다시 읽기 검증 그대로. ⓐ `formatSql` 이 코드 있는 조각을 원문으로 둘 때 `warn(RAW_KEPT)`(조각 시작 위치당 한 번, `rawWarned`), `rawKeptCount`. SqlFormatterGui.java — `doneStatus`: 경고가 있으면 주황 `변환 완료 — 해석하지 못해 원문 그대로 둔 구간 n곳 (로그 경고 참고).`
-  - 테스트: IbatisTest +5 (35→40), MainTest +1 (47→48)
+  - 테스트: IbatisTest +5 (35→40), EngineTest +1 (47→48)
   - 검증: `bash build.sh` 10종 통과 (다른 테스트 기대값 변경 없음, Fuzz·Stress 실패 0). CLI `/tmp/c57/a.xml` 설계 예상과 같음, `c.xml` 태그 줄 4→6·5칸, `e.xml`(짝 아닌 두 ORDER BY) 원문 + 경고 2건, `f.xml`(값 자리 짝) 정렬, `sample/ibatis_sample.xml` 그대로·경고 없음. GUI 도구 `.qa/20261217-070755/01_alt_orderby.png`(정렬·초록), `02_raw_warning.png`(주황 상태 줄·로그 경고·입력 칸 주황 칠)
   - 바뀐 기존 결과: 정렬 기대값 없음. 경고가 새로 붙는 샘플: stress_cases `ib_count_paging_include`·trace_cases `c02_paging_include`(페이징 `<sql>` 머리·꼬리 조각은 괄호가 반쪽이라 원래 원문 그대로 → 경고 2건, 검증은 통과)
   - 한계: 뒤 갈래 안은 조각 단위 정렬(여러 줄 조건이면 `=` 열이 문장과 어긋날 수 있음). 짝이 아닌 태그의 같은 절은 여전히 원문(경고로 알림). 페이징 include 매퍼도 주황 상태 줄이 됨
@@ -48,8 +48,8 @@
   - 재현(바뀌기 전): `bash build.sh` 10종 통과 뒤 GUI 점검 도구 `.qa/20261216-220650/b02_pastebtn_z1.png` — [붙여넣기]로 바꾼 뒤 Ctrl+Z 해도 바꾼 쿼리 그대로
   - 구현: SqlFormatterGui.java — 중첩 클래스 `InputUndo extends UndoManager`(패키지 범위): 색칠(CHANGE) 버림, 글자 넣기·지우기는 '위치·뺀 글·넣은 글'(`TextEdit`)로 기억해 되돌릴 때 새로 지우고 넣음(앞 내용 `shadow` 로 지운 글 확보, 되풀이 중엔 기록 안 함), `group(Runnable)` 은 `CompoundEdit` 한 묶음. `undo.attach(input.getDocument())`, paste() 를 `undo.group` 으로, 예시 색칠 뒤 `discardAllEdits()`. [지우기]는 그대로. docs/GUI_GUIDE.md 425행 한 줄
   - 설계와 달라진 점: 처음엔 문서 기록(DefaultDocumentEvent)에서 색칠만 거르려 했으나, GUI 도구에서 Ctrl+Y 때 `StateInvariantError: GlyphView: Stale view` 예외(`.qa/20261216-220843`) — 그사이 색칠로 나뉜 글자 구조와 옛 기록이 어긋남. 글 기준 기록으로 바꿔 해결
-  - 테스트: MainTest +5 (색칠만 하면 기록 없음 / 색칠 뒤 한 번에 넣은 글 빠짐 / 재색칠해도 다시 하기 / 통째 교체 한 번에 이전 쿼리 / 오가도 글자 구조 온전)
-  - 검증: `bash build.sh` 10종 통과 (MainTest 28/0 ← +5, 나머지 기대값 변경 없음, Fuzz·Stress 실패 0). GUI 도구 `.qa/20261216-220949/`(붙여넣기→Ctrl+Z 이전 쿼리·색 유지→Ctrl+Y, 예외 없음), `.qa/20261216-221002/`(처음 창 Ctrl+Z 2번 → 예시 쿼리 그대로)
+  - 테스트: EngineTest +5 (색칠만 하면 기록 없음 / 색칠 뒤 한 번에 넣은 글 빠짐 / 재색칠해도 다시 하기 / 통째 교체 한 번에 이전 쿼리 / 오가도 글자 구조 온전)
+  - 검증: `bash build.sh` 10종 통과 (EngineTest 28/0 ← +5, 나머지 기대값 변경 없음, Fuzz·Stress 실패 0). GUI 도구 `.qa/20261216-220949/`(붙여넣기→Ctrl+Z 이전 쿼리·색 유지→Ctrl+Y, 예외 없음), `.qa/20261216-221002/`(처음 창 Ctrl+Z 2번 → 예시 쿼리 그대로)
   - 바뀐 기존 결과: 정렬·CLI·테스트 기대값 없음
   - 한계: 타이핑은 한 글자씩 되돌림, 기록 한도 100건, 매 입력마다 전체 글을 한 번 복사(큰 파일에서 체감은 미측정), 한글 IME 조합 중·실 Windows·키보드 Ctrl+V 경로(도구에서 입력 안 됨, 같은 기록 경로) 화면 미확인
   - 커밋: 아직 안 함
@@ -63,11 +63,11 @@
   - 커밋: 아직 안 함
 - [C22] 입력 변경 뒤 지난 결과·초록 상태 줄 남음 — 요구사항 3 범위 안 · UX(높음)+현업 · 작음 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C22 선택, 확인 ②: 승인 — 추천안 ① 입력이 바뀌면 복사하지 않고 주황 안내)
   - 구현: SqlFormatterGui.java — 필드 `lastRunInput`·`runStatusText/Color`·`staleShown`, `checkStale()`(입력 insert/remove 때), static `copyState`·`COPY_OK/EMPTY/STALE`·`STALE_MSG`, [결과 복사] 판정, run()·[지우기]에서 기억 갱신, paste() 는 '입력이 바뀌었습니다' 안내를 덮지 않음. docs/GUI_GUIDE.md 2장 표 2곳
-  - 검증: `bash build.sh` 10종 통과 (MainTest 23/0 ← +5, 나머지 기대값 변경 없음, Fuzz·Stress 실패 0). GUI 점검 도구 `.qa/20261216-214800/`(바뀜 안내·복사 거부 주황·빈 결과), `.qa/20261216-214808/`(다시 변환 뒤 복사 정상)
+  - 검증: `bash build.sh` 10종 통과 (EngineTest 23/0 ← +5, 나머지 기대값 변경 없음, Fuzz·Stress 실패 0). GUI 점검 도구 `.qa/20261216-214800/`(바뀜 안내·복사 거부 주황·빈 결과), `.qa/20261216-214808/`(다시 변환 뒤 복사 정상)
   - 커밋: 아직 안 함
   - 재현(바뀌기 전): GUI 점검 도구 `.qa/20261216-214533/c22_before_stale.png` — 입력 `'N'`, 결과 `'Y'`, 상태 줄 초록 '검증 통과', [결과 복사] 시 지난 결과 복사
   - 설계: SqlFormatterGui.java 만. 필드 `lastRunInput`(run() 끝에 기록, [지우기] 때 null), 입력 리스너 insert/remove 에서 다르면 상태 줄 기본색 `입력이 바뀌었습니다 — Ctrl+Enter 로 다시 변환하세요. (오른쪽은 지난 입력의 결과)`, 되돌려 같아지면 직전 상태 문구·색 복원. 복사 전 판정: 결과 비면 `복사할 결과가 없습니다.`, 입력이 바뀌었으면 복사 안 하고 주황 안내(관찰자 선택). 판정은 static `copyState(output, lastRun, now)` 로 분리
-  - 테스트(예정): MainTest +5 (빈 결과·입력 바뀜·같음·되돌려 같아짐·변환 전)
+  - 테스트(예정): EngineTest +5 (빈 결과·입력 바뀜·같음·되돌려 같아짐·변환 전)
   - 바뀌는 기존 결과: 정렬·CLI·테스트 기대값 없음. GUI_GUIDE 상태 줄·[결과 복사] 설명 문구
   - 한계: 공백만 바꿔도 '바뀜'. 옵션 체크박스·추적 컬럼·명세 변경은 감지 안 함(H1). 입력 칸 빨간 칠은 그대로 남음
 
@@ -75,10 +75,10 @@
 - [C31] 오류가 났을 때 GUI 신호가 약함(묶음) — 요구사항 4 범위 안 · UX(중간) · 작음~중간 · **커밋 `a42c3ee`** (확인 ①: C31 선택, 확인 ②: 추천안 1(①②③ 모두) 승인)
   - 후속(사이클 6 현업 검토): iBatis 태그 오류는 `<` 한 칸만 칠해짐 → C35
   - 구현: SqlFormatterGui.java — `highlightEnd`(패키지 범위, 줄 나머지 토큰화), RULES 빨강 규칙 추가, `setStatus(문구[, 색])`·`STATUS_ERROR/WARN/OK` 추가, `status.setText` 14곳을 `setStatus` 로(run() 의 5곳만 색 지정, 나머지 기본색). docs/GUI_GUIDE.md 2장 표·오류 절 문구
-  - 검증: `./build.sh` 10종 통과 (MainTest 18/0 ← +7, 나머지 기대값 변경 없음, Fuzz·Stress 실패 0). SqlFormatterMain 미변경 → CLI 출력 그대로. 구현 뒤 CLI 직접 실행은 권한 거부, 화면 미확인
+  - 검증: `./build.sh` 10종 통과 (EngineTest 18/0 ← +7, 나머지 기대값 변경 없음, Fuzz·Stress 실패 0). SqlFormatterMain 미변경 → CLI 출력 그대로. 구현 뒤 CLI 직접 실행은 권한 거부, 화면 미확인
   - 커밋: 아직 안 함
   - 설계: SqlFormatterGui.java 만. ① `highlightEnd` — 글자·숫자가 아니면 그 줄 나머지를 `SqlTokenizer.tokenize` 해서 첫 토큰 길이만큼 칠함(줄 끝에서 자름) ② `InfoText.RULES` 빨강 규칙에 `^- Line \d+, Column \d+:.*$` 추가 ③ `setStatus(문구, 색)` 추가 — 오류·예외 빨강(COLORS[5]), 검증 실패 주황([4]), 성공 초록([6]), 나머지 상태 문구는 기본색으로 되돌림. 오류 문구 `오류 n건 — 입력 칸의 빨간 부분을 고친 뒤 Ctrl+Enter. 원인은 로그 탭에 있습니다.`
-  - 테스트(예정): MainTest +7 (highlightEnd 5: 닫힌 문자열·닫히지 않은 문자열·`>=`·`(`·식별자 그대로 / 로그 색 2: `- Line` 줄 빨강·`- [경고] Line` 주황 그대로). `highlightEnd`·`InfoText.colors` 를 패키지 범위로
+  - 테스트(예정): EngineTest +7 (highlightEnd 5: 닫힌 문자열·닫히지 않은 문자열·`>=`·`(`·식별자 그대로 / 로그 색 2: `- Line` 줄 빨강·`- [경고] Line` 주황 그대로). `highlightEnd`·`InfoText.colors` 를 패키지 범위로
   - 바뀌는 기존 결과: 정렬·CLI 출력·테스트 기대값 없음. GUI_GUIDE 41·183행에 상태 줄 색 설명 추가
   - 한계: 여러 줄 문자열은 첫 줄 끝까지만 칠함, 실화면 미확인, 설계 단계 CLI 실행 권한 거부
 
@@ -131,8 +131,8 @@
   - 재현(CLI 실행 확인): `/tmp/c57/a.xml`(보고 쿼리) → SQL 소문자 원문, 경고 0. `b.xml`(isNotEqual 뺌) → 정상 정렬. `c.xml`(FROM·ORDER BY 양자택일, 서브쿼리 없음) → 조각 단위 정렬, 태그 4칸. `d.xml`(c 에서 isNotEqual 뺌) → 문장 정렬, 태그 6·5칸
   - 설계 ⓑ: `renderWhole`·`renderRootWhole` 이 실패했을 때만 한 번 더 시도. Emitter 가 기존 `hasPositiveTwin`(추적 펼침과 같은 기준: isEmpty↔isNotEmpty, isNull↔isNotNull, isNotEqual↔isEqual, 값이 다른 isEqual 등)에 걸리는 뒤 갈래는 내용 없이 태그 표식만 넣음 → 문장 정렬 → 뒤 갈래 태그 줄은 앞 갈래 태그와 같은 열, 내용은 앞 갈래 내용 첫 줄과 같은 열로 조각 정렬해 끼움 → 기존 다시 읽기 검증(태그·토큰·주석 같음) 통과할 때만 씀
   - 설계 ⓐ: `formatSql` 이 코드가 있는 조각을 `reindent`(원문 그대로)로 둘 때 `warn(조각 시작, "문장 전체를 해석하지 못해 이 구간은 원문 그대로 두었습니다(들여쓰기만 맞춤).")`. GUI 는 검증 통과여도 이 경고가 있으면 상태 줄 주황 `변환 완료 — 원문 그대로 둔 구간 n곳 (로그 경고 참고)`
-  - 바뀌는 기존 결과: 지금 문장 정렬에 실패하던 양자택일 쿼리만(a·c 유형). 고정 기대값이 있는 테스트·sample 없음(짝 태그 있는 곳: IbatisTest 185행 isNull 단독, MainTest 55행·trace_cases 109·182행은 추적 결과, stress_cases 350·476행은 검증·오류 여부만) — 구현 때 build 로 확정
-  - 테스트(예정): IbatisTest +5 (a 유형 정렬 / 다시 정렬해도 같음 / c 유형 태그 열 / 값 자리 isNotEmpty·isEmpty 짝 검증 통과 / 짝 아닌 두 ORDER BY → 원문 + 경고 1건), MainTest +1 (경고가 상태 판정까지 감)
+  - 바뀌는 기존 결과: 지금 문장 정렬에 실패하던 양자택일 쿼리만(a·c 유형). 고정 기대값이 있는 테스트·sample 없음(짝 태그 있는 곳: IbatisTest 185행 isNull 단독, EngineTest 55행·trace_cases 109·182행은 추적 결과, stress_cases 350·476행은 검증·오류 여부만) — 구현 때 build 로 확정
+  - 테스트(예정): IbatisTest +5 (a 유형 정렬 / 다시 정렬해도 같음 / c 유형 태그 열 / 값 자리 isNotEmpty·isEmpty 짝 검증 통과 / 짝 아닌 두 ORDER BY → 원문 + 경고 1건), EngineTest +1 (경고가 상태 판정까지 감)
   - 파일: IbatisFormatter.java, SqlFormatterGui.java(상태 줄 색) — C42·C10·C22 와 겹침
 - [C58] MINUS·INTERSECT 추적에서 빼는 쪽 블록을 `[UNION 블록 2]` 원천으로 표시, "제외되는 행"을 "대상 행"으로 설명 — 요구사항 6 위반 · 현업(중간) · 중간 · 후보
   - 재현: `-trace cust_nm` / `select c.cust_no, c.cust_nm from tb_cust c where c.use_yn = 'Y' minus select d.cust_no, d.cust_nm from tb_cust_black d where d.reg_dt >= '20260101'`. INTERSECT 는 미실행
@@ -225,7 +225,7 @@
 - [C44] GUI 스키마 붙이기 기본 켜짐인데 상태 줄은 초록 '동일성 검증 통과'만 — 요구사항 5 와 맞닿음(상태 줄 표시는 범위 안) · UX(높음) · 작음 · 후보
   - 근거: SqlFormatterGui 85행 `schemaCk` 기본 true, 1062행 process 에 전달. 붙였다는 사실은 로그에만(Main 225행). CLI 는 `-schema` 줘야 켜짐
   - 제안: 붙였으면 상태 줄 끝 ` · 테이블명에 스키마 n곳 붙임 (로그 참고)`, 초록 대신 주황. **기본값 끄기는 관찰자 판단**(Q6 과 같은 성격)
-  - 영향: SqlFormatterGui.java(+Main Report 에 건수), MainTest. 정렬 결과 변화 없음
+  - 영향: SqlFormatterGui.java(+Main Report 에 건수), EngineTest. 정렬 결과 변화 없음
 - [C45] [지우기]·빈 입력 변환 뒤에도 쿼리 트리·추적 컬럼이 남음 — 요구사항 3 범위 안 · UX(중간) · 작음 · 후보
   - 근거: SqlFormatterGui 380~393행 `setSkeleton(null)` 없음, 1036행 빈 입력도 같음. GUI_GUIDE 31행 "모두 비웁니다"와 다름. 추적 컬럼을 비울지 / 가이드에 "추적 컬럼·옵션은 그대로" 적을지 관찰자 판단. H12 와 같은 곳
 - [H28] 맨 윗줄 버튼 4개 툴팁 + [붙여넣기] 클립보드에 글 없으면 상태 줄 `클립보드에 붙여 넣을 글이 없습니다.` — 요구사항 3 범위 안(문구) · UX(낮음) · 작음. H27 과 묶음 (351~379·1017행)
@@ -240,7 +240,7 @@
 - (C10) (사이클 3 후보, 이번에 확대·실화면 재현) 입력 칸 Ctrl+Z 가 글자 대신 색칠을 되돌리고 Ctrl+Y 도 안 됨 — 문서 기능 불량(README 41행·GUI_GUIDE 425행), 요구사항 3 범위 안 · 현업(높음)+UX(높음) · 작음
   - 원인(코드 확인): SqlFormatterGui.java 181행 `addUndoableEditListener(undo)` 가 거르지 않음 → 210·215행 입력마다 `scheduleRecolor` → `SqlSyntax.recolor` 858·870행 `setCharacterAttributes` 가 전체 1건 + 토큰 수만큼 기록. UndoManager 기본 한도 100건이라 긴 쿼리는 글자 기록이 밀려 사라짐. 되돌린 뒤 재색칠이 새 기록이 되어 redo 기록도 지워짐
   - 묶음: ① 속성 변경(`DefaultDocumentEvent.getType() == CHANGE`)은 기록하지 않음 — 표시 이름 `"style change"` 비교는 언어 설정에 따라 바뀔 수 있어 쓰지 않음 ② [붙여넣기](908행 `setText`)의 지우기+넣기를 한 묶음(`CompoundEdit`)으로 → Ctrl+Z 한 번에 이전 쿼리 ③ 224행 예시 쿼리 넣은 뒤 `undo.discardAllEdits()` (UX-낮음)
-  - 영향: SqlFormatterGui.java 만. 정렬·CLI·테스트 기대값 변화 없음. MainTest 에 판정 함수(속성 변경 거르기)·되돌리기→다시 하기·붙여넣기 한 번 되돌리기 회귀. GUI 점검 도구로 현업 재현 절차 다시 확인
+  - 영향: SqlFormatterGui.java 만. 정렬·CLI·테스트 기대값 변화 없음. EngineTest 에 판정 함수(속성 변경 거르기)·되돌리기→다시 하기·붙여넣기 한 번 되돌리기 회귀. GUI 점검 도구로 현업 재현 절차 다시 확인
   - 확인 못 함: 실 Windows, 한 글자씩 타이핑(`key X` 입력 안 됨), 한글 IME 조합 중 Ctrl+Z. 추적 컬럼 칸·명세 편집기는 되돌리기 연결 없음(범위 밖)
 - [C40] 인라인 뷰 마지막 조건 뒤 `-- …` 주석이 값에 붙고(`'Y'-- and …`) `) T` 가 엉뚱한 열 — 요구사항 2-1·2-3 위반 의심 · 현업(중간) · 중간 · 후보. 토큰은 같음
   - 재현: `select t.acct_no from (select a.acct_no from tb_acct a, tb_cust c where a.cust_no = c.cust_no(+) and a.use_yn='Y' -- and a.brnc_cd = '001'` ↵ `) t, tb_x s where t.acct_no = s.acct_no(+)` → `AND A.USE_YN  = 'Y'-- and …` ↵ `               ) T`
@@ -269,11 +269,11 @@
   - 현업 재현: `… use_yn = 'Y'` 변환 → 입력을 `'N'` 으로 → 결과는 `'Y'`, 상태 줄 초록 그대로 (`06_stale.png`). C31 의 초록색 때문에 착각이 더 쉬워짐
   - 근거: SqlFormatterGui.java 202~214행 입력 변경 리스너가 재색칠만 함, 964행 STATUS_OK
   - 제안: 변환 뒤 입력이 바뀌면 상태 줄 기본색 `입력이 바뀌었습니다 — Ctrl+Enter 로 다시 변환하세요.`, 그 상태에서 복사하면 경고, 빈 결과면 `복사할 결과가 없습니다.` (색칠만 바뀐 changedUpdate 는 무시)
-  - 영향: SqlFormatterGui.java 만(+GUI_GUIDE 문구). 정렬·CLI 결과 변화 없음. MainTest 에 판정 함수 회귀
+  - 영향: SqlFormatterGui.java 만(+GUI_GUIDE 문구). 정렬·CLI 결과 변화 없음. EngineTest 에 판정 함수 회귀
 - [C35] iBatis 태그 오류 위치가 `<` 한 칸만 칠해짐 — 요구사항 4 범위 안(C31 합의 미충족) · 현업(중간) · 작음 · 후보
   - 재현: `<isEqual …>` 를 `</isNotEmpty>` 로 닫음 → 11·12줄 `<` 1칸 (`05_ibatis_err.png`)
   - 원인: SqlFormatterGui.java 1046행 `highlightEnd` 가 줄 나머지를 SQL 토크나이저로 잘라 `<` 를 연산자 1글자로 봄
-  - 제안: `<`·`</` 다음이 글자면 그 줄의 `>` 까지(없으면 태그 이름 끝까지). MainTest +2~3
+  - 제안: `<`·`</` 다음이 글자면 그 줄의 `>` 까지(없으면 태그 이름 끝까지). EngineTest +2~3
 - [C36] 로그 탭의 오류 원인 문장이 오른쪽에서 잘림(`(현재 열린 태그: <isEqual>)` 이 화면 밖) — 요구사항 4 범위 안 · 현업(중간) · 작음 · 후보
   - 원인: SqlFormatterGui.java 798행 `InfoText.Pane` 이 내용이 넓으면 줄을 접지 않음(가로 스크롤)
   - 제안: 로그 탭만 줄 접기(낱말 단위). 다른 탭(구조·추적·트리)은 코드 모양 유지 위해 그대로. 실 Windows 폭 미확인
@@ -297,7 +297,7 @@
 - [C32] [변환] 버튼을 누른 뒤 Ctrl+Enter 가 안 먹음 → 창 전체 단축키(`WHEN_IN_FOCUSED_WINDOW`) — 요구사항 3 범위 안 · UX(중간) · 작음 · 후보. 보류 C1 도 함께 해결 (165행)
 - [C33] CLI 에서 파일 없음·옵션 값 누락 시 Java 예외 스택 대신 한 줄 안내 — 요구사항 밖 · 현업(중간) · 작음 · 후보
   - 재현: `SqlFormatterMain -trace`, `-spec nospec.csv`, `nofile.sql` → `FileNotFoundException` 스택
-  - 영향: SqlFormatterMain.java(618~647행), MainTest. 정렬 결과 변화 없음
+  - 영향: SqlFormatterMain.java(618~647행), EngineTest. 정렬 결과 변화 없음
 - [C34] REFERENCE.md 73행 한글 2칸 한계 문구가 C24 이후 동작과 다름 — 문서 · 현업(낮음) · 작음 · 후보. C30 문서 수정과 함께 하면 자연스러움
 - [H23] 탭 이름·탭 안 제목 테두리·본문 첫 줄이 같은 말 반복 → 제목 테두리 없애고 `setToolTipTextAt` 로 — 범위 안(GUI) · UX(낮음) · 작음 (140·141·147·425행)
 - [H24] 스칼라 서브쿼리 마지막 줄 명세 주석이 별칭 설명처럼 읽힘(`) MAX_SAL  -- 사원ID`), 서브쿼리 안 주석 열도 안 맞음 — 요구사항 3 위반 아님 · 현업(낮음~중간) · 중간 · 표시 방식 관찰자 판단 필요
