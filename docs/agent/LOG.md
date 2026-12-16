@@ -279,3 +279,9 @@
 - 👤: "sqlMate로 하자 전체 바꿔줘"
 - 🧑‍💻 개발: 진입점 `SqlFormatterGui`·`SqlFormatterMain` → `SqlMateGui`·`SqlMateMain`, 창 제목 `SqlMate - Oracle SQL 포매터`, README·docs·CLAUDE.md·에이전트 문서·build.sh 실행 예 이름 변경, README.pdf 재생성. 명세 저장 파일은 `.sqlmate-spec.tsv` 로 쓰고, 새 파일이 없으면 예전 `.sqlformatter-spec.tsv` 를 읽음(예전 파일은 그대로 둠). 기능 이름인 엔진 클래스(SqlFormatter·SqlParser·IbatisFormatter 등)와 docs/REQUIREMENTS.md 는 그대로. 정렬 결과 변화 없음. `bash build.sh` 10종 통과(SpecEditorTest 40→45).
 - 결과: 커밋 + main 에 바로 푸시 (👤: "pr말고 마스터에 그냥 푸쉬")
+
+## 2026-12-17 사이클 — 오류 하이라이트·로그 더블클릭 이동 (개선안 1~5)
+- 🎨 UX: 오류 9종으로 확인. 하이라이트는 모두 되지만 iBatis 태그 짝 불일치는 원인 태그가 아닌 `</select>` 의 `<` 한 글자만, AND 누락은 `a` 한 글자만 칠함. 로그 더블클릭 이동은 없음.
+- A 👤: 1-5 다 고치고 푸시 (PR 말고 main 에 바로 푸시)
+- 🧑‍💻 개발: ① 로그 오류·경고 줄(발췌·^ 줄 포함) 더블클릭 → 입력 칸 위치로 이동, 문구 안 `(Line n, Column m)` 을 누르면 그 위치로 ② 태그 짝 불일치는 닫히지 않은 여는 태그를 대표 위치(빨강)로, 어긋난 닫는 태그는 문구 안 위치(주황)로, 태그는 이름까지 칠함 ③ 점으로 이은 이름 통째로 칠함 ④ UNION 컬럼 수 오류에 아래 블록 SELECT 위치를 넣고 주황으로 칠함 ⑤ 'END'·'THEN' 같은 짧은 해석 실패 경고를 문장으로, 로그 원문 발췌는 낱말 중간에서 자르지 않음. 정렬 결과 변화 없음. `bash build.sh` 10종 통과 (ParserTest 63→67, IbatisTest 40→41, MainTest 48→57).
+- 결과: main 에 커밋 + 푸시

@@ -567,8 +567,9 @@ public class IbatisFormatter {
         }
         for (int i = stack.size() - 1; i > found; i--) {
             XNode n = stack.get(i);
-            err(at, "\uD0DC\uADF8 \uC9DD \uBD88\uC77C\uCE58: <" + n.name + "> (Line " + n.line + ", Column " + n.col + ") \uB97C \uB2EB\uAE30 \uC804\uC5D0 </"
-                    + name + "> \uAC00 \uB098\uC654\uC2B5\uB2C8\uB2E4.");
+            // 원인은 닫히지 않은 여는 태그이므로 그 자리를 대표 위치로 하고, 어긋난 닫는 태그 위치는 괄호에 적는다
+            err(n.start, "\uD0DC\uADF8 \uC9DD \uBD88\uC77C\uCE58: <" + n.name + "> \uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC740 \uCC44 </"
+                    + name + "> (Line " + lineOf(at) + ", Column " + colOf(at) + ") \uAC00 \uB098\uC654\uC2B5\uB2C8\uB2E4. </" + n.name + "> \uB97C \uB123\uC73C\uC138\uC694.");
             stack.remove(i);
         }
         stack.get(found).closed = true;

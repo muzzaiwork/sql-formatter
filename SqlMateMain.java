@@ -578,6 +578,13 @@ public class SqlMateMain {
         int before = 50, after = 20;
         int start = Math.max(0, idx - before);
         int end = Math.min(text.length(), idx + after);
+        // 낱말·숫자 중간에서 자르지 않도록 앞뒤로 최대 15글자까지 공백 경계를 찾는다
+        for (int k = 0; k < 15 && start > 0 && !Character.isWhitespace(text.charAt(start - 1)); k++) {
+            start--;
+        }
+        for (int k = 0; k < 15 && end < text.length() && !Character.isWhitespace(text.charAt(end)); k++) {
+            end++;
+        }
         String prefix = start > 0 ? "... " : "";
         String suffix = end < text.length() ? " ..." : "";
         // 탭은 폭이 들쭉날쭉하므로 공백으로 바꿔 ^ 위치가 맞게 한다.

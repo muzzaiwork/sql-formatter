@@ -75,6 +75,7 @@ public class IbatisTest {
         // ---- 오류 감지
         expectError("<select id=\"a\">select 1 from dual<isNotEmpty property=\"x\"> and 1=1 </select>", "\uD0DC\uADF8 \uC9DD \uBD88\uC77C\uCE58");
         expectError("<select id=\"a\">select 1 from dual<isNotEmpty property=\"x\"> and 1=1 ", "\uD0DC\uADF8 \uBBF8\uB2EB\uD798");
+        tagMismatchAtOpenTag();
         expectError("<select id=\"a\">select 1 from dual<isNotEmpty propertyy=\"x\"> and 1=1 </isNotEmpty></select>", "\uC798\uBABB\uB41C \uC18D\uC131");
         expectError("<select id=\"a\">select 1 from dual<isEqual property=\"x\"> and 1=1 </isEqual></select>", "compareValue");
         expectError("<select>select 1 from dual</select>", "id \uC18D\uC131");
@@ -282,6 +283,23 @@ public class IbatisTest {
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
+        }
+    }
+
+    /** 태그 짝 불일치는 닫히지 않은 여는 태그 자리를 대표 위치로, 어긋난 닫는 태그 위치는 문구 안에 */
+    static void tagMismatchAtOpenTag() {
+        String xml = "<select id=\"a\">\n select 1 from dual\n <isNotEmpty property=\"x\">\n and 1=1\n</select>";
+        IbatisFormatter.Result r = new IbatisFormatter().format(xml);
+        boolean ok = false;
+        for (SqlTokenizer.Issue i : r.issues) {
+            if (!i.warning && i.message.contains("태그 짝 불일치") && i.line == 3 && i.col == 2
+                    && i.message.contains("(Line 5, Column 1)")) {
+                ok = true;
+            }
+        }
+        check("태그 짝 불일치: 여는 태그 위치·닫는 태그 위치", ok);
+        if (!ok) {
+            System.out.println("   실제: " + r.issues);
         }
     }
 

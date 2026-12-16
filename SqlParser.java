@@ -662,6 +662,21 @@ public class SqlParser {
         }
     }
 
+    /**
+     * 해석 실패 문구를 경고로 보일 때 다듬는다. 'END'·'THEN'·'WITH AS' 처럼 기대한 낱말만 있는 짧은 문구는
+     * "이 자리에 END 가 와야 하는데 …" 로 풀어 쓴다. 이미 문장인 문구는 그대로 둔다.
+     */
+    static String readableFail(String msg) {
+        if (msg == null || msg.endsWith(".") || msg.contains(":")) {
+            return msg;
+        }
+        String want = msg.equals("\uAD04\uD638") ? ")" : msg;
+        if (want.matches("[A-Z()]+( [A-Z()]+)*")) {
+            return "\uC774 \uC790\uB9AC\uC5D0 " + want + " \uAC00 \uC640\uC57C \uD558\uB294\uB370 \uB2E4\uB978 \uB0B1\uB9D0\uC774 \uC788\uC5B4 \uC774 \uBB38\uC7A5\uC740 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4. \uBC14\uB85C \uC55E \uAD6C\uBB38\uC744 \uD655\uC778\uD558\uC138\uC694.";
+        }
+        return msg + " \u2014 \uC774 \uBB38\uC7A5\uC740 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.";
+    }
+
     private Statement rawStatement(int start, String msg, SqlTokenizer.Token at) {
         boolean already = false;
         for (SqlTokenizer.Issue i : issues) {
@@ -670,7 +685,7 @@ public class SqlParser {
             }
         }
         if (!already) {
-            warn(at == null ? at(start) : at, msg);
+            warn(at == null ? at(start) : at, readableFail(msg));
         }
         // 다음 ; 까지(또는 끝까지)를 원문으로 둔다.
         p = start;
@@ -988,11 +1003,34 @@ public class SqlParser {
                 for (SqlTokenizer.Token t : q.setOps.get(i - 1)) {
                     name.append(name.length() > 0 ? " " : "").append(t.display());
                 }
+                // 아래 블록의 SELECT 위치 (GUI 가 이 위치도 칠하고, 로그에서 더블클릭해 갈 수 있게)
+                SqlTokenizer.Token sel = nextSelectAfter(q.setOps.get(i - 1).get(q.setOps.get(i - 1).size() - 1));
+                String where = sel == null ? "" : " " + "\uC544\uB798 \uBE14\uB85D SELECT (Line " + sel.line + ", Column " + sel.col + ")"
+                        + "\uC758";
                 error(op, name + " \uC704\u00B7\uC544\uB798 \uBE14\uB85D\uC758 SELECT \uD56D\uBAA9 \uC218\uAC00 \uB2E4\uB985\uB2C8\uB2E4("
-                        + first + "\uAC1C / " + n + "\uAC1C). \uAC01 \uBE14\uB85D\uC758 \uCEEC\uB7FC \uC218\uB97C \uB9DE\uCD94\uC138\uC694.");
+                        + first + "\uAC1C / " + n + "\uAC1C)." + (where.isEmpty() ? " \uAC01 \uBE14\uB85D\uC758" : where)
+                        + " \uCEEC\uB7FC \uC218\uB97C \uB9DE\uCD94\uC138\uC694.");
                 return;
             }
         }
+    }
+
+    /** 집합 연산자 토큰 뒤에 처음 나오는 SELECT (여는 괄호는 건너뜀). 없으면 null */
+    private SqlTokenizer.Token nextSelectAfter(SqlTokenizer.Token op) {
+        int i = toks.indexOf(op);
+        if (i < 0) {
+            return null;
+        }
+        for (int k = i + 1; k < toks.size() && k <= i + 4; k++) {
+            SqlTokenizer.Token t = toks.get(k);
+            if (t.is("SELECT")) {
+                return t;
+            }
+            if (t.type != SqlTokenizer.Type.LPAREN) {
+                return null;
+            }
+        }
+        return null;
     }
 
     /** 집합 연산 갈래 하나의 결과 컬럼 수. 알 수 없으면 -1 */

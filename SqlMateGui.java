@@ -257,6 +257,14 @@ public class SqlMateGui extends JFrame {
         });
         output.setFont(mono);
         logArea.setEditable(false);
+        logArea.setToolTipText("\uC624\uB958\u00B7\uACBD\uACE0 \uC904\uC744 \uB354\uBE14\uD074\uB9AD\uD558\uBA74 \uC785\uB825 \uCE78\uC758 \uADF8 \uC704\uCE58\uB85C \uC774\uB3D9\uD569\uB2C8\uB2E4.");
+        logArea.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    jumpFromLog(offsetAt(logArea, e.getPoint()));
+                }
+            }
+        });
         output.setEditable(false);
         input.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         logArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
@@ -1309,8 +1317,108 @@ public class SqlMateGui extends JFrame {
             if (!i.warning && first < 0) {
                 first = s;
             }
+            // 문구 안의 관련 위치 "(… Line n, Column m)" 도 주황으로 칠한다 (예: 짝이 어긋난 닫는 태그, 컬럼 수가 다른 아래 블록)
+            if (!errorsOnly || !i.warning) {
+                for (int[] lc : refPositions(i.message)) {
+                    int ro = offsetOf(sql, lc[0], lc[1]);
+                    if (ro < 0 || base + ro >= docLen) {
+                        continue;
+                    }
+                    try {
+                        h.addHighlight(base + ro, Math.min(docLen, base + Math.max(ro + 1, highlightEnd(sql, ro))), WARN_PAINT);
+                    } catch (Exception ignore) {
+                        // 표시만 생략
+                    }
+                }
+            }
         }
         return first;
+    }
+
+    private static final java.util.regex.Pattern LINE_COL =
+            java.util.regex.Pattern.compile("Line (\\d+), Column (\\d+)");
+
+    /** 오류 문구 안에 괄호로 적힌 관련 위치들 [line, col] (문구 앞의 대표 위치는 빼고) */
+    static List<int[]> refPositions(String msg) {
+        List<int[]> r = new ArrayList<int[]>();
+        if (msg == null) {
+            return r;
+        }
+        java.util.regex.Matcher m = LINE_COL.matcher(msg);
+        while (m.find()) {
+            r.add(new int[]{Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))});
+        }
+        return r;
+    }
+
+    /**
+     * 로그 칸 더블클릭 위치에서 이동할 (line, col). 괄호 안 관련 위치를 눌렀으면 그 위치,
+     * 오류 줄이면 그 줄의 위치, 그 아래 원문 발췌·^ 줄이면 바로 위 오류 줄의 위치. 없으면 null.
+     */
+    static int[] logTarget(String log, int off) {
+        if (log == null || off < 0 || off > log.length()) {
+            return null;
+        }
+        int ls = off == 0 ? 0 : log.lastIndexOf('\n', off - 1) + 1;
+        for (int up = 0; up <= 3; up++) {
+            int le = log.indexOf('\n', ls);
+            String line = log.substring(ls, le < 0 ? log.length() : le);
+            java.util.regex.Matcher m = LINE_COL.matcher(line);
+            int[] firstHit = null;
+            while (m.find()) {
+                int[] lc = {Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2))};
+                if (firstHit == null) {
+                    firstHit = lc;
+                }
+                if (up == 0 && off >= ls + m.start() && off <= ls + m.end()) {
+                    return lc;
+                }
+            }
+            if (firstHit != null) {
+                return firstHit;
+            }
+            // 오류 줄 아래의 원문 발췌("12 | ...")·캐럿("   | ^") 줄이면 위로 올라가 오류 줄을 찾는다
+            if (!EXCERPT.matcher(line).matches() || ls == 0) {
+                return null;
+            }
+            ls = log.lastIndexOf('\n', ls - 2) + 1;
+        }
+        return null;
+    }
+
+    private static final java.util.regex.Pattern EXCERPT = java.util.regex.Pattern.compile("\\s*\\d*\\s*\\|.*");
+
+    @SuppressWarnings("deprecation") // JDK 9+ deprecated, 1.8 에는 viewToModel2D 가 없다
+    private static int offsetAt(JTextComponent c, java.awt.Point p) {
+        return c.viewToModel(p);
+    }
+
+    /** 로그 칸에서 더블클릭한 오류 위치로 입력 칸 커서를 옮긴다 */
+    private void jumpFromLog(int off) {
+        int[] lc = logTarget(logArea.getText(), off);
+        if (lc == null) {
+            return;
+        }
+        String sql = input.getText();
+        int o = offsetOf(sql, lc[0], lc[1]);
+        if (o < 0) {
+            setStatus("\uC785\uB825 \uCE78\uC5D0 " + lc[0] + "\uD589\uC774 \uC5C6\uC5B4 \uC774\uB3D9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4(\uC785\uB825\uC774 \uBC14\uB00C\uC5C8\uC73C\uBA74 \uB2E4\uC2DC \uBCC0\uD658\uD558\uC138\uC694).");
+            return;
+        }
+        try {
+            o = Math.min(o, input.getDocument().getLength());
+            input.requestFocusInWindow();
+            input.setCaretPosition(o);
+            @SuppressWarnings("deprecation") // JDK 9+ deprecated, 1.8 에는 modelToView2D 가 없다
+            Rectangle r = input.modelToView(o);
+            if (r != null) {
+                r.height = Math.max(r.height, input.getVisibleRect().height / 2);
+                input.scrollRectToVisible(r);
+            }
+            setStatus("\uC785\uB825 \uCE78 " + lc[0] + "\uD589 " + lc[1] + "\uC5F4\uB85C \uC774\uB3D9\uD588\uC2B5\uB2C8\uB2E4.");
+        } catch (javax.swing.text.BadLocationException ignore) {
+            // 이동 실패는 무시
+        }
     }
 
     /** 오류 위치부터 같은 토큰(또는 줄 끝)까지를 칠할 끝 위치 */
@@ -1324,7 +1432,30 @@ public class SqlMateGui extends JFrame {
             while (e < sql.length() && (Character.isLetterOrDigit(sql.charAt(e)) || sql.charAt(e) == '_')) {
                 e++;
             }
+            // A.USE_YN, SCHEMA.TB.COL 처럼 점으로 이어진 이름은 통째로
+            while (e + 1 < sql.length() && sql.charAt(e) == '.'
+                    && (Character.isLetterOrDigit(sql.charAt(e + 1)) || sql.charAt(e + 1) == '_')) {
+                e++;
+                while (e < sql.length() && (Character.isLetterOrDigit(sql.charAt(e)) || sql.charAt(e) == '_')) {
+                    e++;
+                }
+            }
             return e;
+        }
+        // iBatis 태그(<isNotEmpty, </select)는 태그 이름까지
+        if (c == '<' && off + 1 < sql.length()) {
+            int e = off + 1;
+            if (sql.charAt(e) == '/') {
+                e++;
+            }
+            int nameStart = e;
+            while (e < sql.length() && (Character.isLetterOrDigit(sql.charAt(e)) || sql.charAt(e) == '_'
+                    || sql.charAt(e) == ':' || sql.charAt(e) == '-')) {
+                e++;
+            }
+            if (e > nameStart && Character.isLetter(sql.charAt(nameStart))) {
+                return e;
+            }
         }
         // \uBB38\uC790\uC5F4\u00B7\uC5F0\uC0B0\uC790\u00B7\uBC14\uC778\uB4DC \uBCC0\uC218 \uB4F1\uC740 \uADF8 \uC904 \uB098\uBA38\uC9C0\uB97C \uD1A0\uD070\uD654\uD55C \uCCAB \uD1A0\uD070 \uAE38\uC774\uB9CC\uD07C (\uC904 \uB05D\uC5D0\uC11C \uC790\uB984)
         int lineEnd = off;

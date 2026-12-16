@@ -108,6 +108,31 @@ public class MainTest {
         check("\uc624\ub958 \uce60\ud558\uae30: \uad04\ud638\ub294 \ud55c \uae00\uc790", SqlMateGui.highlightEnd(hs, lp) == lp + 1);
         int id = hs.indexOf("emp_id");
         check("\uc624\ub958 \uce60\ud558\uae30: \uc2dd\ubcc4\uc790 \uadf8\ub300\ub85c", SqlMateGui.highlightEnd(hs, id) == id + "emp_id".length());
+        // 점으로 이은 이름은 통째로, iBatis 태그는 태그 이름까지
+        String dn = "where a.dept_id = b.dept_id\n       a.use_yn = 'Y'";
+        int an = dn.indexOf("a.use_yn");
+        check("오류 칠하기: 점으로 이은 이름 전체", SqlMateGui.highlightEnd(dn, an) == an + "a.use_yn".length());
+        String tg = "  <isNotEmpty prepend=\"AND\" property=\"x\">\n</select>";
+        int tagOpen = tg.indexOf('<');
+        int tagClose = tg.indexOf("</");
+        check("오류 칠하기: 여는 태그 이름까지", SqlMateGui.highlightEnd(tg, tagOpen) == tagOpen + "<isNotEmpty".length());
+        check("오류 칠하기: 닫는 태그 이름까지", SqlMateGui.highlightEnd(tg, tagClose) == tagClose + "</select".length());
+        check("오류 칠하기: 비교 연산자 < 는 한 글자", SqlMateGui.highlightEnd("a.x < 1", 4) == 5);
+        // 문구 안의 관련 위치
+        java.util.List<int[]> refs = SqlMateGui.refPositions("태그 짝 불일치: <a> 가 닫히지 않은 채 </b> (Line 10, Column 1) 가 나왔습니다.");
+        check("관련 위치 읽기", refs.size() == 1 && refs.get(0)[0] == 10 && refs.get(0)[1] == 1);
+        // 로그 더블클릭 위치: 오류 줄, 원문 발췌 줄, 캐럿 줄, 괄호 안 관련 위치, 관계없는 줄
+        String lg = "오류 감지 결과:\n- Line 5, Column 3: 태그 짝 불일치: <a> 가 닫히지 않은 채 </b> (Line 10, Column 1) 가 나왔습니다.\n"
+                + "5 |   <a>\n  |   ^\n→ 오류가 있어 포매팅하지 않았습니다.";
+        int[] t1 = SqlMateGui.logTarget(lg, lg.indexOf("- Line 5") + 2);
+        check("로그 더블클릭: 오류 줄", t1 != null && t1[0] == 5 && t1[1] == 3);
+        int[] t2 = SqlMateGui.logTarget(lg, lg.indexOf("(Line 10") + 3);
+        check("로그 더블클릭: 괄호 안 관련 위치", t2 != null && t2[0] == 10 && t2[1] == 1);
+        int[] t3 = SqlMateGui.logTarget(lg, lg.indexOf("5 |   <a>") + 6);
+        int[] t4 = SqlMateGui.logTarget(lg, lg.indexOf("  |   ^") + 6);
+        check("로그 더블클릭: 발췌·캐럿 줄은 위 오류 줄로", t3 != null && t3[0] == 5 && t4 != null && t4[0] == 5);
+        check("로그 더블클릭: 관계없는 줄", SqlMateGui.logTarget(lg, lg.indexOf("→") + 1) == null
+                && SqlMateGui.logTarget(lg, 1) == null);
         String us = "where a.nm = 'ABC and a.x = 1\n  and a.y = 2";
         int uq = us.indexOf('\'');
         check("\uc624\ub958 \uce60\ud558\uae30: \uc548 \ub2eb\ud78c \ubb38\uc790\uc5f4\uc740 \uc904 \ub05d\uae4c\uc9c0", SqlMateGui.highlightEnd(us, uq) == us.indexOf('\n'));

@@ -96,6 +96,12 @@ public class ParserTest {
 
         // [점검 7] 집합 연산 블록끼리 SELECT 항목 수가 다르면 오류 (ORA-01789), * 가 있으면 비교 안 함
         expectError("select a from t union select a, b from u", 1, 17, "항목 수가 다릅니다(1개 / 2개)");
+        expectError("select a from t\nunion all\nselect a, b from u", 2, 1, "아래 블록 SELECT (Line 3, Column 1)");
+        // 짧은 해석 실패 문구('END')는 뜻이 통하는 경고로
+        check("해석 실패 문구: END", SqlParser.readableFail("END").startsWith("이 자리에 END 가 와야"));
+        check("해석 실패 문구: 괄호", SqlParser.readableFail("괄호").startsWith("이 자리에 ) 가 와야"));
+        check("해석 실패 문구: 문장은 그대로", SqlParser.readableFail("INSERT ALL/FIRST 등은 지원하지 않아 원문 그대로 둡니다.")
+                .equals("INSERT ALL/FIRST 등은 지원하지 않아 원문 그대로 둡니다."));
         expectError("select a, b from t union all select 1, 2 from dual minus select x from v", 1, 52, "MINUS");
         expectError("select a from t union (select b from u union select c, d from w)", 1, 40, "UNION");
         expectNoError("select a, b from t union select c, d from u");
