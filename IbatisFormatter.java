@@ -1050,7 +1050,8 @@ public class IbatisFormatter {
         if (el == null) {
             return null;
         }
-        flattenNode(el, cb, cmb, new ArrayList<String>(local));
+        flattenNode(el, cb, cmb, null);
+        cmb = dropAdded(cma, cmb, local);
         if (!ca.equals(cb) || !cma.equals(cmb)) {
             return null;
         }
@@ -1123,7 +1124,8 @@ public class IbatisFormatter {
         List<String> cb = new ArrayList<String>(), cmb = new ArrayList<String>();
         flattenNode(root, ca, cma, null);
         XNode again = new IbatisFormatter(formatter).parse(body, new ArrayList<SqlTokenizer.Issue>());
-        flattenNode(again, cb, cmb, new ArrayList<String>(local));
+        flattenNode(again, cb, cmb, null);
+        cmb = dropAdded(cma, cmb, local);
         if (!ca.equals(cb) || !cma.equals(cmb)) {
             return null;
         }
@@ -1381,7 +1383,8 @@ public class IbatisFormatter {
         List<String> b = new ArrayList<String>(), bc = new ArrayList<String>();
         flattenDoc(original, a, ac, null);
         List<String> remain = new ArrayList<String>(annos);
-        flattenDoc(formatted, b, bc, remain);
+        flattenDoc(formatted, b, bc, null);
+        bc = dropAdded(ac, bc, remain);
         int n = Math.min(a.size(), b.size());
         for (int i = 0; i < n; i++) {
             if (!a.get(i).equals(b.get(i))) {
@@ -1395,6 +1398,25 @@ public class IbatisFormatter {
             return "\uC8FC\uC11D\uC774 \uB2EC\uB77C\uC84C\uC2B5\uB2C8\uB2E4.";
         }
         return null;
+    }
+
+    /**
+     * 결과 주석에서 덧붙인 명세 설명(-- 설명)을 뺀다. 설명이 원문 주석과 글자가 같을 수 있으므로
+     * 원문 주석 순서와 차례로 맞춰 보며, 원문 다음 주석과 같으면 원문 것으로 남긴다.
+     */
+    static List<String> dropAdded(List<String> orig, List<String> after, List<String> added) {
+        List<String> remain = new ArrayList<String>(added);
+        List<String> out = new ArrayList<String>();
+        int oi = 0;
+        for (String c : after) {
+            if (oi < orig.size() && orig.get(oi).equals(c)) {
+                oi++;
+            } else if (c.startsWith("--") && remain.remove(c)) {
+                continue;
+            }
+            out.add(c);
+        }
+        return out;
     }
 
     private void flattenDoc(String text, List<String> code, List<String> comments, List<String> removeComments) {
@@ -1426,9 +1448,6 @@ public class IbatisFormatter {
                 }
                 for (SqlTokenizer.Token t : new SqlTokenizer(n.text).run()) {
                     if (t.isComment()) {
-                        if (remove != null && t.type == SqlTokenizer.Type.LINE_COMMENT && remove.remove(t.text)) {
-                            continue;
-                        }
                         comments.add(t.text);
                     } else {
                         code.add(t.compareKey());

@@ -140,7 +140,9 @@ public class SqlFormatter {
         Map<SqlTokenizer.Token, Integer> m = new java.util.IdentityHashMap<SqlTokenizer.Token, Integer>();
         int j = 0;
         for (SqlTokenizer.Token t : after) {
-            if (t.type == SqlTokenizer.Type.LINE_COMMENT && remain.remove(t.text)) {
+            // 원문 주석과 글자가 같은 명세 설명이 있어도, 원문 차례와 맞으면 원문 것으로 본다(verify 와 같은 규칙)
+            boolean origNext = j < original.size() && original.get(j).compareKey().equals(t.compareKey());
+            if (!origNext && t.type == SqlTokenizer.Type.LINE_COMMENT && remain.remove(t.text)) {
                 continue;
             }
             if (j >= original.size()) {
@@ -155,11 +157,25 @@ public class SqlFormatter {
     public static String verify(List<SqlTokenizer.Token> original, String formatted, List<String> addedComments) {
         List<SqlTokenizer.Token> after = new SqlTokenizer(formatted).run();
         if (addedComments != null && !addedComments.isEmpty()) {
+            // 명세 설명(-- 설명)은 원문 주석과 글자가 같을 수 있다(원문에 이미 같은 설명을 적어 둔 경우).
+            // 그래서 글자로 아무거나 지우지 않고, 원문 주석 순서와 차례로 맞춰 보며
+            // 원문 다음 주석과 같으면 원문 것으로, 아니면 덧붙인 설명으로 본다.
+            List<String> orig = new ArrayList<String>();
+            for (SqlTokenizer.Token t : original) {
+                if (t.isComment()) {
+                    orig.add(t.compareKey());
+                }
+            }
             List<String> remain = new ArrayList<String>(addedComments);
             List<SqlTokenizer.Token> filtered = new ArrayList<SqlTokenizer.Token>();
+            int oi = 0;
             for (SqlTokenizer.Token t : after) {
-                if (t.type == SqlTokenizer.Type.LINE_COMMENT && remain.remove(t.text)) {
-                    continue;
+                if (t.isComment()) {
+                    if (oi < orig.size() && orig.get(oi).equals(t.compareKey())) {
+                        oi++;
+                    } else if (t.type == SqlTokenizer.Type.LINE_COMMENT && remain.remove(t.text)) {
+                        continue;
+                    }
                 }
                 filtered.add(t);
             }
@@ -464,6 +480,14 @@ public class SqlFormatter {
                 }
                 int sep = lines[k].indexOf(ANNO_SEP, m);
                 String desc = sep < 0 ? lines[k].substring(m + 1) : lines[k].substring(sep + 1);
+                // 바로 윗줄이 같은 설명 주석(원문에 적어 둔 것을 위로 올린 줄)이면 또 붙이지 않는다
+                if (k > 0 && lines[k - 1].trim().equals("-- " + desc)) {
+                    lines[k] = lines[k].substring(0, m);
+                    while (lines[k].endsWith(" ")) {
+                        lines[k] = lines[k].substring(0, lines[k].length() - 1);
+                    }
+                    continue;
+                }
                 // iBatis 표식(/*~T3>*/ 등)이 줄 끝에 붙어 있으면 설명 주석을 그 앞에 둔다.
                 // 그래야 </isNotEmpty> 를 다음 줄로 되돌릴 때 설명이 태그 밖 빈 줄로 밀려나지 않는다.
                 String head = lines[k].substring(0, m);

@@ -203,6 +203,19 @@ public class FormatterTest {
         SqlFormatter.Result ir = new SqlFormatter(io).format("select a.x from t a left outer join (select k, max( /* c1 */ v) as v /* val */ from s group by k) b on b.k = a.k");
         check("\uc548\ucabd \uc8fc\uc11d + \uc704\ub85c \uc62c\ub9ac\uae30", ir.verified && ir.output.contains("AS V /* val */"));
 
+        // 원문에 명세 설명과 같은 글자의 주석이 이미 있어도 검증이 통과한다(설명 중복 주석을 원문 것으로 착각하지 않음)
+        SqlFormatter.Options dup = new SqlFormatter.Options();
+        dup.spec = TableSpec.fromString("TB_A,,\uacc4\uc88c\nTB_B,,\uacc4\uc88c_\uc0c1\uc138\n");
+        String dupSql = "select a.x from tb_a a -- \uacc4\uc88c\n left join tb_b b -- \uacc4\uc88c_\uc0c1\uc138\n on a.k = b.k";
+        SqlFormatter.Result d1 = new SqlFormatter(dup).format(dupSql);
+        dup.hoistComments = true;
+        dup.leftKeywords = true;
+        SqlFormatter.Result d2 = new SqlFormatter(dup).format(dupSql);
+        check("\uc6d0\ubb38 \uc8fc\uc11d = \uba85\uc138 \uc124\uba85", d1.verified && d2.verified && d2.output.indexOf("-- \uacc4\uc88c_\uc0c1\uc138") == d2.output.lastIndexOf("-- \uacc4\uc88c_\uc0c1\uc138"));
+        if (!d2.verified || d2.output.indexOf("-- \uacc4\uc88c_\uc0c1\uc138") != d2.output.lastIndexOf("-- \uacc4\uc88c_\uc0c1\uc138")) {
+            System.out.println(d1.output + "\n" + d2.output + d2.warnings);
+        }
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
