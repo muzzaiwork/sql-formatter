@@ -112,7 +112,7 @@ ORDER BY A.EMP_NM
 
 ### 3-1. 정렬 스타일 (키워드 왼쪽 정렬, 주석은 항목 위 줄로)
 
-맨 위 두 체크박스로 정렬 모양을 고릅니다. 둘 다 기본으로 켜져 있습니다.
+맨 위 세 체크박스로 정렬 모양을 고릅니다. 모두 기본으로 켜져 있습니다.
 
 ![주석이 많은 쿼리 정렬](images/15_style_comments.png)
 
@@ -120,6 +120,21 @@ ORDER BY A.EMP_NM
 |---|---|---|
 | **키워드 왼쪽 정렬** | `SELECT`·`FROM`·`WHERE`·`JOIN`·`GROUP BY` 를 왼쪽 끝에 두고, 내용은 같은 열에서 시작(`FROM   TB_A`) | 키워드 끝을 맞추는 오른쪽 정렬(`  FROM TB_A` / ` WHERE`) |
 | **주석은 항목 위 줄로** | 항목 앞뒤 주석을 그 항목 바로 위 줄로 옮김 | 주석을 원래 자리(항목 앞·줄 끝)에 둠 |
+| **긴 식 읽기 쉽게** | 짧은 스칼라 서브쿼리(80자 이하)는 한 줄, 길어진 CASE 는 `THEN` 을 `WHEN` 아래 줄로, 한 줄로 너무 긴 `WHEN` 조건은 `AND`/`OR` 마다 줄바꿈, 함수 인자는 한 줄에 들어가면 쪼개지 않음 | 서브쿼리는 늘 여러 줄로 펼치고, CASE·함수 인자는 여는 괄호·조건 끝 열에 맞춰 줄바꿈 |
+
+`긴 식 읽기 쉽게` 예(CASE 안에 CASE, 함수 안에 서브쿼리):
+
+```
+SELECT CASE WHEN (SELECT INQR_DT FROM TEMP) <= SCH.GET_BIZDAY(SUBSTR((SELECT INQR_DT FROM TEMP), 0, 6) || '10')
+            THEN CASE WHEN (SELECT MIL_YN FROM MIL) = 'Y'
+                      THEN TO_CHAR(ADD_MONTHS(TO_DATE((SELECT INQR_DT FROM TEMP), 'YYYYMMDD'), -3), 'YYYYMM')
+                      ELSE TO_CHAR(ADD_MONTHS(TO_DATE((SELECT INQR_DT FROM TEMP), 'YYYYMMDD'), -2), 'YYYYMM')
+                 END
+            ELSE 'X'
+       END AS BASE_YM
+```
+
+끄면 같은 쿼리의 `(SELECT INQR_DT FROM TEMP)` 가 모두 두 줄로 펼쳐지고, 안쪽 CASE 가 바깥 THEN 뒤에 이어 붙어 화면 오른쪽 끝까지 밀립니다. 인라인 뷰(FROM 의 괄호 쿼리)와 주석·iBatis 태그가 든 서브쿼리는 이 옵션과 상관없이 펼칩니다.
 
 주석을 옮기는 규칙
 - 대상: SELECT 항목, FROM/JOIN 항목, WHERE·ON·HAVING 의 `AND`/`OR` 조건, GROUP BY·ORDER BY·SET 항목.

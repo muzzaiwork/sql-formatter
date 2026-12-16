@@ -44,7 +44,14 @@ public class SqlFormatter {
         public boolean leftKeywords = defaultLeftKeywords;
         /** 항목 앞뒤 주석(쉼표 뒤 블록 주석, 항목 끝 줄 주석 등)을 그 항목 위 줄로 올린다 */
         public boolean hoistComments = defaultHoistComments;
+        /** 긴 식 읽기 쉽게: 짧은 스칼라 서브쿼리는 한 줄로, 길어진 CASE 는 THEN 을 WHEN 아래 줄로 */
+        public boolean compactExpr = defaultCompactExpr;
+        /** 한 줄로 둘 서브쿼리의 최대 길이 */
+        public int inlineSubqueryMax = 80;
     }
+
+    /** 새 Options 의 compactExpr 기본값 (GUI 체크박스·CLI -compact 가 바꾼다) */
+    public static volatile boolean defaultCompactExpr = false;
 
     /** 새 Options 의 hoistComments 기본값 (GUI 체크박스·CLI -hoist 가 바꾼다) */
     public static volatile boolean defaultHoistComments = false;
@@ -909,6 +916,68 @@ public class SqlFormatter {
         o.ensure();
     }
 
+    /** 식을 한 줄에 둘 최대 열. 긴 식 읽기 쉽게 옵션이면 조금 더 넓게 봐서 함수 인자를 덜 쪼갠다 */
+    private int exprWidth() {
+        return opt.compactExpr ? opt.maxWidth + 40 : opt.maxWidth;
+    }
+
+    /** FROM 항목(인라인 뷰)을 그리는 중: 인라인 뷰는 한 줄로 줄이지 않는다 */
+    private boolean inFromItem;
+
+    /**
+     * 짧은 스칼라 서브쿼리를 한 줄 글자로. 긴 식 읽기 쉽게 옵션이 켜져 있고, WITH·UNION 이 없고,
+     * 주석·명세 설명이 없고, 한 줄로 opt.inlineSubqueryMax 자 이하일 때만. 아니면 null.
+     */
+    private String inlineQuery(SqlParser.GroupNode g) {
+        if (!opt.compactExpr || g.query == null || g.query.with != null || g.query.branches.size() != 1
+                || !(g.query.branches.get(0) instanceof SqlParser.SelectBlock)
+                || g.open.trailingComments != null || g.close.leadingComments != null) {
+            return null;
+        }
+        Out tmp = new Out(0);
+        int m = hoistUndo.size();
+        renderQuery(tmp, g.query, 0);
+        restoreHoisted(m);
+        if (!tmp.annos.isEmpty()) {
+            return null;
+        }
+        String text = tmp.finish();
+        StringBuilder sb = new StringBuilder();
+        char q = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (q != 0) {
+                sb.append(ch);
+                if (ch == q) {
+                    q = 0;
+                }
+                continue;
+            }
+            if (ch == '\'' || ch == '"') {
+                q = ch;
+                sb.append(ch);
+                continue;
+            }
+            if (ch == '-' && i + 1 < text.length() && text.charAt(i + 1) == '-'
+                    || ch == '/' && i + 1 < text.length() && text.charAt(i + 1) == '*'
+                    || ch == ANNO_MARK) {
+                return null; // 주석이 있으면 줄이지 않는다
+            }
+            if (Character.isWhitespace(ch)) {
+                if (sb.length() > 0 && sb.charAt(sb.length() - 1) != ' ') {
+                    sb.append(' ');
+                }
+                continue;
+            }
+            if (ch == ',' && sb.length() > 0 && sb.charAt(sb.length() - 1) == ' ') {
+                sb.setLength(sb.length() - 1);
+            }
+            sb.append(ch);
+        }
+        String one = sb.toString().trim();
+        return one.length() <= opt.inlineSubqueryMax ? one : null;
+    }
+
     private static boolean plainComments(List<SqlTokenizer.Token> l) {
         if (l == null || l.isEmpty()) {
             return false;
@@ -1449,7 +1518,9 @@ public class SqlFormatter {
             if (opt.abbreviateInlineViews && fi.kind == SqlParser.FromKind.SUBQUERY) {
                 o.tok("(...)");
             } else {
+                inFromItem = fi.kind == SqlParser.FromKind.SUBQUERY;
                 renderParts(o, fi.body.parts, false);
+                inFromItem = false;
             }
             writeToken(o, fi.asTok, true);
             writeToken(o, fi.alias, true);
@@ -1746,6 +1817,8 @@ public class SqlFormatter {
 
     /** 괄호 그룹: 서브쿼리 / 인자 목록 (필요하면 인자 단위 줄바꿈) */
     private void renderGroup(Out o, SqlParser.GroupNode g, boolean space) {
+        boolean fromItem = inFromItem;
+        inFromItem = false;
         if (space) {
             o.sp();
         }
@@ -1756,6 +1829,13 @@ public class SqlFormatter {
                 o.ensure();
                 o.tok("SELECT ...");
             } else {
+                String one = fromItem ? null : inlineQuery(g);
+                if (one != null && o.col + one.length() + 2 <= exprWidth()) {
+                    writeToken(o, g.open, false);
+                    o.tok(one);
+                    writeToken(o, g.close, false);
+                    return;
+                }
                 int m = hoistUndo.size();
                 openSubquery(o, g);
                 renderQuery(o, g.query, o.col);
@@ -1768,8 +1848,9 @@ public class SqlFormatter {
         Out inline = new Out(c0);
         inline.cont = c0 + 1;
         renderGroupInline(inline, g);
-        boolean fits = !inline.multi() && inline.col <= opt.maxWidth;
-        boolean deep = g.functionCall && functionDepth(g) >= opt.funcNestBreak && g.args.size() > 1;
+        boolean fits = !inline.multi() && inline.col <= exprWidth();
+        boolean deep = g.functionCall && functionDepth(g) >= opt.funcNestBreak && g.args.size() > 1
+                && (!opt.compactExpr || inline.col > opt.maxWidth);
         if (singleLine || (fits && !deep)) {
             o.append(inline);
             return;
@@ -1878,6 +1959,12 @@ public class SqlFormatter {
             Out s = new Out(whenCol + w.whenTok.text.length() + 1);
             s.cont = s.col;
             renderParts(s, w.cond.parts, false);
+            if (opt.compactExpr && !s.multi() && s.col > opt.maxWidth && hasTopLevelAndOr(w.cond)) {
+                // 긴 식 읽기 쉽게: 한 줄로 너무 긴 WHEN 조건은 AND/OR 마다 줄을 바꾼다
+                s = new Out(whenCol + w.whenTok.text.length() + 1);
+                s.cont = s.col;
+                renderCondition(s, w.cond, -1, s.col);
+            }
             conds.add(s);
             if (s.multi()) {
                 allSingle = false;
@@ -1888,6 +1975,19 @@ public class SqlFormatter {
         if (!allSingle) {
             target = -1;
         }
+        // 긴 식 읽기 쉽게: 조건이나 결과가 여러 줄이거나 한 줄이 너무 길면 THEN 을 WHEN 아래 줄로
+        boolean thenBelow = false;
+        if (opt.compactExpr) {
+            for (int i = 0; i < c.whens.size() && !thenBelow; i++) {
+                Out r = new Out(whenCol + 5);
+                r.cont = r.col;
+                int m = hoistUndo.size();
+                renderParts(r, c.whens.get(i).result.parts, false);
+                restoreHoisted(m);
+                int lineEnd = (target >= 0 ? target : conds.get(i).col) + 6 + (r.col - (whenCol + 5));
+                thenBelow = !allSingle || r.multi() || lineEnd > opt.maxWidth;
+            }
+        }
         for (int i = 0; i < c.whens.size(); i++) {
             SqlParser.When w = c.whens.get(i);
             if (i > 0) {
@@ -1897,7 +1997,10 @@ public class SqlFormatter {
             o.sp();
             o.ensure();
             o.append(conds.get(i));
-            if (target >= 0) {
+            if (thenBelow) {
+                o.nl(whenCol);
+                writeToken(o, w.thenTok, false);
+            } else if (target >= 0) {
                 o.alignTo(target);
                 writeToken(o, w.thenTok, false);
             } else {

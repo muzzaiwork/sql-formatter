@@ -81,6 +81,7 @@ public class SqlFormatterGui extends JFrame {
     private final javax.swing.JCheckBox leftCk = new javax.swing.JCheckBox("\ud0a4\uc6cc\ub4dc \uc67c\ucabd \uc815\ub82c", true);
     /** 항목 앞뒤 주석을 그 항목 위 줄로 올리기 */
     private final javax.swing.JCheckBox hoistCk = new javax.swing.JCheckBox("\uc8fc\uc11d\uc740 \ud56d\ubaa9 \uc704 \uc904\ub85c", true);
+    private final javax.swing.JCheckBox compactCk = new javax.swing.JCheckBox("\uae34 \uc2dd \uc77d\uae30 \uc27d\uac8c", true);
     private final javax.swing.JCheckBox schemaCk = new javax.swing.JCheckBox("\uD14C\uC774\uBE14\uBA85\uC5D0 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30(\uBA85\uC138 \uAE30\uC900)", true);
     private final javax.swing.JTree skeletonTree = new javax.swing.JTree(new javax.swing.tree.DefaultMutableTreeNode(""));
     private List<SqlAnalyzer.Line> analysisLines = new ArrayList<SqlAnalyzer.Line>();
@@ -289,6 +290,8 @@ public class SqlFormatterGui extends JFrame {
         row2.add(leftCk);
         hoistCk.setToolTipText("SELECT \ud56d\ubaa9\u00b7\uc870\uac74\u00b7FROM \ud56d\ubaa9 \uc55e\ub4a4\uc5d0 \ubd99\uc740 \uc8fc\uc11d\uc744 \uadf8 \ud56d\ubaa9 \ubc14\ub85c \uc704 \uc904\ub85c \uc62e\uae41\ub2c8\ub2e4(\ub0b4\uc6a9\uc740 \uadf8\ub300\ub85c). \uba85\uc138 \uc124\uba85\uc740 \ud56d\ubaa9 \uc624\ub978\ucabd\uc5d0 \ubd99\uc2b5\ub2c8\ub2e4.");
         row2.add(hoistCk);
+        compactCk.setToolTipText("\uc9e7\uc740 \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac((SELECT A FROM T))\ub294 \ud55c \uc904\ub85c \ub450\uace0, \uae38\uc5b4\uc9c4 CASE \ub294 THEN \uc744 WHEN \uc544\ub798 \uc904\ub85c, \ud55c \uc904\ub85c \ub108\ubb34 \uae34 WHEN \uc870\uac74\uc740 AND/OR \ub9c8\ub2e4 \uc904\uc744 \ubc14\uafc9\ub2c8\ub2e4.");
+        row2.add(compactCk);
         p.add(row2);
         return p;
     }
@@ -909,6 +912,7 @@ public class SqlFormatterGui extends JFrame {
             }
             SqlFormatter.defaultLeftKeywords = leftCk.isSelected();
             SqlFormatter.defaultHoistComments = hoistCk.isSelected();
+            SqlFormatter.defaultCompactExpr = compactCk.isSelected();
             SqlFormatterMain.Report rep = SqlFormatterMain.process(sql, spec, traces, schemaCk.isSelected());
             output.getHighlighter().removeAllHighlights();
             highlightInput(sql, rep);

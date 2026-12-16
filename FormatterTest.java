@@ -220,6 +220,25 @@ public class FormatterTest {
         expect("\uad04\ud638 \ub4a4 \uc8fc\uc11d \ud558\uc704 \ucffc\ub9ac", "select x from ( /* memo */select a, b from t) v",
                 "SELECT X\n  FROM ( /* memo */\n        SELECT A\n             , B\n          FROM T) V");
 
+        // 긴 식 읽기 쉽게: 짧은 서브쿼리 한 줄, 길어진 CASE 는 THEN 을 WHEN 아래 줄로
+        SqlFormatter.Options co = new SqlFormatter.Options();
+        co.compactExpr = true;
+        SqlFormatter.Result cr = new SqlFormatter(co).format("select case when (select d from tmp) > '1' then case when (select y from m) = 'Y' "
+                + "then to_char(add_months(to_date((select d from tmp), 'YYYYMMDD'), -3), 'YYYYMM') else to_char(add_months(to_date((select d from tmp), 'YYYYMMDD'), -2), 'YYYYMM') end "
+                + "else 'X' end as ym, (select x.a from tb_x x where x.k = 1) a from dual");
+        check("\uae34 \uc2dd \uc77d\uae30 \uc27d\uac8c", cr.verified && cr.output.equals("SELECT CASE WHEN (SELECT D FROM TMP) > '1'\n"
+                + "            THEN CASE WHEN (SELECT Y FROM M) = 'Y'\n"
+                + "                      THEN TO_CHAR(ADD_MONTHS(TO_DATE((SELECT D FROM TMP), 'YYYYMMDD'), -3), 'YYYYMM')\n"
+                + "                      ELSE TO_CHAR(ADD_MONTHS(TO_DATE((SELECT D FROM TMP), 'YYYYMMDD'), -2), 'YYYYMM')\n"
+                + "                 END\n"
+                + "            ELSE 'X'\n"
+                + "       END AS YM\n"
+                + "     , (SELECT X.A FROM TB_X X WHERE X.K = 1) A\n"
+                + "  FROM DUAL"));
+        if (!cr.verified || !cr.output.startsWith("SELECT CASE WHEN (SELECT D FROM TMP) > '1'\n            THEN CASE")) {
+            System.out.println(cr.output);
+        }
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
