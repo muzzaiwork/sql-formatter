@@ -278,3 +278,4 @@
 ## 2026-12-17 제품 이름 변경 — SqlMate
 - 👤: "sqlMate로 하자 전체 바꿔줘"
 - 🧑‍💻 개발: 진입점 `SqlFormatterGui`·`SqlFormatterMain` → `SqlMateGui`·`SqlMateMain`, 창 제목 `SqlMate - Oracle SQL 포매터`, README·docs·CLAUDE.md·에이전트 문서·build.sh 실행 예 이름 변경, README.pdf 재생성. 명세 저장 파일은 `.sqlmate-spec.tsv` 로 쓰고, 새 파일이 없으면 예전 `.sqlformatter-spec.tsv` 를 읽음(예전 파일은 그대로 둠). 기능 이름인 엔진 클래스(SqlFormatter·SqlParser·IbatisFormatter 등)와 docs/REQUIREMENTS.md 는 그대로. 정렬 결과 변화 없음. `bash build.sh` 10종 통과(SpecEditorTest 40→45).
+- 결과: 커밋 + main 에 바로 푸시 (👤: "pr말고 마스터에 그냥 푸쉬")
