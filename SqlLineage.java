@@ -1625,7 +1625,8 @@ public class SqlLineage {
             locs.add(c[0]);
         }
         for (String[] c : conds) {
-            String prefix = locs.size() > 1 ? c[0] + " " : "";
+            // 위치가 한 곳뿐이면 붙이지 않는다(요구사항 예시 2). 단 스칼라 서브쿼리 안 조건은 바깥 조건으로 오해하지 않게 붙인다
+            String prefix = locs.size() > 1 || c[0].indexOf(" / \uC11C\uBE0C\uCFFC\uB9AC ") >= 0 ? c[0] + " " : "";
             t.conditions.add("- " + prefix + c[1] + c[2]);
         }
         // 발췌: 값이 가공되거나 조건이 있는 블록
@@ -1703,6 +1704,26 @@ public class SqlLineage {
 
     /** [위치, 조건 텍스트, 설명] 목록에 이 블록의 조건을 추가 */
     private void collectConditions(Visit v, List<String[]> out) {
+        int from = out.size();
+        collectConditions0(v, out);
+        if (v.location != null && v.location.indexOf(" / \uC11C\uBE0C\uCFFC\uB9AC ") >= 0) {
+            // 스칼라 서브쿼리 안의 조인·WHERE 조건은 바깥 행을 거르지 않는다. 맞는 행이 없으면 값이 NULL 이 될 뿐이다.
+            for (int i = from; i < out.size(); i++) {
+                String[] c = out.get(i);
+                boolean join = c[2].startsWith("\n");
+                boolean where = c[1].startsWith("WHERE ");
+                if (where && c[1].toUpperCase(Locale.ROOT).indexOf("ROWNUM") >= 0) {
+                    c[2] = " \u2192 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uD589 \uC911 \uD55C \uAC74\uB9CC \uAC12\uC73C\uB85C \uC501\uB2C8\uB2E4(\uBC14\uAE65 \uCFFC\uB9AC\uC758 \uD589 \uC218\uB294 \uADF8\uB300\uB85C).";
+                } else if (join || where) {
+                    c[2] = (join ? "\n  \u2192 " : " \u2192 ")
+                            + "\uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC \uC548 \uC870\uAC74\uC774\uB77C \uBC14\uAE65 \uCFFC\uB9AC\uC758 \uD589 \uC218\uB294 \uBC14\uB00C\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. "
+                            + "\uB9DE\uB294 \uD589\uC774 \uC5C6\uC73C\uBA74 \uC774 \uAC12\uC740 NULL \uC774 \uB429\uB2C8\uB2E4.";
+                }
+            }
+        }
+    }
+
+    private void collectConditions0(Visit v, List<String[]> out) {
         SqlParser.SelectBlock b = v.block;
         SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
         Map<String, String> innerBy = new LinkedHashMap<String, String>();

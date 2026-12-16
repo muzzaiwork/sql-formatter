@@ -218,6 +218,31 @@ public class MainTest {
         rep = SqlFormatterMain.process("<select id=\"o1\">\n  select a.id from cust a where a.st = 'Y' and <![CDATA[ a.reg_dt <= #dt# ]]> and a.nm = #nm#\n</select>", cspec, null, false);
         check("한 줄 CDATA+명세 문맥 정렬", rep.verified && rep.formatted.contains("       AND <![CDATA[ A.REG_DT <= #dt# ]]>  -- 등록일\n       AND A.NM     = #nm#   -- 이름\n"));
 
+        // [우선순위 1] 문장 끝 include 는 따로 줄, 줄 중간 include 는 그대로
+        rep = SqlFormatterMain.process("<select id=\"p\">\nselect acct_no from tb_acct where st = 'Y'\norder by acct_no\n<include refid=\"pagingTail\"/>\n</select>", null, null, false);
+        check("문장 끝 include 따로 줄", rep.verified && rep.formatted.contains("     ORDER BY ACCT_NO\n     <include refid=\"pagingTail\"/>\n"));
+
+        // [우선순위 2] 스칼라 서브쿼리 안 조건은 행을 거르지 않는다고 설명
+        java.util.List<String> tm = new ArrayList<String>();
+        tm.add("max_amt");
+        rep = SqlFormatterMain.process("select a.id, (select max(b.amt) from ord b where b.id = a.id) max_amt from cust a", null, tm, false);
+        String tr = rep.traces.isEmpty() ? "" : rep.traces.get(0);
+        check("스칼라 서브쿼리 조건 설명", tr.contains("- [메인 쿼리 / 서브쿼리 1] WHERE B.ID = A.ID → 스칼라 서브쿼리 안 조건이라 바깥 쿼리의 행 수는 바뀌지 않습니다.")
+                && !tr.contains("짝이 맞는 행만"));
+
+        // [우선순위 3] iBatis 에서 명세 설명의 & < > 는 엔티티로, 일반 SQL 은 그대로
+        TableSpec aspec = TableSpec.fromString("CUST,,고객<VIP>\nCUST,NM,R&D 이름\n");
+        rep = SqlFormatterMain.process("<select id=\"o\">select a.nm from cust a where a.st = 'Y'</select>", aspec, null, false);
+        check("iBatis 명세 & < 엔티티", rep.verified && rep.formatted.contains("A.NM  -- R&amp;D 이름") && rep.formatted.contains("-- 고객&lt;VIP&gt;"));
+        rep = SqlFormatterMain.process("select a.nm from cust a", aspec, null, false);
+        check("일반 SQL 명세 & 그대로", rep.verified && rep.formatted.contains("A.NM  -- R&D 이름") && rep.formatted.contains("-- 고객<VIP>"));
+
+        // [우선순위 4, C12] iBatis 태그가 있어도 WITH 블록 사이·UNION 앞뒤 빈 줄 유지, 닫는 태그는 빈 줄 위
+        rep = SqlFormatterMain.process("<select id=\"u\">\nwith t as (select id from cust where 1=1 <isNotEmpty property=\"x\" prepend=\"and\">x = #x#</isNotEmpty>), u as (select id from ord)\n"
+                + "select t.id from t, u where t.id = u.id <isNotEmpty property=\"y\" prepend=\"and\">t.y = #y#</isNotEmpty>\nunion all\nselect id from z\n</select>", null, null, false);
+        check("C12 WITH·UNION 빈 줄", rep.verified && rep.formatted.contains("    ),\n\n    U AS (") && rep.formatted.contains("    )\n\n    SELECT T.ID")
+                && rep.formatted.contains("       </isNotEmpty>\n\n    UNION ALL\n\n    SELECT ID\n"));
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

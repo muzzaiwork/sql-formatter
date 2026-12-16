@@ -218,3 +218,14 @@
 - Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요?
   A 👤: 커밋 + 푸시
 - 결과: 커밋 + 푸시
+
+## 2026-12-17 우선순위 5개 (include·스칼라 설명·명세 & <·C12·C14)
+  A 👤: 5개 다하고 다음 5개도알려줘
+- 🧑‍💻 개발: 구현·검증 완료. `bash build.sh` 10종 통과(ParserTest 52→63, MainTest 36→41, 다른 기대값 변경 없음), `javac --release 8` 확인
+  - IbatisFormatter `restoreTags`: 문장 끝 include 는 앞 줄에 붙이지 않음 / 정렬이 넣은 빈 줄(WITH·UNION) 유지, 빈 줄 뒤 닫는 태그는 빈 줄 위로 (C12)
+  - SqlLineage `collectConditions`: 스칼라 서브쿼리 안 조인·WHERE 는 "행 수 그대로, 없으면 NULL", ROWNUM 은 "한 건만", 위치 표시
+  - SqlFormatter `ann`·`XML_ESCAPE_ANNO`: iBatis 정렬 중 명세 설명 & < > → 엔티티
+  - SqlParser `checkMissingConnector` (C14): AND/OR 누락·비교 연산자 누락 감지. $치환$·CASE·괄호·IS NOT NULL·ESCAPE·INTERVAL 등 오탐 방지. FuzzTest 포매팅 건수 895→794(무작위 입력이 오류로 더 잡힘, 검증 실패 0)
+- Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요?
+  A 👤: 커밋 + 푸시
+- 결과: 커밋 + 푸시

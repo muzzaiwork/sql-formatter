@@ -591,10 +591,13 @@ public class IbatisFormatter {
 
     public Result format(String text) {
         Boolean save = SqlTokenizer.NO_SLASH_SEPARATOR.get();
+        Boolean saveEsc = SqlFormatter.XML_ESCAPE_ANNO.get();
         SqlTokenizer.NO_SLASH_SEPARATOR.set(Boolean.TRUE);
+        SqlFormatter.XML_ESCAPE_ANNO.set(Boolean.TRUE);
         try {
             return formatInner(text);
         } finally {
+            SqlFormatter.XML_ESCAPE_ANNO.set(saveEsc);
             SqlTokenizer.NO_SLASH_SEPARATOR.set(save);
         }
     }
@@ -1220,6 +1223,9 @@ public class IbatisFormatter {
     private static final Pattern ANY_MARK = Pattern.compile("/\\*~([TDC])(\\d+)([<>{}\\[\\]])\\*/");
 
     /** 정렬 결과의 표식을 태그 줄로 되돌린다. 짝이 안 맞으면 null */
+    /** restoreTags 안에서 '남길 빈 줄' 표시 (같은 객체인지로 비교) */
+    private static final String KEEP_BLANK = new String("");
+
     private static String restoreTags(String out, Map<Integer, XNode> tags, int base) {
         // 1) 지울 구간(prepend/open/close/include 내용): 표식은 빼고 글자는 공백으로 (줄바꿈 유지 → 열 보존)
         StringBuilder s1 = new StringBuilder();
@@ -1282,7 +1288,28 @@ public class IbatisFormatter {
         List<String> lines = new ArrayList<String>();
         List<int[]> frames = new ArrayList<int[]>(); // {id, tagCol, delta, fixed, childCol}
         int delta = 0;
-        for (String line : s2.split("\n", -1)) {
+        String[] s2lines = s2.split("\n", -1);
+        // 정렬 결과(표식 포함 원본)에서 처음부터 빈 줄이던 곳. 1·2단계는 줄 수를 바꾸지 않으므로 같은 줄 번호다
+        String[] outLines = out.split("\n", -1);
+        boolean[] outBlank = new boolean[outLines.length == s2lines.length ? outLines.length : 0];
+        for (int k = 0; k < outBlank.length; k++) {
+            outBlank[k] = outLines[k].trim().isEmpty() && k > 0 && k < outLines.length - 1;
+        }
+        // 표식을 뺀 SQL 글자가 있는 마지막 줄 (문장 끝 include 판정용)
+        int lastTextLine = -1;
+        for (int k = 0; k < s2lines.length; k++) {
+            if (!ANY_MARK.matcher(s2lines[k]).replaceAll("").trim().isEmpty()) {
+                lastTextLine = k;
+            }
+        }
+        int lineNo = -1;
+        for (String line : s2lines) {
+            lineNo++;
+            if (lineNo < outBlank.length && outBlank[lineNo]) {
+                // SQL 정렬이 일부러 넣은 빈 줄(WITH 블록 사이, UNION 앞뒤)은 남긴다 (C12)
+                lines.add(KEEP_BLANK);
+                continue;
+            }
             m = ANY_MARK.matcher(line);
             int lp = 0;
             int vis = 0;            // 표식 폭을 뺀 열
@@ -1359,7 +1386,9 @@ public class IbatisFormatter {
                 int[] top = frames.isEmpty() ? null : frames.get(frames.size() - 1);
                 int curDelta = top != null ? top[2] : delta;
                 if (op.equals("<") && textBefore && node.kind == Kind.ELEMENT && "include".equals(node.name)
-                        && node.selfClosing && !lines.isEmpty()) {
+                        && node.selfClosing && !lines.isEmpty()
+                        && (lineNo < lastTextLine || !ANY_MARK.matcher(line.substring(m.end())).replaceAll("").trim().isEmpty())) {
+                    // 문장 끝 include(페이징 꼬리 등)는 붙이지 않고 따로 줄에 둔다
                     // SELECT <include refid="cols"/> 처럼 줄 중간의 include 는 그 줄 끝에 그대로 붙인다.
                     // include 내용이 차지하던 줄은 비워지고, 뒤따르는 ", B.BR_NM" 등은 정렬된 열에 남는다.
                     lines.set(lines.size() - 1, trimEnd(lines.get(lines.size() - 1)) + " " + node.openTagText);
@@ -1416,6 +1445,12 @@ public class IbatisFormatter {
         // 4) "]]>" 로 시작하는 줄은 앞 줄 끝으로, 빈 줄 제거
         List<String> res = new ArrayList<String>();
         for (String l : lines) {
+            if (l == KEEP_BLANK) {
+                if (!res.isEmpty() && !res.get(res.size() - 1).isEmpty()) {
+                    res.add("");
+                }
+                continue;
+            }
             String t = l.trim();
             if (t.isEmpty()) {
                 continue;
@@ -1429,7 +1464,16 @@ public class IbatisFormatter {
                 int at = l.indexOf(" ]]>");
                 l = at >= 0 ? l.substring(0, at) + l.substring(at + 4) : l.replaceFirst("\\]\\]>", "");
             }
+            if (t.startsWith("</") && !res.isEmpty() && res.get(res.size() - 1).isEmpty()) {
+                // 빈 줄 다음에 닫는 태그가 오면 닫는 태그를 빈 줄 위로 (태그 안 마지막 줄에 빈 줄이 붙지 않게)
+                res.set(res.size() - 1, trimEnd(l));
+                res.add("");
+                continue;
+            }
             res.add(trimEnd(l));
+        }
+        while (!res.isEmpty() && res.get(res.size() - 1).isEmpty()) {
+            res.remove(res.size() - 1);
         }
         StringBuilder sb = new StringBuilder();
         for (String l : res) {

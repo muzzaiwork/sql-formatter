@@ -1258,8 +1258,15 @@ public class SqlFormatter {
     private int annoUnitSeq;
 
     private void ann(Out o, String desc) {
+        if (desc != null && Boolean.TRUE.equals(XML_ESCAPE_ANNO.get())) {
+            // iBatis XML 안에 넣는 설명: & < > 를 엔티티로 (그대로 두면 XML 이 깨져 정렬 전체가 취소된다)
+            desc = desc.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        }
         o.annotate(desc, annoUnit);
     }
+
+    /** iBatis 정렬 중(IbatisFormatter.format)에는 명세 설명의 XML 특수 문자를 엔티티로 바꾼다 */
+    public static final ThreadLocal<Boolean> XML_ESCAPE_ANNO = new ThreadLocal<Boolean>();
 
     private final List<Object[]> hoistUndo = new ArrayList<Object[]>();
 

@@ -1734,6 +1734,135 @@ public class SqlParser {
     }
 
     private void checkCondition(Expr e, SqlTokenizer.Token kw) {
+        checkMissingConnector(e);
+        checkCondition0(e, kw);
+    }
+
+    /** 비교 역할을 하는 낱말 (연산자 기호 외) */
+    private static final Set<String> COMPARE_WORDS = new HashSet<String>(Arrays.asList(
+            "LIKE", "LIKEC", "LIKE2", "LIKE4", "IN", "IS", "BETWEEN"));
+    /** 값의 끝·시작으로 보지 않는 낱말 (IS NOT NULL, LIKE … ESCAPE, = ANY (…) 등) */
+    private static final Set<String> NOT_OPERAND_WORDS = new HashSet<String>(Arrays.asList(
+            "NOT", "IS", "ESCAPE", "AND", "OR", "PRIOR", "ANY", "ALL", "SOME", "EXISTS", "LIKE", "LIKEC", "LIKE2", "LIKE4",
+            "IN", "BETWEEN", "DATE", "TIMESTAMP", "INTERVAL", "DAY", "MONTH", "YEAR", "HOUR", "MINUTE", "SECOND", "TO",
+            "MEMBER", "OF", "SUBMULTISET", "SET", "EMPTY", "NAN", "INFINITE", "COLLATE", "AT", "TIME", "ZONE", "LOCAL",
+            "REGEXP_LIKE", "CONNECT_BY_ROOT", "DISTINCT"));
+
+    private static boolean operandEnd(Node n) {
+        if (n instanceof GroupNode || n instanceof CaseNode) {
+            return true;
+        }
+        if (!(n instanceof TokNode)) {
+            return false;
+        }
+        SqlTokenizer.Token t = ((TokNode) n).tok;
+        switch (t.type) {
+            case NUMBER: case STRING: case QUOTED_IDENT: case OUTER_JOIN:
+                return true;
+            case BIND:
+                return !t.text.startsWith("$");
+            case WORD:
+                return !NOT_OPERAND_WORDS.contains(t.upper());
+            default:
+                return false;
+        }
+    }
+
+    private static boolean operandStart(Node n) {
+        if (n instanceof GroupNode) {
+            return !((GroupNode) n).functionCall;
+        }
+        if (n instanceof CaseNode) {
+            return true;
+        }
+        if (!(n instanceof TokNode)) {
+            return false;
+        }
+        SqlTokenizer.Token t = ((TokNode) n).tok;
+        switch (t.type) {
+            case NUMBER: case STRING: case QUOTED_IDENT:
+                return true;
+            case BIND:
+                return !t.text.startsWith("$");
+            case WORD:
+                return !NOT_OPERAND_WORDS.contains(t.upper());
+            default:
+                return false;
+        }
+    }
+
+    /**
+     * 조건 사이 AND/OR 누락 (C14): 최상위 AND/OR 로 나눈 조각 하나에
+     *  - 비교가 두 개 이상이고 그 사이에 값 두 개가 연산자 없이 붙어 있으면 (a = 1 b = 2)
+     *  - 비교가 하나도 없는데 값 두 개가 연산자 없이 붙어 있으면 (b 2)
+     * 오류로 본다. 괄호·CASE 는 한 덩어리로 보고, 함수 호출 괄호는 앞 이름과 붙은 것으로 본다.
+     * $치환$ 은 무엇으로든 바뀔 수 있어 값으로 보지 않는다(오탐 방지).
+     */
+    private void checkMissingConnector(Expr e) {
+        List<Node> ps = e.parts;
+        int start = 0;
+        for (int i = 0; i <= ps.size(); i++) {
+            boolean cut = i == ps.size();
+            if (!cut && ps.get(i) instanceof TokNode) {
+                SqlTokenizer.Token t = ((TokNode) ps.get(i)).tok;
+                cut = (t.is("AND") && !t.betweenAnd) || t.is("OR");
+            }
+            if (!cut) {
+                continue;
+            }
+            if (checkConjunct(ps, start, i)) {
+                return; // 한 조건식에서는 하나만 알린다
+            }
+            start = i + 1;
+        }
+    }
+
+    private boolean checkConjunct(List<Node> ps, int from, int to) {
+        List<Integer> ops = new ArrayList<Integer>();
+        for (int i = from; i < to; i++) {
+            Node n = ps.get(i);
+            if (n instanceof TokNode) {
+                SqlTokenizer.Token t = ((TokNode) n).tok;
+                if ((t.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(t.text))
+                        || (t.type == SqlTokenizer.Type.WORD && COMPARE_WORDS.contains(t.upper()))) {
+                    ops.add(i);
+                }
+            }
+        }
+        int lo, hi;
+        if (ops.size() >= 2) {
+            lo = ops.get(0) + 1;
+            hi = ops.get(1);
+        } else if (ops.isEmpty()) {
+            for (int i = from; i < to; i++) {
+                if (ps.get(i) instanceof GroupNode || ps.get(i) instanceof CaseNode) {
+                    return false; // EXISTS (…), REGEXP_LIKE(…) 등 비교 없는 조건
+                }
+            }
+            lo = from + 1;
+            hi = to;
+        } else {
+            return false;
+        }
+        for (int j = lo; j < hi; j++) {
+            Node a = ps.get(j - 1), b = ps.get(j);
+            if (operandEnd(a) && operandStart(b)) {
+                SqlTokenizer.Token at = b.first();
+                String shown = b instanceof TokNode ? ((TokNode) b).tok.display() : "(";
+                if (ops.isEmpty()) {
+                    error(at, "\uC870\uAC74\uC5D0 \uBE44\uAD50 \uC5F0\uC0B0\uC790\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4: '" + shown
+                            + "' \uC55E\uC5D0 =, > \uAC19\uC740 \uC5F0\uC0B0\uC790\uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
+                } else {
+                    error(at, "\uC870\uAC74 \uC0AC\uC774\uC5D0 AND/OR \uAC00 \uBE60\uC9C4 \uAC83 \uAC19\uC2B5\uB2C8\uB2E4: '" + shown
+                            + "' \uC55E\uC5D0 AND \uB610\uB294 OR \uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void checkCondition0(Expr e, SqlTokenizer.Token kw) {
         List<Node> ps = e.parts;
         for (int i = 0; i < ps.size(); i++) {
             if (!(ps.get(i) instanceof TokNode)) {
