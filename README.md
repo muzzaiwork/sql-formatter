@@ -208,3 +208,5 @@ java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain -spec sample/spec.csv -a
 - 한글 식별자는 화면에서 2칸이라 정렬 열이 살짝 어긋나 보일 수 있습니다.
 
 전체 한계 표, 정렬 규칙, 빌드·테스트 방법, 파일 구성, 인코딩(Eclipse MS949) 안내는 **[docs/REFERENCE.md](docs/REFERENCE.md)** 에 있습니다.
+
+이 프로그램의 개발 환경·설계 방침·기능 요구사항·출력 형식 원본은 **[docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)** 에 있습니다.
