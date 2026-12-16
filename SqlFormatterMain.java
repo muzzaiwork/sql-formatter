@@ -45,8 +45,87 @@ public class SqlFormatterMain {
         public String text;   // 전체(로그 + 포매팅 결과 + 추적) 합본 — 콘솔/CLI 용
         public String log;     // 로그 부분만(입력 유형, 오류/경고, 검증 상태) — GUI 가 결과 쿼리와 분리해 표시
         String issueLog = "";   // 로그 중 오류·경고 목록 부분 (스키마를 붙여 정렬할 때 원문 기준 목록으로 바꿔 넣는다)
-        /** 구조·조인 분석 (오류가 없을 때만). 행 번호는 일반 SQL 에서만 채운다 */
+        /** 구조·조인 분석 (오류가 없을 때만). iBatis 는 펼친 SQL 을 정렬 결과와 짝지어 행 번호를 채운다 */
         public SqlAnalyzer.Result analysis;
+    }
+
+    /** 주석이 아닌 토큰만 */
+    static List<SqlTokenizer.Token> codeTokens(List<SqlTokenizer.Token> all) {
+        List<SqlTokenizer.Token> r = new ArrayList<SqlTokenizer.Token>();
+        for (SqlTokenizer.Token t : all) {
+            if (!t.isComment() && t.type != SqlTokenizer.Type.HINT) {
+                r.add(t);
+            }
+        }
+        return r;
+    }
+
+    /** XML 태그·XML 주석·CDATA 표시를 공백으로 지운다 (줄바꿈은 남겨 행 번호 유지) */
+    static String maskXml(String text) {
+        StringBuilder sb = new StringBuilder(text);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "<!--[\\s\\S]*?-->|<!\\[CDATA\\[|\\]\\]>|<[!?][^<>]*>|</?[A-Za-z_][^<>]*>").matcher(text);
+        while (m.find()) {
+            for (int i = m.start(); i < m.end(); i++) {
+                if (sb.charAt(i) != '\n') {
+                    sb.setCharAt(i, ' ');
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 펼친 문장 토큰(exp)을 정렬 결과 토큰(out)에서 차례로 찾아 행 번호를 짝짓는다.
+     * prepend 처럼 결과 본문에 없는 토큰은 건너뛴다 (다음 토큰까지 같아야 짝으로 본다).
+     */
+    static java.util.Map<SqlTokenizer.Token, Integer> matchLines(List<SqlTokenizer.Token> exp, List<SqlTokenizer.Token> out, int[] cursor) {
+        java.util.Map<SqlTokenizer.Token, Integer> m = new java.util.HashMap<SqlTokenizer.Token, Integer>();
+        int j = cursor[0];
+        for (int i = 0; i < exp.size(); i++) {
+            if (j < out.size() && same(exp, i, out, j, 1)) {
+                m.put(exp.get(i), out.get(j++).line);
+                continue;
+            }
+            // 바로 다음 토큰들이 지금 자리와 맞으면 이 토큰은 결과 본문에 없는 것(prepend 등): 건너뛴다
+            if (same(exp, i + 1, out, j, 2)) {
+                continue;
+            }
+            // 결과에만 있는 토큰을 건너뛰어 찾는다 (세 토큰이 이어서 같아야 짝)
+            int lim = Math.min(out.size(), j + 60);
+            for (int q = j + 1; q < lim; q++) {
+                if (same(exp, i, out, q, 3)) {
+                    m.put(exp.get(i), out.get(q).line);
+                    j = q + 1;
+                    break;
+                }
+            }
+        }
+        cursor[0] = j;
+        // 결과 본문에 없는 토큰(prepend, 다른 곳의 <sql> 조각)은 바로 앞 토큰의 행으로 (근처로 이동)
+        Integer prev = null;
+        for (SqlTokenizer.Token t : exp) {
+            Integer l = m.get(t);
+            if (l != null) {
+                prev = l;
+            } else if (prev != null) {
+                m.put(t, prev);
+            }
+        }
+        return m;
+    }
+
+    /** exp[i..] 와 out[j..] 가 n 개(목록 끝까지면 그만큼) 같은가 */
+    private static boolean same(List<SqlTokenizer.Token> exp, int i, List<SqlTokenizer.Token> out, int j, int n) {
+        if (i >= exp.size() || j >= out.size()) {
+            return false;
+        }
+        for (int d = 0; d < n && i + d < exp.size(); d++) {
+            if (j + d >= out.size() || !exp.get(i + d).compareKey().equals(out.get(j + d).compareKey())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 구조·조인 분석: 일반 SQL 은 정렬 결과 행 번호와 함께, iBatis 는 문장마다 동적 조건을 모두 참으로 펼쳐 분석 */
@@ -57,18 +136,32 @@ public class SqlFormatterMain {
                 return new SqlAnalyzer(spec, lines).analyze(sqlStatements);
             }
             SqlAnalyzer.Result all = null;
+            // 정렬 결과의 SQL 토큰(태그·XML 주석은 지움): 펼친 문장 토큰과 차례로 짝지어 행 번호를 얻는다
+            List<SqlTokenizer.Token> outToks = rep.formatted == null ? new ArrayList<SqlTokenizer.Token>()
+                    : codeTokens(SqlTokenizer.tokenize(SqlLineage.convertEntities(maskXml(rep.formatted))));
+            int[] cursor = {0};
             for (String[] e : IbatisFormatter.expandStatements(root)) {
-                SqlParser p = new SqlParser(SqlTokenizer.tokenize(SqlLineage.convertEntities(e[1])));
+                List<SqlTokenizer.Token> stoks = SqlTokenizer.tokenize(SqlLineage.convertEntities(e[1]));
+                java.util.Map<SqlTokenizer.Token, Integer> lineMap = matchLines(codeTokens(stoks), outToks, cursor);
+                SqlParser p = new SqlParser(stoks);
                 List<SqlParser.Statement> sts = p.parseStatements();
                 SqlAnalyzer.Result r;
                 if (p.hasErrors() || sts.isEmpty()) {
                     r = new SqlAnalyzer.Result();
                     r.lines.add(new SqlAnalyzer.Line("\u25A0 " + e[0] + "  \u2014 \uB3D9\uC801 \uD0DC\uADF8\uB97C \uD3BC\uCE5C SQL \uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC5B4 \uBD84\uC11D\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", 0, false));
                 } else {
-                    r = new SqlAnalyzer(spec, null).analyze(sts);
+                    r = new SqlAnalyzer(spec, lineMap.isEmpty() ? null : lineMap).analyze(sts);
                     if (!e[0].isEmpty()) {
-                        // 쿼리 트리도 문장 태그 이름 마디로 감싼다
-                        SqlAnalyzer.Node tag = new SqlAnalyzer.Node(e[0], 0);
+                        // 쿼리 트리도 문장 태그 이름 마디로 감싼다 (행 번호는 문장 첫 토큰의 행)
+                        int first = 0;
+                        for (SqlTokenizer.Token t : stoks) {
+                            Integer l = lineMap.get(t);
+                            if (l != null) {
+                                first = l;
+                                break;
+                            }
+                        }
+                        SqlAnalyzer.Node tag = new SqlAnalyzer.Node(e[0], first);
                         tag.kids.addAll(r.skeleton.kids);
                         r.skeleton.kids.clear();
                         r.skeleton.kids.add(tag);

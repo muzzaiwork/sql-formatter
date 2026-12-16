@@ -363,7 +363,7 @@ public class SqlFormatterGui extends JFrame {
                     if (p != null) {
                         Object u = ((javax.swing.tree.DefaultMutableTreeNode) p.getLastPathComponent()).getUserObject();
                         if (u instanceof SqlAnalyzer.Node) {
-                            jumpToLine(((SqlAnalyzer.Node) u).line);
+                            jumpToLine(firstLine((SqlAnalyzer.Node) u));
                         }
                     }
                 }
@@ -402,6 +402,20 @@ public class SqlFormatterGui extends JFrame {
         bar.add(fold);
         panel.add(bar, BorderLayout.SOUTH);
         return panel;
+    }
+
+    /** 마디의 행 번호. 묶음 마디(메인 쿼리, UNION 갈래 등)는 행이 없으니 첫 하위 마디의 행 */
+    static int firstLine(SqlAnalyzer.Node n) {
+        if (n.line > 0) {
+            return n.line;
+        }
+        for (SqlAnalyzer.Node k : n.kids) {
+            int l = firstLine(k);
+            if (l > 0) {
+                return l;
+            }
+        }
+        return 0;
     }
 
     private void setSkeleton(SqlAnalyzer.Result a) {
@@ -464,7 +478,7 @@ public class SqlFormatterGui extends JFrame {
     private void jumpToLine(int target) {
         try {
             if (target <= 0) {
-                status.setText("\uC774 \uC904\uC740 \uC774\uB3D9\uD560 \uC704\uCE58\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4(iBatis \uB294 \uD589 \uBC88\uD638\uB97C \uD45C\uC2DC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4).");
+                status.setText("\uc774 \uc904\uc740 \uc815\ub82c \uacb0\uacfc\uc5d0\uc11c \uc704\uce58\ub97c \ucc3e\uc9c0 \ubabb\ud574 \uc774\ub3d9\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4.");
                 return;
             }
             if (!outputIsFormatted) {

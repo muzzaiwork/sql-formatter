@@ -81,6 +81,23 @@ public class MainTest {
         check("\uc2a4\ud0a4\ub9c8 \ubd99\uc778 \ub4a4 \uacbd\uace0 \uc704\uce58\ub294 \uc6d0\ubb38 \uae30\uc900", rep.verified && rep.formatted.contains("BIZSB.TB_ACCT")
                 && rep.log.contains("Line 2, Column 17") && !rep.log.contains("bizsb.tb_acct"));
 
+        // iBatis 쿼리 트리도 정렬 결과 행 번호를 가진다 (prepend 로 붙는 AND 는 건너뛰고 짝짓기)
+        rep = SqlFormatterMain.process("<select id=\"q\">\nselect a.x from ta a where a.k = 1\n"
+                + "<isNotEmpty prepend=\"AND\" property=\"p\"> a.p = #p# </isNotEmpty>\nand a.r = 1\n</select>", null, null, false);
+        String[] ol = rep.formatted.split("\n", -1);
+        SqlAnalyzer.Node tagNode = rep.analysis.skeleton.kids.get(0);
+        SqlAnalyzer.Node whereNode = null;
+        for (SqlAnalyzer.Node k : tagNode.kids.get(0).kids) {
+            if (k.text.startsWith("WHERE")) {
+                whereNode = k;
+            }
+        }
+        boolean linesOk = tagNode.line > 0 && whereNode != null && whereNode.kids.size() == 3;
+        if (linesOk) {
+            linesOk = ol[whereNode.kids.get(1).line - 1].contains("A.P = #p#") && ol[whereNode.kids.get(2).line - 1].contains("A.R = 1");
+        }
+        check("iBatis \ucffc\ub9ac \ud2b8\ub9ac \ud589 \ubc88\ud638", linesOk);
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
