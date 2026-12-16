@@ -13,6 +13,18 @@
 
 ## 1. 빠른 시작
 
+### 받아서 바로 쓰기 (JRE 1.8 이상)
+
+1. [최신판 SqlMate.jar](https://github.com/muzzaiwork/sql-formatter/releases/download/latest/SqlMate.jar) 를 받습니다. main 에 반영될 때마다 JDK 1.8 로 자동 빌드·테스트해서 새로 올라갑니다([Release 'latest'](https://github.com/muzzaiwork/sql-formatter/releases/tag/latest)).
+2. **고정 폴더**(예: `C:\tools\sqlmate`)에 두고 **더블클릭**합니다. 테이블 명세는 같은 폴더의 `.sqlmate-spec.tsv` 에 저장되므로, 다운로드 폴더나 압축 프로그램 안에서 바로 열지 마세요.
+3. 업데이트는 새 JAR 로 덮어쓰기만 하면 됩니다(명세 파일은 그대로 유지).
+
+- 더블클릭해도 안 열리거나 압축 프로그램이 열리면: 명령 프롬프트에서 `ftype jarfile` 로 연결을 확인하고, 바탕화면 바로가기를 만들어 대상을 `"<JDK 또는 JRE 폴더>\bin\javaw.exe" -jar C:\tools\sqlmate\SqlMate.jar` 로 지정하세요.
+- 인터넷에서 받은 파일이라 경고가 뜨면 파일 **속성 → 차단 해제** 를 체크합니다.
+- 콘솔(CLI)로 쓰려면: `java -Dfile.encoding=UTF-8 -cp SqlMate.jar SqlMateMain 파일.xml` (옵션은 [6장](#6-콘솔cli에서-실행))
+
+### 소스에서 빌드하기
+
 1. 빌드합니다.
    ```sh
    build.bat          # 윈도우 (콘솔 한글이 깨지면 먼저 chcp 65001)

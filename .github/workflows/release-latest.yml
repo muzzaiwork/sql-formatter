@@ -1,0 +1,60 @@
+# main 에 푸시될 때마다: JDK 1.8 로 빌드·테스트 → SqlMate.jar → Release 'latest' 를 새로 덮어쓴다.
+# 테스트가 하나라도 실패하면 Release 는 건드리지 않는다 (이전 최신판이 그대로 남음).
+# 받는 주소(고정): https://github.com/<owner>/<repo>/releases/download/latest/SqlMate.jar
+name: release-latest
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-latest
+  cancel-in-progress: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: 빌드·테스트 (JDK 1.8)
+        run: |
+          bash build.sh 2>&1 | tee build.log
+          # build.sh 는 테스트마다 '| tail -1' 이라 종료 코드로 실패를 못 잡는다 → 결과 줄의 실패·예외 건수로 판정
+          grep -q "빌드/테스트 완료" build.log
+          if grep -Eo "(실패|예외) *[0-9]+" build.log | grep -Ev "[^0-9]0$"; then
+            echo "::error::테스트 실패가 있어 Release 를 올리지 않습니다"; exit 1
+          fi
+
+      - name: SqlMate.jar 만들기 (테스트 클래스 제외, 더블클릭 = SqlMateGui)
+        run: |
+          mkdir -p dist/classes
+          javac -nowarn -encoding UTF-8 -d dist/classes $(ls *.java | grep -v 'Test\.java$')
+          jar cfe dist/SqlMate.jar SqlMateGui -C dist/classes .
+          ls -l dist/SqlMate.jar
+
+      - name: Release 'latest' 덮어쓰기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "자동 빌드 최신판 — main 에 푸시될 때마다 새로 만들어집니다 (JDK 1.8 빌드, 테스트 10종 통과)."
+            echo
+            echo "- 커밋: ${GITHUB_SHA::7} ($(git log -1 --format=%cd --date=format:'%Y-%m-%d %H:%M'))"
+            echo "- 내용: $(git log -1 --format=%s)"
+            echo
+            echo "**사용법**: SqlMate.jar 를 고정 폴더(예: C:\\tools\\sqlmate)에 두고 더블클릭. 업데이트는 JAR 만 덮어쓰기(같은 폴더의 명세 .sqlmate-spec.tsv 는 유지)."
+            echo "콘솔: \`java -Dfile.encoding=UTF-8 -cp SqlMate.jar SqlMateMain 파일.xml\`"
+          } > notes.md
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest dist/SqlMate.jar --target "$GITHUB_SHA" \
+            --title "SqlMate 최신판 (${GITHUB_SHA::7})" --notes-file notes.md --latest
