@@ -39,6 +39,18 @@ public class TokenizerTest {
         tz.run();
         check("\uB2EB\uD788\uC9C0 \uC54A\uC740 \uBE14\uB85D \uC8FC\uC11D \uAC10\uC9C0", tz.getIssues().size() == 1 && tz.getIssues().get(0).col == 8);
 
+        // 9-1. 한 줄 안에서 따옴표 하나가 빠지면, SQL 조건처럼 보이는 문자열 시작을 경고로 짚어 준다
+        tz = new SqlTokenizer("select a from t where a.dt >= '20260101 and a.dt < '20260201'");
+        tz.run();
+        boolean hint = false;
+        for (SqlTokenizer.Issue i : tz.getIssues()) {
+            hint |= i.warning && i.col == 31 && i.message.contains("SQL 조건처럼");
+        }
+        check("한 줄 따옴표 누락 원인 위치", hint);
+        tz = new SqlTokenizer("select 'a and b = c' x from t");
+        tz.run();
+        check("닫힌 문자열은 경고 없음", tz.getIssues().isEmpty());
+
         // 10. 공백만 다른 두 SQL 은 비교 결과가 같아야 한다
         String a = "select a.x,b.y from t a ,u b where a.x=b.x";
         String b = "SELECT A.X\n     , B.Y\n  FROM T A\n     , U B\n WHERE A.X = B.X";

@@ -165,6 +165,10 @@ public class SqlTokenizer {
     // 닫히지 않은 따옴표가 하나라도 있으면, 여러 줄에 걸친(= 따옴표 누락으로 길게 삼킨) 문자열을 원인 의심으로 표시한다.
     private boolean sawUnterminatedString;
     private final List<int[]> multiLineStrings = new ArrayList<int[]>(); // {시작줄, 시작열, 끝줄}
+    private final List<int[]> sqlLikeStrings = new ArrayList<int[]>();   // {시작줄, 시작열}
+    /** 문자열 안에 'AND 이름 =' 처럼 조건 모양이 있으면 닫는 따옴표 누락 의심 */
+    private static final java.util.regex.Pattern SQL_INSIDE = java.util.regex.Pattern.compile(
+            "(?i)\\s(and|or)\\s+[a-z_][a-z0-9_$#]*(\\.[a-z_][a-z0-9_$#]*)?\\s*(=|<|>|!=|like\\b|in\\b|is\\b|between\\b)");
 
     public SqlTokenizer(String src) {
         this(src, 1, 1);
@@ -239,6 +243,11 @@ public class SqlTokenizer {
                         + "\uc904\uc5d0 \uac78\uccd0 \uc788\uc2b5\ub2c8\ub2e4. \ub2eb\ub294 \ub530\uc634\ud45c(')\uac00 \ube60\uc84c\ub294\uc9c0 \ud655\uc778\ud558\uc138\uc694. (\ub2eb\ud788\uc9c0 \uc54a\uc740 \ub530\uc634\ud45c\uc758 \uc2e4\uc81c \uc6d0\uc778\uc77c \uc218 \uc788\uc2b5\ub2c8\ub2e4)",
                         true));
             }
+            for (int[] m : sqlLikeStrings) {
+                issues.add(new Issue(m[0], m[1],
+                        "이 위치에서 시작한 문자열 안에 SQL 조건처럼 보이는 내용(AND/OR … 비교)이 들어 있습니다. 이 문자열의 닫는 따옴표(')가 빠졌는지 확인하세요. (닫히지 않은 따옴표의 실제 원인일 수 있습니다)",
+                        true));
+            }
         }
         return tokens;
     }
@@ -293,6 +302,9 @@ public class SqlTokenizer {
         } else if (line > sl) {
             // 닫혔지만 여러 줄에 걸친 문자열 — 앞쪽 따옴표 누락으로 다음 따옴표까지 삼켔을 가능성이 있어 기록해 둔다.
             multiLineStrings.add(new int[]{sl, sc, line});
+        } else if (SQL_INSIDE.matcher(src.substring(start, pos)).find()) {
+            // 한 줄 안이지만 내용이 SQL 조건처럼 보이는 문자열 ('20260101 and a.dt < ') — 앞 따옴표가 빠졌을 수 있다
+            sqlLikeStrings.add(new int[]{sl, sc});
         }
         add(Type.STRING, start, sl, sc);
     }

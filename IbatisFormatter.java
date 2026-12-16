@@ -251,10 +251,12 @@ public class IbatisFormatter {
                 int end = src.indexOf("]]>", pos + 9);
                 XNode n = leaf(Kind.CDATA, start + 9);
                 if (end < 0) {
-                    err(start, "CDATA \uAD6C\uAC04(<![CDATA[ ... ]]>)\uC774 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
-                    end = src.length();
-                    n.text = src.substring(start + 9);
-                    pos = src.length();
+                    err(start, "CDATA \uAD6C\uAC04(<![CDATA[ ... ]]>)\uC774 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. ']]>' 를 넣으세요.");
+                    // 뒤 문서를 모두 삼키면 바깥 태그 미닫힘 오류가 줄줄이 나므로, 다음 닫는 태그 앞에서 끊는다
+                    java.util.regex.Matcher cm = Pattern.compile("</[A-Za-z_]").matcher(src);
+                    int stop = cm.find(pos + 9) ? cm.start() : src.length();
+                    n.text = src.substring(start + 9, stop);
+                    pos = stop;
                 } else {
                     n.text = src.substring(start + 9, end);
                     pos = end + 3;
@@ -468,6 +470,10 @@ public class IbatisFormatter {
                 p++;
             }
             if (p >= src.length() || src.charAt(p) != '=') {
+                if (missingGt(n, a, as)) {
+                    p = as;
+                    break;
+                }
                 err(as, "\uC18D\uC131 '" + a.name + "' \uC5D0 \uAC12(=\"...\")\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 continue;
             }
@@ -476,6 +482,10 @@ public class IbatisFormatter {
                 p++;
             }
             if (p >= src.length() || (src.charAt(p) != '"' && src.charAt(p) != '\'')) {
+                if (missingGt(n, a, as)) {
+                    p = as;
+                    break;
+                }
                 err(as, "\uC18D\uC131 '" + a.name + "' \uC758 \uAC12\uC774 \uB530\uC634\uD45C\uB85C \uAC10\uC2F8\uC838 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
                 int vs = p;
                 while (p < src.length() && !Character.isWhitespace(src.charAt(p)) && src.charAt(p) != '>') {
@@ -490,7 +500,16 @@ public class IbatisFormatter {
                     ve = src.length() - 1;
                 }
                 a.value = src.substring(p + 1, ve);
-                p = ve + 1;
+                java.util.regex.Matcher um = UNCLOSED_VALUE.matcher(a.value);
+                if (um.matches()) {
+                    // property="nm prepend="and" : 값의 닫는 따옴표가 빠져 다음 속성까지 삼킴 → 다음 속성부터 다시 읽는다
+                    err(as, "\uC18D\uC131 '" + a.name + "' \uAC12\uC758 \uB2EB\uB294 \uB530\uC634\uD45C(" + q + ")\uAC00 \uBE60\uC84C\uC2B5\uB2C8\uB2E4: "
+                            + a.name + "=" + q + um.group(1) + q + " \uCC98\uB7FC \uB2EB\uC73C\uC138\uC694.");
+                    a.value = um.group(1);
+                    p = p + 1 + um.start(2);
+                } else {
+                    p = ve + 1;
+                }
             }
             if (!seen.add(a.name)) {
                 err(as, "\uC18D\uC131 '" + a.name + "' \uC774(\uAC00) \uC911\uBCF5\uB418\uC5C8\uC2B5\uB2C8\uB2E4.");
@@ -501,6 +520,23 @@ public class IbatisFormatter {
         n.openTagText = src.substring(start, pos);
         validateAttrs(n);
         return n;
+    }
+
+    /** 값 끝이 ' 이름=' 이면 닫는 따옴표가 빠져 다음 속성의 여는 따옴표까지 읽은 것 */
+    private static final Pattern UNCLOSED_VALUE = Pattern.compile("(\\S*)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*");
+
+    /**
+     * 앞 속성은 제대로 읽었는데 이 태그에 없는 이름(a.nm 등)이 '=' 나 따옴표 없이 나오면, 태그를 닫는 '>' 가 빠져
+     * SQL 이 속성처럼 읽힌 것으로 보고 한 번만 알린다.
+     */
+    private boolean missingGt(XNode n, Attr a, int as) {
+        Set<String> allowed = ALLOWED.get(n.name);
+        if (n.attrs.isEmpty() || allowed == null || allowed.contains(a.name)) {
+            return false;
+        }
+        err(as, "\uD0DC\uADF8 <" + n.name + "> \uB97C \uB2EB\uB294 '>' \uAC00 \uBE60\uC9C4 \uAC83 \uAC19\uC2B5\uB2C8\uB2E4: '" + a.name
+                + "' \uC55E\uC5D0 '>' \uB97C \uB123\uC73C\uC138\uC694.");
+        return true;
     }
 
     private void validateAttrs(XNode n) {
@@ -531,6 +567,16 @@ public class IbatisFormatter {
             if (a.name.equals("property") && a.value.trim().isEmpty()) {
                 issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: property \uAC12\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.", false));
             }
+            if (a.name.equals("prepend") && a.value.trim().matches("[A-Za-z]{3,}")) {
+                String v = a.value.trim().toUpperCase(java.util.Locale.ROOT);
+                for (String k : new String[]{"WHERE", "AND", "SET", "VALUES", "UNION"}) {
+                    if (!v.equals(k) && !v.equals("OR") && SqlParser.editDistance(v, k) == 1) {
+                        issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: prepend \uAC12 '" + a.value
+                                + "' \uB294 " + k + " \uC758 \uC624\uD0C0 \uAC19\uC2B5\uB2C8\uB2E4.", false));
+                        break;
+                    }
+                }
+            }
             if (a.name.equals("removeFirstPrepend") && !a.value.equals("true") && !a.value.equals("false") && !a.value.equals("iterate")) {
                 issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: removeFirstPrepend \uB294 true/false/iterate \uB9CC \uAC00\uB2A5\uD569\uB2C8\uB2E4.", false));
             }
@@ -546,6 +592,17 @@ public class IbatisFormatter {
         return null;
     }
 
+    private static boolean isDynamicTag(String name) {
+        return UNARY_TAGS.contains(name) || BINARY_TAGS.contains(name) || PARAM_TAGS.contains(name)
+                || name.equals("dynamic") || name.equals("iterate");
+    }
+
+    /** at 의 닫는 태그 다음에 나오는 닫는 태그 이름 (없으면 null) */
+    private String nextCloseName(int at) {
+        java.util.regex.Matcher m = Pattern.compile("</\\s*([A-Za-z_][A-Za-z0-9_:.-]*)").matcher(src);
+        return m.find(at + 2) ? m.group(1) : null;
+    }
+
     private void closeTag(List<XNode> stack, String name, int at) {
         XNode top = stack.get(stack.size() - 1);
         if (top.kind == Kind.ELEMENT && top.name.equals(name)) {
@@ -559,6 +616,15 @@ public class IbatisFormatter {
                 found = i;
                 break;
             }
+        }
+        if (found < 0 && top.kind == Kind.ELEMENT && isDynamicTag(top.name) && isDynamicTag(name)
+                && !top.name.equals(nextCloseName(at))) {
+            // 닫는 태그 이름만 틀린 경우(<isNotEmpty> … </isNotNull>): 이 닫는 태그가 top 을 닫는 것으로 보고 한 번만 알린다
+            err(at, "\uD0DC\uADF8 \uC9DD \uBD88\uC77C\uCE58: </" + name + "> \uC740 <" + top.name + "> (Line " + lineOf(top.start)
+                    + ", Column " + colOf(top.start) + ")\uC640 \uC9DD\uC774 \uB9DE\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. </" + top.name + "> \uB85C \uACE0\uCE58\uC138\uC694.");
+            top.closed = true;
+            stack.remove(stack.size() - 1);
+            return;
         }
         if (found < 0) {
             err(at, "\uD0DC\uADF8 \uC9DD \uBD88\uC77C\uCE58: \uC5EC\uB294 \uD0DC\uADF8 \uC5C6\uC774 </" + name + "> \uAC00 \uB098\uC654\uC2B5\uB2C8\uB2E4."
@@ -609,6 +675,7 @@ public class IbatisFormatter {
         r.root = root;
         sqlDefs = new HashMap<String, XNode>();
         collectSql(root, sqlDefs);
+        checkIdsAndIncludes(root, new HashMap<String, XNode>());
         rawWarned.clear();
         // SQL 조각 검사
         checkSql(root, r.issues);
@@ -677,6 +744,240 @@ public class IbatisFormatter {
         for (Object[] p : stack) {
             out.add(new SqlTokenizer.Issue((Integer) p[0], (Integer) p[1], "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '('\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.", false));
         }
+        for (SqlTokenizer.Issue i : out) {
+            if (!i.warning) {
+                return; // 앞 오류를 먼저 고치게 한다 (문장 전체 검사는 그 뒤에)
+            }
+        }
+        checkWhole(root, out);
+    }
+
+    // =====================================================================
+    // 문장 전체 검사: 태그를 걷어 낸 문장이 깨지는지 (조각 하나하나는 멀쩡해도)
+    // =====================================================================
+
+    /** 문장 태그(select/insert/update/delete/statement)마다 한 번 */
+    private void checkWhole(XNode n, List<SqlTokenizer.Issue> out) {
+        for (XNode c : n.children) {
+            if (c.kind != Kind.ELEMENT) {
+                continue;
+            }
+            if (WHOLE_TAGS.contains(c.name)) {
+                SqlTokenizer.Issue i = checkStatement(c);
+                if (i != null) {
+                    out.add(i);
+                }
+            } else {
+                checkWhole(c, out);
+            }
+        }
+    }
+
+    /**
+     * 태그를 모두 넣은 문장(양자택일은 앞 갈래만)이 깨질 때만 본다. 모두 넣어 멀쩡하면 태그끼리 함께 써야 맞는 경우일 수 있다.
+     *  - 동적 태그를 모두 뺀 문장(기본)이 멀쩡하고, 태그 하나(와 그 바깥·안쪽 태그)만 넣어도 깨지면 그 태그 때문에 생기는 오류.
+     *    예) WHERE 없이 &lt;isNotEmpty prepend="and"&gt; → FROM CUST A AND … .
+     *    하나씩 넣어 보므로, 동시에 참이 아닐 태그끼리 겹쳐 생기는 가짜 오류(ORDER BY 두 번 등)는 내지 않는다.
+     *  - 기본 문장도 같은 자리에서 같은 오류면 태그와 상관없는 오류(인라인 뷰에 없는 컬럼 등).
+     */
+    private SqlTokenizer.Issue checkStatement(XNode stmt) {
+        List<XNode> dyn = new ArrayList<XNode>();
+        collectDynamic(stmt, dyn);
+        if (dyn.size() > 80) {
+            return null;
+        }
+        Probe base = probe(stmt, new HashSet<XNode>());
+        Probe full = probe(stmt, null);
+        if (base == null || full == null || full.issue == null) {
+            return null; // 태그를 모두 넣은 문장이 멀쩡하면 알리지 않는다 (태그끼리 함께 써야 맞는 경우)
+        }
+        if (base.clean) {
+            for (XNode t : dyn) {
+                // 이 태그와 그 바깥 태그, 그리고 이 태그 안의 태그(안쪽 iterate 등, 양자택일은 앞 갈래만)
+                Set<XNode> only = new HashSet<XNode>();
+                for (XNode x = t.parent; x != null && x != stmt; x = x.parent) {
+                    only.add(x);
+                }
+                addSubtree(t, only);
+                Probe pr = probe(stmt, only);
+                if (pr != null && pr.issue != null) {
+                    boolean atTag = pr.issue.line == t.line && pr.issue.col == t.col;
+                    return new SqlTokenizer.Issue(pr.issue.line, pr.issue.col, pr.issue.message + " (<" + t.name
+                            + "> \uB0B4\uC6A9\uC774 \uB4E4\uC5B4\uAC08 \uB54C\uC758 \uC624\uB958"
+                            + (atTag ? "" : ", \uD0DC\uADF8 \uC704\uCE58 Line " + t.line + ", Column " + t.col) + ")", false);
+                }
+            }
+            return null;
+        }
+        if (base.issue != null && full.issue.line == base.issue.line && full.issue.col == base.issue.col
+                && full.issue.message.equals(base.issue.message)) {
+            return full.issue;
+        }
+        return null;
+    }
+
+    private static void addSubtree(XNode t, Set<XNode> out) {
+        out.add(t);
+        for (XNode c : t.children) {
+            if (c.kind == Kind.ELEMENT && !hasPositiveTwin(t, c)) {
+                addSubtree(c, out);
+            }
+        }
+    }
+
+    private static void collectDynamic(XNode n, List<XNode> out) {
+        for (XNode c : n.children) {
+            if (c.kind == Kind.ELEMENT && !c.name.equals("include") && !c.name.equals("selectKey")) {
+                out.add(c);
+            }
+            collectDynamic(c, out);
+        }
+    }
+
+    /** 검사용으로 이은 문장 하나 */
+    private final class Probe {
+        final StringBuilder sb = new StringBuilder();
+        final List<int[]> spans = new ArrayList<int[]>(); // {sb 시작, sb 끝, 원문 위치, 고정(1)/비례(0)}
+        Set<XNode> only;   // 넣을 동적 태그 (null: 모두, 양자택일은 앞 갈래만)
+        boolean fail;
+        SqlTokenizer.Issue issue; // 원문 위치로 옮긴 첫 오류 (없으면 null)
+        boolean clean;            // 오류 없이 문장 하나로 해석됨
+
+        void children(XNode parent) {
+            String prepend = attr(parent, "prepend");
+            boolean dyn = "dynamic".equals(parent.name) && prepend != null;
+            boolean firstDone = false;
+            for (XNode c : parent.children) {
+                if (c.kind == Kind.ELEMENT && !c.name.equals("include") && !c.name.equals("selectKey")
+                        && (only != null ? !only.contains(c) : hasPositiveTwin(parent, c))) {
+                    continue;
+                }
+                boolean skip = dyn && !firstDone && c.kind == Kind.ELEMENT && attr(c, "prepend") != null;
+                if (c.kind == Kind.ELEMENT && attr(c, "prepend") != null) {
+                    firstDone = true;
+                }
+                emit(c, skip);
+            }
+        }
+
+        void put(String text, int src, boolean fixed) {
+            int s0 = sb.length();
+            sb.append(text);
+            spans.add(new int[]{s0, sb.length(), src, fixed ? 1 : 0});
+            sb.append('\n');
+        }
+
+        void emit(XNode c, boolean skipPrepend) {
+            if (fail) {
+                return;
+            }
+            switch (c.kind) {
+                case TEXT:
+                case CDATA:
+                    put(c.text, c.start, false);
+                    return;
+                case COMMENT:
+                    sb.append(' ');
+                    return;
+                case ELEMENT:
+                    break;
+                default:
+                    fail = true;
+                    return;
+            }
+            if (c.name.equals("selectKey")) {
+                return;
+            }
+            if (STATEMENT_TAGS.contains(c.name)) {
+                fail = true;
+                return;
+            }
+            if (c.name.equals("include")) {
+                XNode def = findSqlDef(attr(c, "refid"));
+                if (def == null) {
+                    fail = true; // 붙여넣은 범위에 정의가 없으면 문장 전체를 알 수 없다
+                    return;
+                }
+                children(def);
+                return;
+            }
+            int mark = sb.length(), markSpans = spans.size();
+            String prepend = attr(c, "prepend");
+            if (prepend != null && !skipPrepend && !prepend.trim().isEmpty()) {
+                put(prepend, c.start, true);
+            }
+            String open = attr(c, "open");
+            if (open != null && !open.trim().isEmpty()) {
+                put(open, c.start, true);
+            }
+            int body = sb.length();
+            children(c);
+            if (sb.substring(body).trim().isEmpty()) {
+                // 내용이 없으면 iBatis 는 prepend·open·close 도 붙이지 않는다
+                sb.setLength(mark);
+                while (spans.size() > markSpans) {
+                    spans.remove(spans.size() - 1);
+                }
+                return;
+            }
+            String close = attr(c, "close");
+            if (close != null && !close.trim().isEmpty()) {
+                put(close, c.start, true);
+            }
+        }
+
+        /** 이은 문장의 (줄, 열) → 원문 위치 */
+        int source(int line, int col) {
+            int off = 0;
+            for (int l = 1; l < line; l++) {
+                int nl = sb.indexOf("\n", off);
+                if (nl < 0) {
+                    break;
+                }
+                off = nl + 1;
+            }
+            off += col - 1;
+            int best = -1;
+            for (int[] sp : spans) {
+                if (off >= sp[0] && off < sp[1]) {
+                    return sp[3] == 1 ? sp[2] : sp[2] + (off - sp[0]);
+                }
+                if (sp[1] <= off) {
+                    best = sp[3] == 1 ? sp[2] : sp[2] + (sp[1] - sp[0]) - 1;
+                }
+            }
+            return best < 0 ? 0 : best;
+        }
+    }
+
+    /** 문장을 이어 해석해 본다. 이을 수 없거나 토큰 오류(조각 검사에서 이미 알림)면 null */
+    private Probe probe(XNode stmt, Set<XNode> only) {
+        Probe pr = new Probe();
+        pr.only = only;
+        pr.children(stmt);
+        if (pr.fail) {
+            return null;
+        }
+        SqlTokenizer tz = new SqlTokenizer(pr.sb.toString());
+        List<SqlTokenizer.Token> toks = tz.run();
+        if (!tz.getIssues().isEmpty()) {
+            return null;
+        }
+        try {
+            SqlParser p = new SqlParser(toks);
+            List<SqlParser.Statement> sts = p.parseStatements();
+            pr.clean = !p.hasErrors() && sts.size() == 1 && sts.get(0).kind != SqlParser.StmtKind.RAW;
+            for (SqlTokenizer.Issue i : p.getIssues()) {
+                if (!i.warning) {
+                    int at = pr.source(i.line, i.col);
+                    pr.issue = new SqlTokenizer.Issue(lineOf(at), colOf(at), i.message, false);
+                    break;
+                }
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return pr;
     }
 
     /** 문장 태그 내용을 (태그를 걷어내고 동적 조건을 모두 참으로 보아) 하나의 SQL 로 이었을 때 오류 없이 해석되는지 */
@@ -1874,6 +2175,33 @@ public class IbatisFormatter {
             }
         }
         return null;
+    }
+
+    /**
+     * 같은 문서 안 statement/sql id 중복은 iBatis 가 읽을 때 실패하므로 오류,
+     * 이 입력 안에 없는 &lt;include refid&gt; 는 다른 파일에 있을 수 있어 경고.
+     */
+    private void checkIdsAndIncludes(XNode n, Map<String, XNode> seen) {
+        for (XNode c : n.children) {
+            if (c.kind != Kind.ELEMENT) {
+                continue;
+            }
+            String id = attr(c, "id");
+            if (id != null && STATEMENT_TAGS.contains(c.name) && !c.name.equals("selectKey")) {
+                XNode first = seen.get(id);
+                if (first != null) {
+                    err(c.start, "id '" + id + "' 가 두 번 있습니다 (먼저 쓴 곳: <" + first.name + "> Line " + lineOf(first.start)
+                            + ", Column " + colOf(first.start) + "). iBatis 가 읽을 때 오류가 납니다. id 를 서로 다르게 쓰세요.");
+                } else {
+                    seen.put(id, c);
+                }
+            }
+            if (c.name.equals("include") && attr(c, "refid") != null && findSqlDef(attr(c, "refid")) == null) {
+                warn(c.start, "<include refid=\"" + attr(c, "refid") + "\"/> 가 가리키는 <sql id=\"" + attr(c, "refid")
+                        + "\"> 가 이 입력 안에 없습니다. 다른 파일에 정의돼 있으면 무시하세요.");
+            }
+            checkIdsAndIncludes(c, seen);
+        }
     }
 
     private static void collectSql(XNode n, Map<String, XNode> out) {

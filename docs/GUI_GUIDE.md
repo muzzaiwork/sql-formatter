@@ -31,8 +31,8 @@ java -Dfile.encoding=UTF-8 -cp classes SqlMateGui
 | | **지우기** | 입력·로그·결과를 모두 비웁니다. |
 | 맨 위 둘째 줄 | **추적 컬럼** | 값의 출처를 따라가 볼 결과 컬럼 이름입니다. 쉼표로 여러 개를 넣을 수 있고, 비워 두면 추적하지 않습니다. 이 칸에서 Enter 를 누르면 바로 변환합니다. |
 | | **테이블 명세 편집…** | 테이블·컬럼 설명을 등록합니다. 괄호 안 숫자는 등록된 테이블 수와 컬럼 수입니다. |
-| | **테이블명에 스키마 붙이기(명세 기준)** | 명세에 스키마가 적힌 테이블은 정렬할 때 `TB_ACCT` → `BIZSB.TB_ACCT` 처럼 스키마를 붙입니다. 기본으로 켜져 있습니다. ([7-3](#7-3-스키마-지정과-스키마테이블명-정렬)) |
-| | **키워드 왼쪽 정렬** | 켜면(기본) `SELECT`·`FROM`·`WHERE`·`JOIN` 을 왼쪽 끝에 두고 내용은 같은 열(`FROM   TB_ACCT A`)에서 시작합니다. 끄면 키워드 끝을 맞추는 오른쪽 정렬(`  FROM TB_ACCT A`)입니다. |
+| | **테이블명에 스키마 붙이기(명세 기준)** | 명세에 스키마가 적힌 테이블은 정렬할 때 `TB_ITEM` → `MYAPP.TB_ITEM` 처럼 스키마를 붙입니다. 기본으로 켜져 있습니다. ([7-3](#7-3-스키마-지정과-스키마테이블명-정렬)) |
+| | **키워드 왼쪽 정렬** | 켜면(기본) `SELECT`·`FROM`·`WHERE`·`JOIN` 을 왼쪽 끝에 두고 내용은 같은 열(`FROM   TB_ITEM A`)에서 시작합니다. 끄면 키워드 끝을 맞추는 오른쪽 정렬(`  FROM TB_ITEM A`)입니다. |
 | | **주석은 항목 위 줄로** | 켜면(기본) SELECT 항목·조건·FROM 항목 앞뒤에 붙은 주석을 그 항목 바로 위 줄로 옮깁니다. ([3-1](#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)) |
 | | **긴 식 읽기 쉽게** | 켜면(기본) 짧은 스칼라 서브쿼리는 한 줄로 두고, 길어진 CASE·WHEN 조건은 읽기 쉽게 줄을 바꿉니다. ([3-1](#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)) |
 | 왼쪽 | **입력** | 쿼리를 붙여넣는 곳입니다. 왼쪽에 줄 번호가 있고 키워드에 색이 입혀집니다. |
@@ -86,27 +86,27 @@ ORDER BY A.EMP_NM
 ![iBatis 정렬](images/02_ibatis.png)
 
 ```xml
-<select id="selectAcctList" parameterClass="map" resultClass="hashmap">
+<select id="selectItemList" parameterClass="map" resultClass="hashmap">
     WITH
-    TX AS (
-        SELECT T.ACCT_NO
-             , SUM(T.TX_AMT) TX_SUM
-        FROM   TB_TX_HIST T
-        WHERE  T.TX_DT BETWEEN #fromDt# AND #toDt#
-           <isNotEmpty prepend="AND" property="txCd">
-               T.TX_CD = #txCd#
+    OD AS (
+        SELECT T.ITEM_NO
+             , SUM(T.OD_AMT) OD_SUM
+        FROM   TB_OD_HIST T
+        WHERE  T.OD_DT BETWEEN #fromDt# AND #toDt#
+           <isNotEmpty prepend="AND" property="odCd">
+               T.OD_CD = #odCd#
            </isNotEmpty>
-        GROUP BY T.ACCT_NO
+        GROUP BY T.ITEM_NO
     )
-    SELECT A.ACCT_NO
+    SELECT A.ITEM_NO
     ...
-    WHERE  A.BR_CD   = #brCd#
+    WHERE  A.SH_CD   = #shCd#
        <isNotEmpty prepend="AND" property="custNm">
            C.CUST_NM LIKE #custNm# || '%'
        </isNotEmpty>
        ...
        AND A.OPEN_DT <![CDATA[ <= ]]> #baseDt#
-    ORDER BY A.ACCT_NO
+    ORDER BY A.ITEM_NO
 </select>
 ```
 
@@ -141,36 +141,36 @@ SELECT CASE WHEN (SELECT INQR_DT FROM TEMP) <= SCH.GET_BIZDAY(SUBSTR((SELECT INQ
 
 주석을 옮기는 규칙
 - 대상: SELECT 항목, FROM/JOIN 항목, WHERE·ON·HAVING 의 `AND`/`OR` 조건, GROUP BY·ORDER BY·SET 항목.
-- 쉼표 뒤 주석(`, /* 심사방식 */ A.PRD_CD`), 항목 끝 주석(`A.CUST_NO -- 고객`), 막아 둔 옛 코드(`-- decode(...)`)가 모두 그 항목 위 줄로 갑니다. 첫 항목의 주석은 `SELECT` 위로, FROM 첫 테이블의 주석은 `FROM` 위로 갑니다. `INNER /* 주석 */ JOIN`, `JOIN /* 주석 */ 테이블` 처럼 조인 단어 사이 주석도 그 JOIN 위 줄로 갑니다.
+- 쉼표 뒤 주석(`, /* 처리방식 */ A.PRD_CD`), 항목 끝 주석(`A.CUST_NO -- 고객`), 막아 둔 옛 코드(`-- decode(...)`)가 모두 그 항목 위 줄로 갑니다. 첫 항목의 주석은 `SELECT` 위로, FROM 첫 테이블의 주석은 `FROM` 위로 갑니다. `INNER /* 주석 */ JOIN`, `JOIN /* 주석 */ 테이블` 처럼 조인 단어 사이 주석도 그 JOIN 위 줄로 갑니다.
 - 주석 내용과 순서는 그대로입니다. 위치만 바뀌고, 동일성 검증(주석 순서 포함)을 거칩니다.
 - 첫 조건(`WHERE` 바로 뒤)처럼 위로 올릴 자리가 없는 주석, 식 안쪽(함수 괄호 안) 주석, iBatis 태그와 맞붙은 주석은 그대로 둡니다.
 - 항목 안쪽(함수 괄호 안 등)에 주석이 있는 항목은 끝 주석(`MAX(/* 최근 */ B.VAL) AS VAL /* 값 */` 의 `/* 값 */`)도 그 자리에 둡니다. 위로 올리면 안쪽 주석보다 앞에 와서 주석 순서가 바뀌기 때문입니다.
-- 콤마를 줄 끝에 쓰는 쿼리(`'' AS COL01, /* 심사방식 */`)에서 콤마 뒤 줄 끝 주석은 **앞 항목**의 설명으로 봅니다. 그래서 그 주석은 앞 항목 위 줄(끄면 앞 항목 줄 끝)로 갑니다. 콤마가 줄 앞에 오는 쿼리(`, /* 심사방식 */ A.PRD_CD`)는 지금처럼 뒤 항목 설명입니다.
+- 콤마를 줄 끝에 쓰는 쿼리(`'' AS COL01, /* 처리방식 */`)에서 콤마 뒤 줄 끝 주석은 **앞 항목**의 설명으로 봅니다. 그래서 그 주석은 앞 항목 위 줄(끄면 앞 항목 줄 끝)로 갑니다. 콤마가 줄 앞에 오는 쿼리(`, /* 처리방식 */ A.PRD_CD`)는 지금처럼 뒤 항목 설명입니다.
 - iBatis 문장 중간에 막아 둔 XML 주석(`<!-- ,SUBSTR(...) AS NEXT_DT -->`)이 있어도 문장을 나누지 않고 한 문장으로 정렬합니다. 그래서 주석 앞뒤 SELECT 항목의 열이 맞고, 명세 설명도 FROM 의 테이블을 보고 답니다.
 - 명세 설명(`-- 상품코드`)은 항목 오른쪽 끝에 붙고, **같은 단위끼리 같은 열**로 맞춥니다. 단위는 SELECT 컬럼 목록, FROM·JOIN 절(테이블과 ON 조건), WHERE 절, GROUP BY·ORDER BY 절이고, 하위 쿼리는 그 안에서 따로 맞춥니다. 사이에 위로 올린 주석 줄이나 설명 없는 줄(CASE 등)이 있어도 같은 단위면 같은 열입니다. 100자보다 긴 줄만 열 맞춤에서 빼고 그 줄 끝에 붙입니다.
 
 예시 ([`sample/style_demo.sql`](../sample/style_demo.sql), 명세 [`sample/style_spec.csv`](../sample/style_spec.csv))
 ```sql
 SELECT ''          AS COL01
-       /* 심사방식 */
+       /* 처리방식 */
      , RQ.PRD_CD   AS COL02                                                    -- 상품코드
        /* 상품코드 */
-     , RQ.LOAN_DCD AS COL03                                                    -- 대출구분코드
-       /* 대출구분코드 */
+     , RQ.RESV_DCD AS COL03                                                    -- 예약구분코드
+       /* 예약구분코드 */
        -- decode(rq.rqst_path_cd, '03', '1', '2') as col04, /* 채널구분 */
      , DECODE(RQ.RQST_PATH_CD, '03', '1', '23', '1', '24', '3', '2') AS COL04  -- 신청경로코드
-       /* 20160106 채널구분 변경: 에이전트 실제 원장 생성시 (114) */
+       /* 20160106 채널구분 변경: 에이전트 실제 주문 생성시 (114) */
      , CASE WHEN RQ.RQST_PATH_CD = '114' THEN '4'
             WHEN BS.JOB_DCD = '02'       THEN '2'
             ELSE ''
        END AS COL05
        -- 고객
      , RQ.CUST_NO  AS COL06                                                    -- 고객번호
-FROM   TB_LOAN_RQST RQ          -- 대출 신청
+FROM   TB_RESV_RQST RQ          -- 예약 신청
 -- 기본정보
 JOIN   TB_CUST_BSIC BS          -- 고객 기본
     ON BS.CUST_NO = RQ.CUST_NO  -- 고객번호
-WHERE  RQ.LOAN_RQST_NO = :rqstNo  -- 대출신청번호
+WHERE  RQ.RESV_RQST_NO = :rqstNo  -- 예약신청번호
        /* 진행중만 */
    AND RQ.STTS_CD      <> '99'    -- 진행상태코드
 ```
@@ -200,20 +200,20 @@ WHERE  RQ.LOAN_RQST_NO = :rqstNo  -- 대출신청번호
 
 결과 컬럼 하나가 어디서 와서 어떻게 가공됐는지 따라가고, 그 값에 영향을 주는 부분만 남긴 **축약 쿼리**를 만들어 줍니다.
 
-1. **추적 컬럼** 칸에 결과 컬럼 이름(또는 별칭)을 적습니다. 예: `cust_grade`. 여러 개면 `cust_grade, tx_sum`처럼 씁니다.
+1. **추적 컬럼** 칸에 결과 컬럼 이름(또는 별칭)을 적습니다. 예: `cust_grade`. 여러 개면 `cust_grade, od_sum`처럼 씁니다.
 2. Ctrl+Enter를 누릅니다.
 
 ![컬럼 추적](images/04_trace.png)
 
 - **로그 칸**에 추적 결과가 나옵니다.
   - 추적 경로: 최종 결과에서 인라인 뷰·WITH절을 거쳐 원천 테이블까지 단계별로 보여 줍니다.
-  - 원천: 원래 값이 있는 테이블과 컬럼(예: `TB_TX_HIST.TX_AMT`)
+  - 원천: 원래 값이 있는 테이블과 컬럼(예: `TB_OD_HIST.OD_AMT`)
   - 가공 로직: NVL, CASE, 집계 등 값이 바뀌는 과정을 한국어로 설명합니다.
   - 영향 조건: 그 값과 결과 행에 영향을 주는 JOIN·WHERE·GROUP BY 조건
 - 아래 **컬럼 추적** 탭에 축약 쿼리가 나옵니다(탭 이름에 추적한 컬럼 수가 붙고, 변환하면 이 탭이 자동으로 열립니다). 위 결과 칸에는 전체 쿼리가 그대로 있습니다.
   - 추적한 컬럼과 상관없는 SELECT 컬럼, 쓰이지 않는 WITH 항목, 최종 ORDER BY를 뺀 완결된 쿼리입니다.
   - 행(건수)을 정하는 FROM·JOIN·WHERE·GROUP BY는 그대로 두므로, 그 컬럼의 값과 건수는 원본과 같습니다.
-  - iBatis 바인드 `#brCd#`, `$sortCol$`와 `&lt;` 같은 표기는 입력 그대로 둡니다.
+  - iBatis 바인드 `#shCd#`, `$sortCol$`와 `&lt;` 같은 표기는 입력 그대로 둡니다.
   - 무엇을 뺐는지는 쿼리 위의 `--` 주석에 적혀 있습니다.
   - iBatis 동적 조건은 모두 참, 즉 태그 안 내용이 모두 들어간 것으로 가정합니다.
 - 추적을 끝내려면 추적 컬럼 칸을 비우고 Ctrl+Enter를 누릅니다.
@@ -223,25 +223,25 @@ WHERE  RQ.LOAN_RQST_NO = :rqstNo  -- 대출신청번호
 -- 결과 컬럼 CUST_GRADE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 WITH
-TX AS (
-    SELECT T.ACCT_NO
-         , SUM(T.TX_AMT) TX_SUM
-    FROM   TB_TX_HIST T
-    WHERE  T.TX_DT BETWEEN #fromDt# AND #toDt#
-       AND T.TX_CD = #txCd#
-    GROUP BY T.ACCT_NO
+OD AS (
+    SELECT T.ITEM_NO
+         , SUM(T.OD_AMT) OD_SUM
+    FROM   TB_OD_HIST T
+    WHERE  T.OD_DT BETWEEN #fromDt# AND #toDt#
+       AND T.OD_CD = #odCd#
+    GROUP BY T.ITEM_NO
 )
-SELECT CASE WHEN NVL(TX.TX_SUM, 0) >= 1000000 THEN 'VIP'
+SELECT CASE WHEN NVL(OD.OD_SUM, 0) >= 1000000 THEN 'VIP'
             ELSE 'NORMAL'
        END CUST_GRADE
-FROM   TB_ACCT A
+FROM   TB_ITEM A
 JOIN   TB_CUST C
     ON C.CUST_NO = A.CUST_NO
-LEFT JOIN TX
-    ON TX.ACCT_NO = A.ACCT_NO
-WHERE  A.BR_CD   = #brCd#
+LEFT JOIN OD
+    ON OD.ITEM_NO = A.ITEM_NO
+WHERE  A.SH_CD   = #shCd#
    AND C.CUST_NM LIKE #custNm# || '%'
-   AND A.ACCT_NO IN (#acctNos#)
+   AND A.ITEM_NO IN (#itemNos#)
    AND A.OPEN_DT <= #baseDt#
 ```
 
@@ -260,12 +260,12 @@ SELECT가 길고 조인이 많아 한눈에 안 들어올 때 씁니다. 변환�
 ```
 ■ WITH BASE  (3행)  — FROM 2 · WHERE 조건 2
    FROM  C   CUST  기준
-         A   ACCT  조인   WHERE C.CUST_ID = A.CUST_ID
+         A   ITEM  조인   WHERE C.CUST_ID = A.CUST_ID
 ■ 메인 쿼리  (19행)  — FROM 4 · WHERE 조건 3
    FROM  B   BASE (WITH)   기준
-         F   TB_FEE        LEFT JOIN  ON F.ACCT_NO = B.ACCT_NO
+         F   TB_FEE        LEFT JOIN  ON F.ITEM_NO = B.ITEM_NO
    ...
-    └ SELECT 항목 LAST_TX 의 스칼라 서브쿼리  (25행)  — FROM 1 · WHERE 조건 1
+    └ SELECT 항목 LAST_OD 의 스칼라 서브쿼리  (25행)  — FROM 1 · WHERE 조건 1
     └ WHERE 의 EXISTS 서브쿼리  (40행)  — FROM 1 · WHERE 조건 1
 ```
 
@@ -295,57 +295,57 @@ SELECT 가 복잡해서 어디가 어디 안인지 헷갈릴 때 씁니다. 변�
 - 인라인 뷰, 스칼라 서브쿼리(`스칼라 서브쿼리 → 결과 컬럼`), WHERE 안의 `IN`·`EXISTS` 서브쿼리, WITH 절, UNION 갈래가 각각 하위 마디로 들어갑니다.
 - 조건은 한 줄에 하나씩 보여 주고, 서브쿼리는 `(SELECT …)` 로 줄여 적은 뒤 그 아래에 펼칩니다. 서브쿼리가 없는 조건 목록은 처음에 접혀 있습니다.
 - 마디를 **더블클릭**하면 포매팅 결과의 그 줄로 이동합니다(`메인 쿼리` 처럼 묶음 마디는 첫 하위 마디 줄로). **모두 펼치기** 는 전부 펼치고, **모두 접기** 는 문장 줄(메인 쿼리)만 남기고 접습니다. **조건만 접기** 는 처음 모양(조건 목록만 접힘)으로 돌립니다.
-- 명세가 있으면 테이블 옆에 테이블 설명(`-- 계좌 원장`)도 붙습니다.
+- 명세가 있으면 테이블 옆에 테이블 설명(`-- 상품 기본`)도 붙습니다.
 - iBatis 는 동적 조건이 모두 참이라고 가정하고 문장(`<select id=…>`)마다 트리를 만듭니다. 더블클릭 이동도 됩니다(`<include>` 조각은 그 태그 근처로 이동).
 
 예시 ([`sample/skeleton_demo.sql`](../sample/skeleton_demo.sql), 쿼리 트리 탭 내용을 글자로 옮김)
 ```text
 메인 쿼리
-├ SELECT DM_BAN_YN, TX_CNT  (2개)
-│  └ 스칼라 서브쿼리 → TX_CNT
+├ SELECT DM_BAN_YN, OD_CNT  (2개)
+│  └ 스칼라 서브쿼리 → OD_CNT
 │     ├ SELECT COUNT(*)
 │     ├ FROM
-│     │  └ TB_TX_HIST T
+│     │  └ TB_OD_HIST T
 │     └ WHERE  조건 1개
-│        └ T.ACCT_NO = A.ACCT_NO
+│        └ T.ITEM_NO = A.ITEM_NO
 ├ FROM
 │  ├ A  인라인 뷰
-│  │  ├ SELECT ACCT_NO, DM_BAN_YN  (2개)
+│  │  ├ SELECT ITEM_NO, DM_BAN_YN  (2개)
 │  │  ├ FROM
 │  │  │  ├ TB_CUST_INFO INFO
-│  │  │  └ LEFT OUTER JOIN TB_ACCT_BAL BAL  ON INFO.CUST_NO = BAL.CUST_NO
+│  │  │  └ LEFT OUTER JOIN TB_ITEM_STK STK  ON INFO.CUST_NO = STK.CUST_NO
 │  │  └ WHERE  조건 1개
-│  │     └ BAL.ACCT_NO = :acctNo
-│  └ LEFT OUTER JOIN B  인라인 뷰  ON A.ACCT_NO = B.ACCT_NO
-│     ├ SELECT ACCT_NO, RCVY_STTS_CD  (2개)
+│  │     └ STK.ITEM_NO = :itemNo
+│  └ LEFT OUTER JOIN B  인라인 뷰  ON A.ITEM_NO = B.ITEM_NO
+│     ├ SELECT ITEM_NO, PROC_STTS_CD  (2개)
 │     ├ FROM
-│     │  ├ TB_DEBT_RGLT DR
-│     │  └ INNER JOIN TB_CRDT_RCVY RC  ON (RC.CUST_NO = DR.CUST_NO AND RC.RGLT_SEQ = DR.RGLT_SEQ)
+│     │  ├ TB_ITEM_RTRN DR
+│     │  └ INNER JOIN TB_RTRN_PROC RC  ON (RC.CUST_NO = DR.CUST_NO AND RC.RTRN_SEQ = DR.RTRN_SEQ)
 │     └ WHERE  조건 3개
-│        ├ DR.ACCT_NO = :acctNo
-│        ├ DR.RGLT_DCD = '02'
-│        └ DR.RGLT_SEQ = (SELECT …)
+│        ├ DR.ITEM_NO = :itemNo
+│        ├ DR.RTRN_DCD = '02'
+│        └ DR.RTRN_SEQ = (SELECT …)
 │           └ 서브쿼리
-│              ├ SELECT MAX(X.RGLT_SEQ)
+│              ├ SELECT MAX(X.RTRN_SEQ)
 │              ├ FROM
-│              │  └ TB_DEBT_RGLT X
+│              │  └ TB_ITEM_RTRN X
 │              └ WHERE  조건 2개
 │                 ├ X.CUST_NO = DR.CUST_NO
-│                 └ X.ACCT_NO = DR.ACCT_NO
+│                 └ X.ITEM_NO = DR.ITEM_NO
 └ WHERE  조건 1개
    └ EXISTS (SELECT …)
       └ EXISTS 서브쿼리
          ├ SELECT 1
          ├ FROM
-         │  └ TB_ACCT C
+         │  └ TB_ITEM C
          └ WHERE  조건 2개
-            ├ C.ACCT_NO = A.ACCT_NO
+            ├ C.ITEM_NO = A.ITEM_NO
             └ C.STAT_CD = '01'
 ```
 
 ## 7. 테이블 명세 (정렬 결과에 컬럼 설명 달기)
 
-명세를 등록해 두면 정렬 결과에서 테이블·컬럼 옆에 `-- 설명` 주석이 붙고, 컬럼 추적 설명에도 `거래금액(TX_AMT)`처럼 쓰입니다.
+명세를 등록해 두면 정렬 결과에서 테이블·컬럼 옆에 `-- 설명` 주석이 붙고, 컬럼 추적 설명에도 `주문금액(OD_AMT)`처럼 쓰입니다.
 
 ![명세가 적용된 결과](images/07_spec_result.png)
 
@@ -369,9 +369,9 @@ SELECT 가 복잡해서 어디가 어디 안인지 헷갈릴 때 씁니다. 변�
 
 ![명세 검색](images/16_spec_search.png)
 
-- 검색칸(①)에 적으면 0.2초 뒤 바로 걸러집니다. 대소문자는 가리지 않고, 글자 일부만 적어도 됩니다(`acct` → `TB_ACCT`, `ACCT_NO`).
+- 검색칸(①)에 적으면 0.2초 뒤 바로 걸러집니다. 대소문자는 가리지 않고, 글자 일부만 적어도 됩니다(`item` → `TB_ITEM`, `ITEM_NO`).
 - 왼쪽 표에는 테이블 자체(이름·스키마·설명)나 컬럼 중 하나라도 걸린 테이블만 남습니다. 오른쪽 표에는 걸린 컬럼만 보입니다. 테이블 이름·설명으로 걸린 테이블은 컬럼을 모두 보여 줍니다.
-- 낱말을 띄어 쓰면 **모두 포함**한 것만 찾습니다. `CTMT 계좌번호` 는 이름에 CTMT 가 들어간 테이블의, 설명이 계좌번호인 컬럼을 찾습니다. `BIZSB` 처럼 스키마로도 찾을 수 있습니다.
+- 낱말을 띄어 쓰면 **모두 포함**한 것만 찾습니다. `CTMT 상품번호` 는 이름에 CTMT 가 들어간 테이블의, 설명이 상품번호인 컬럼을 찾습니다. `MYAPP` 처럼 스키마로도 찾을 수 있습니다.
 - 아래 상태줄(②)에 일치한 테이블·컬럼 수가 나오고, 오른쪽 제목에 `컬럼 5개 중 검색 일치 1개` 처럼 나옵니다.
 - **Enter** 는 결과 표로 이동, **Esc** 는 검색을 지워 전체를 다시 보여 줍니다. 검색 중에 테이블·컬럼을 추가하면 새 줄이 보이도록 검색을 지웁니다.
 - 검색은 보이는 줄만 거릅니다. 정렬에 쓰는 명세는 그대로 전체입니다.
@@ -383,11 +383,11 @@ DB 도구에서 아래를 조회하고, 결과 그리드를 Ctrl+A → Ctrl+C로
 ```sql
 SELECT TABLE_NAME, NULL AS COLUMN_NAME, COMMENTS     -- 테이블 설명
   FROM ALL_TAB_COMMENTS
- WHERE OWNER = 'BIZSB'            -- 실제 스키마로 바꾸세요
+ WHERE OWNER = 'MYAPP'            -- 실제 스키마로 바꾸세요
 UNION ALL
 SELECT TABLE_NAME, COLUMN_NAME, COMMENTS             -- 컬럼 설명
   FROM ALL_COL_COMMENTS
- WHERE OWNER = 'BIZSB'
+ WHERE OWNER = 'MYAPP'
  ORDER BY 1, 2 NULLS FIRST;
 ```
 
@@ -401,22 +401,22 @@ SELECT TABLE_NAME, COLUMN_NAME, COMMENTS             -- 컬럼 설명
 
 - 어느 열이 테이블명·컬럼명·설명이고 첫 줄이 제목줄인지는 자동으로 맞춰 놓습니다. 제목줄 없이 데이터만 복사해도 됩니다(틀리면 **첫 줄은 제목줄(건너뜀)** 체크로 바꿈). 미리보기로 확인하고 **적용**(Enter)을 누르면 됩니다.
 - 열이 잘못 잡혔으면 아래 콤보박스에서 바꿉니다.
-- 엑셀 명세서(`No / 컬럼ID / 컬럼명 / 타입` 등), 쉼표 구분, 공백 구분, `TB_ACCT.ACCT_NO 계좌번호` 형식도 됩니다.
+- 엑셀 명세서(`No / 컬럼ID / 컬럼명 / 타입` 등), 쉼표 구분, 공백 구분, `TB_ITEM.ITEM_NO 상품번호` 형식도 됩니다.
 - 테이블명 열이 있으면 테이블도 자동으로 등록됩니다. 없으면 왼쪽에서 고른 테이블에 들어갑니다.
 - 설명이 빈 값, `(null)`, `{null}`이면 설명 없이 등록됩니다.
 - 같은 컬럼을 다시 붙여넣으면 행이 늘지 않고 설명만 바뀝니다.
-- 컬럼명이 빈 줄은 테이블 설명으로 들어갑니다(왼쪽 표의 **테이블 설명** 칸). 정렬할 때 `FROM TB_ACCT -- 계좌 원장` 처럼 주석으로 붙습니다.
+- 컬럼명이 빈 줄은 테이블 설명으로 들어갑니다(왼쪽 표의 **테이블 설명** 칸). 정렬할 때 `FROM TB_ITEM -- 상품 기본` 처럼 주석으로 붙습니다.
 
 ### 7-3. 스키마 지정과 스키마.테이블명 정렬
 
 명세의 테이블에 스키마(OWNER)를 적어 두면, 정렬할 때 쿼리의 테이블명 앞에 스키마를 붙여 줍니다.
 
 - **스키마를 넣는 방법**
-  - 붙여넣기 창의 **스키마(OWNER)** 칸에 `BIZSB` 를 적으면 조회 쿼리가 `OWNER || '.' || TABLE_NAME` 으로 바뀌어, 결과를 붙여넣을 때 스키마까지 함께 들어갑니다.
+  - 붙여넣기 창의 **스키마(OWNER)** 칸에 `MYAPP` 를 적으면 조회 쿼리가 `OWNER || '.' || TABLE_NAME` 으로 바뀌어, 결과를 붙여넣을 때 스키마까지 함께 들어갑니다.
   - 이미 등록한 테이블은 왼쪽 표의 **스키마** 칸을 더블클릭해 적습니다.
-  - 명세 파일에서는 테이블 칸에 `BIZSB.TB_ACCT` 처럼 적습니다.
-- **정렬할 때**: 맨 위 **테이블명에 스키마 붙이기(명세 기준)** 가 켜져 있으면 FROM·JOIN·INTO·UPDATE·MERGE USING 자리의 `TB_ACCT` 를 `BIZSB.TB_ACCT` 로 바꿔 정렬합니다. 로그 칸에 `스키마 붙임(명세 기준): TB_ACCT → BIZSB.TB_ACCT` 처럼 무엇을 바꿨는지 나옵니다(위 7장 첫 그림).
-- 바꾸지 않는 것: WITH 이름, 이미 스키마가 붙은 테이블, 명세에 스키마가 없는 테이블, `EXTRACT(YEAR FROM dt)` 같은 함수 안의 FROM, `TB_ACCT.ACCT_NO` 처럼 컬럼 앞에 붙은 테이블명.
+  - 명세 파일에서는 테이블 칸에 `MYAPP.TB_ITEM` 처럼 적습니다.
+- **정렬할 때**: 맨 위 **테이블명에 스키마 붙이기(명세 기준)** 가 켜져 있으면 FROM·JOIN·INTO·UPDATE·MERGE USING 자리의 `TB_ITEM` 를 `MYAPP.TB_ITEM` 로 바꿔 정렬합니다. 로그 칸에 `스키마 붙임(명세 기준): TB_ITEM → MYAPP.TB_ITEM` 처럼 무엇을 바꿨는지 나옵니다(위 7장 첫 그림).
+- 바꾸지 않는 것: WITH 이름, 이미 스키마가 붙은 테이블, 명세에 스키마가 없는 테이블, `EXTRACT(YEAR FROM dt)` 같은 함수 안의 FROM, `TB_ITEM.ITEM_NO` 처럼 컬럼 앞에 붙은 테이블명.
 - 스키마를 붙인 결과가 해석·검증에 실패하면 원본 그대로 정렬하고 경고합니다. 원본 쿼리에 오류가 있으면 스키마를 붙이지 않습니다.
 - 끄면 지금까지처럼 테이블명을 그대로 둡니다.
 

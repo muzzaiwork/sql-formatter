@@ -50,7 +50,7 @@ public class EngineTest {
         check("iBatis \uD310\uBCC4/\uCD94\uC801", rep.ibatis && rep.verified && rep.text.contains("\uC6D0\uCC9C: T.X"));
         System.out.println(rep.text);
 
-        // iBatis: isEmpty/isNotEmpty 가 나란히 있으면 축약 쿼리에는 값이 있는 쪽만 들어간다 (둘 다 넣으면 "#minBal# 0")
+        // iBatis: isEmpty/isNotEmpty 가 나란히 있으면 축약 쿼리에는 값이 있는 쪽만 들어간다 (둘 다 넣으면 "#minStk# 0")
         rep = SqlMateEngine.process("<select id=\"y\">select v.amt, v.nm from tb_v v where v.amt &gt; "
                 + "<isNotEmpty property=\"m\">#m#</isNotEmpty><isEmpty property=\"m\">0</isEmpty></select>",
                 null, java.util.Arrays.asList("amt"));
@@ -64,22 +64,22 @@ public class EngineTest {
         check("iBatis isEqual \uC815\uB82C \uC120\uD0DD", !rep.traceExtracts.isEmpty());
 
         // 명세의 스키마를 테이블명 앞에 붙여 정렬 (WITH 이름·이미 붙은 스키마·함수 안 FROM 은 그대로)
-        TableSpec sspec = TableSpec.fromString("BIZSB.TB_ACCT\t\t\uacc4\uc88c\nBIZSB.TB_CUST\t\t\n");
-        rep = SqlMateEngine.process("with tb_cust as (select * from tb_acct) select extract(year from d) y from tb_cust c join bizsb.tb_acct a on 1 = 1",
+        TableSpec sspec = TableSpec.fromString("MYAPP.TB_ITEM\t\t\uc0c1\ud488\nMYAPP.TB_CUST\t\t\n");
+        rep = SqlMateEngine.process("with tb_cust as (select * from tb_item) select extract(year from d) y from tb_cust c join myapp.tb_item a on 1 = 1",
                 sspec, null, true);
-        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc774\uae30", rep.verified && rep.formatted.contains("FROM BIZSB.TB_ACCT  -- ")
-                && rep.formatted.contains("FROM TB_CUST C") && rep.formatted.contains("JOIN BIZSB.TB_ACCT A") && !rep.formatted.contains("BIZSB.BIZSB")
-                && rep.log.contains("TB_ACCT \u2192 BIZSB.TB_ACCT"));
-        rep = SqlMateEngine.process("<select id=\"q\">select a.x from tb_acct a <isNotEmpty prepend=\"where\" property=\"p\">a.k in (select k from tb_cust)</isNotEmpty></select>",
+        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc774\uae30", rep.verified && rep.formatted.contains("FROM MYAPP.TB_ITEM  -- ")
+                && rep.formatted.contains("FROM TB_CUST C") && rep.formatted.contains("JOIN MYAPP.TB_ITEM A") && !rep.formatted.contains("MYAPP.MYAPP")
+                && rep.log.contains("TB_ITEM \u2192 MYAPP.TB_ITEM"));
+        rep = SqlMateEngine.process("<select id=\"q\">select a.x from tb_item a <isNotEmpty prepend=\"where\" property=\"p\">a.k in (select k from tb_cust)</isNotEmpty></select>",
                 sspec, null, true);
-        check("iBatis \uc2a4\ud0a4\ub9c8 \ubd99\uc774\uae30", rep.verified && rep.formatted.contains("FROM BIZSB.TB_ACCT A") && rep.formatted.contains("FROM BIZSB.TB_CUST)"));
-        rep = SqlMateEngine.process("select a.x from tb_acct a", sspec, null, false);
-        check("\uc2a4\ud0a4\ub9c8 \ub044\uba74 \uadf8\ub300\ub85c", rep.formatted.contains("FROM TB_ACCT A"));
+        check("iBatis \uc2a4\ud0a4\ub9c8 \ubd99\uc774\uae30", rep.verified && rep.formatted.contains("FROM MYAPP.TB_ITEM A") && rep.formatted.contains("FROM MYAPP.TB_CUST)"));
+        rep = SqlMateEngine.process("select a.x from tb_item a", sspec, null, false);
+        check("\uc2a4\ud0a4\ub9c8 \ub044\uba74 \uadf8\ub300\ub85c", rep.formatted.contains("FROM TB_ITEM A"));
 
         // 스키마를 붙여도 경고 위치는 사용자가 넣은 원문 기준
-        rep = SqlMateEngine.process("select a.x\nfrom tb_acct a, tb_etc e", sspec, null, true);
-        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc778 \ub4a4 \uacbd\uace0 \uc704\uce58\ub294 \uc6d0\ubb38 \uae30\uc900", rep.verified && rep.formatted.contains("BIZSB.TB_ACCT")
-                && rep.log.contains("Line 2, Column 17") && !rep.log.contains("bizsb.tb_acct"));
+        rep = SqlMateEngine.process("select a.x\nfrom tb_item a, tb_etc e", sspec, null, true);
+        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc778 \ub4a4 \uacbd\uace0 \uc704\uce58\ub294 \uc6d0\ubb38 \uae30\uc900", rep.verified && rep.formatted.contains("MYAPP.TB_ITEM")
+                && rep.log.contains("Line 2, Column 17") && !rep.log.contains("myapp.tb_item"));
 
         // iBatis 쿼리 트리도 정렬 결과 행 번호를 가진다 (prepend 로 붙는 AND 는 건너뛰고 짝짓기)
         rep = SqlMateEngine.process("<select id=\"q\">\nselect a.x from ta a where a.k = 1\n"
@@ -106,6 +106,10 @@ public class EngineTest {
         check("\uc624\ub958 \uce60\ud558\uae30: >= \ub450 \uae00\uc790", SqlMateGui.highlightEnd(hs, ge) == ge + 2);
         int lp = hs.indexOf('(');
         check("\uc624\ub958 \uce60\ud558\uae30: \uad04\ud638\ub294 \ud55c \uae00\uc790", SqlMateGui.highlightEnd(hs, lp) == lp + 1);
+        String bs = "select a from t where x = #userId and y = 1";
+        check("오류 칠하기: 닫히지 않은 바인드 변수는 이름까지", SqlMateGui.highlightEnd(bs, bs.indexOf('#')) == bs.indexOf('#') + "#userId".length());
+        String cs = "<![CDATA[ a < 1";
+        check("오류 칠하기: CDATA 시작 표시 통째로", SqlMateGui.highlightEnd(cs, 0) == 9);
         int id = hs.indexOf("emp_id");
         check("\uc624\ub958 \uce60\ud558\uae30: \uc2dd\ubcc4\uc790 \uadf8\ub300\ub85c", SqlMateGui.highlightEnd(hs, id) == id + "emp_id".length());
         // 점으로 이은 이름은 통째로, iBatis 태그는 태그 이름까지
@@ -252,8 +256,8 @@ public class EngineTest {
         check("한 줄 CDATA+명세 문맥 정렬", rep.verified && rep.formatted.contains("       AND <![CDATA[ A.REG_DT <= #dt# ]]>  -- 등록일\n       AND A.NM     = #nm#   -- 이름\n"));
 
         // [우선순위 1] 문장 끝 include 는 따로 줄, 줄 중간 include 는 그대로
-        rep = SqlMateEngine.process("<select id=\"p\">\nselect acct_no from tb_acct where st = 'Y'\norder by acct_no\n<include refid=\"pagingTail\"/>\n</select>", null, null, false);
-        check("문장 끝 include 따로 줄", rep.verified && rep.formatted.contains("     ORDER BY ACCT_NO\n     <include refid=\"pagingTail\"/>\n"));
+        rep = SqlMateEngine.process("<select id=\"p\">\nselect item_no from tb_item where st = 'Y'\norder by item_no\n<include refid=\"pagingTail\"/>\n</select>", null, null, false);
+        check("문장 끝 include 따로 줄", rep.verified && rep.formatted.contains("     ORDER BY ITEM_NO\n     <include refid=\"pagingTail\"/>\n"));
 
         // [우선순위 2] 스칼라 서브쿼리 안 조건은 행을 거르지 않는다고 설명
         java.util.List<String> tm = new ArrayList<String>();
@@ -271,7 +275,7 @@ public class EngineTest {
         check("일반 SQL 명세 & 그대로", rep.verified && rep.formatted.contains("A.NM  -- R&D 이름") && rep.formatted.contains("-- 고객<VIP>"));
 
         // [우선순위 4, C12] iBatis 태그가 있어도 WITH 블록 사이·UNION 앞뒤 빈 줄 유지, 닫는 태그는 빈 줄 위
-        rep = SqlMateEngine.process("<select id=\"u\">\nwith t as (select id from cust where 1=1 <isNotEmpty property=\"x\" prepend=\"and\">x = #x#</isNotEmpty>), u as (select id from ord)\n"
+        rep = SqlMateEngine.process("<select id=\"u\">\nwith t as (select id, y from cust where 1=1 <isNotEmpty property=\"x\" prepend=\"and\">x = #x#</isNotEmpty>), u as (select id from ord)\n"
                 + "select t.id from t, u where t.id = u.id <isNotEmpty property=\"y\" prepend=\"and\">t.y = #y#</isNotEmpty>\nunion all\nselect id from z\n</select>", null, null, false);
         check("C12 WITH·UNION 빈 줄", rep.verified && rep.formatted.contains("    ),\n\n    U AS (") && rep.formatted.contains("    )\n\n    SELECT T.ID")
                 && rep.formatted.contains("       </isNotEmpty>\n\n    UNION ALL\n\n    SELECT ID\n"));

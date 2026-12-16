@@ -21,7 +21,7 @@
 | 4 | 추적 컬럼이 스칼라 서브쿼리 | `last_login` |
 | 5 | CASE 가 WITH 두 개의 값을 섞어 쓰는 경우 + CASE 중간의 동적 조건 | `grade` |
 | 6 | 3단 중첩 인라인 뷰 + 단계마다 이름이 바뀌는 계산 | `final_amt` |
-| 7 | `T.*` 를 꺼내는 인라인 뷰 + `isNotEmpty`/`isEmpty` 짝 | `bal_amt` |
+| 7 | `T.*` 를 꺼내는 인라인 뷰 + `isNotEmpty`/`isEmpty` 짝 | `stk_amt` |
 | 8 | GROUP BY + 동적 HAVING | `cnt` |
 | 9 | 최종 SELECT 가 DISTINCT | `br_nm` |
 | 10 | INSERT ... SELECT 에서 INSERT 컬럼 이름으로 추적 | `tot` |
@@ -37,25 +37,25 @@
 ```xml
 <select id="selFeeSummary" parameterClass="map" resultClass="hashmap">
 with fee as (
-  select f.acct_no, sum(f.fee_amt) tot_fee, max(f.fee_dt) last_fee_dt, count(*) fee_cnt
+  select f.item_no, sum(f.fee_amt) tot_fee, max(f.fee_dt) last_fee_dt, count(*) fee_cnt
     from tb_fee f
    where f.fee_dt between #fromDt# and #toDt#
    <isNotEmpty prepend="and" property="feeCd">f.fee_cd = #feeCd#</isNotEmpty>
-   group by f.acct_no
-), tx as (
-  select t.acct_no, sum(t.tx_amt) tx_amt from tb_tx_hist t where t.tx_dt = #baseDt# group by t.acct_no
+   group by f.item_no
+), od as (
+  select t.item_no, sum(t.od_amt) od_amt from tb_od_hist t where t.od_dt = #baseDt# group by t.item_no
 ), cust as (
   select c.cust_no, c.cust_nm, c.tel_no, c.email from tb_cust c where c.use_yn = 'Y'
 )
-select a.acct_no, cu.cust_nm, cu.tel_no, cu.email, nvl(fee.tot_fee, 0) tot_fee, fee.last_fee_dt, fee.fee_cnt, nvl(tx.tx_amt, 0) tx_amt
-  from tb_acct a
+select a.item_no, cu.cust_nm, cu.tel_no, cu.email, nvl(fee.tot_fee, 0) tot_fee, fee.last_fee_dt, fee.fee_cnt, nvl(od.od_amt, 0) od_amt
+  from tb_item a
   join cust cu on cu.cust_no = a.cust_no
-  left join fee on fee.acct_no = a.acct_no
-  left join tx on tx.acct_no = a.acct_no
- where a.br_cd = #brCd#
+  left join fee on fee.item_no = a.item_no
+  left join od on od.item_no = a.item_no
+ where a.sh_cd = #shCd#
  <isNotEmpty prepend="and" property="custNm">cu.cust_nm like #custNm# || '%'</isNotEmpty>
  <isEqual prepend="and" property="onlyFee" compareValue="Y">fee.tot_fee &gt; 0</isEqual>
- order by a.acct_no
+ order by a.item_no
 </select>
 ```
 
@@ -65,15 +65,15 @@ select a.acct_no, cu.cust_nm, cu.tel_no, cu.email, nvl(fee.tot_fee, 0) tot_fee, 
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 TOT_FEE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다(아래 LEFT JOIN 은 예외).
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
--- 결과에 쓰이지 않고 행 수도 바꾸지 않는 LEFT JOIN 은 뺐습니다: LEFT JOIN TX (조인 키로 한 건만 나오는 인라인 뷰·WITH: GROUP BY 키 또는 DISTINCT 가 ON 조건과 같거나, 집계로 한 건).
+-- 결과에 쓰이지 않고 행 수도 바꾸지 않는 LEFT JOIN 은 뺐습니다: LEFT JOIN OD (조인 키로 한 건만 나오는 인라인 뷰·WITH: GROUP BY 키 또는 DISTINCT 가 ON 조건과 같거나, 집계로 한 건).
 WITH
 FEE AS (
-    SELECT F.ACCT_NO
+    SELECT F.ITEM_NO
          , SUM(F.FEE_AMT) TOT_FEE
     FROM   TB_FEE F
     WHERE  F.FEE_DT BETWEEN #fromDt# AND #toDt#
        AND F.FEE_CD = #feeCd#
-    GROUP BY F.ACCT_NO
+    GROUP BY F.ITEM_NO
 ),
 
 CUST AS (
@@ -84,19 +84,19 @@ CUST AS (
 )
 
 SELECT NVL(FEE.TOT_FEE, 0) TOT_FEE
-FROM   TB_ACCT A
+FROM   TB_ITEM A
 JOIN   CUST CU
     ON CU.CUST_NO = A.CUST_NO
 LEFT JOIN FEE
-    ON FEE.ACCT_NO = A.ACCT_NO
-WHERE  A.BR_CD     = #brCd#
+    ON FEE.ITEM_NO = A.ITEM_NO
+WHERE  A.SH_CD     = #shCd#
    AND CU.CUST_NM  LIKE #custNm# || '%'
    AND FEE.TOT_FEE &gt; 0
 ```
 
 볼 점
-- `FEE` 는 `TOT_FEE` 를 만드는 `SUM(F.FEE_AMT)` 와 조인 키 `ACCT_NO` 만 남습니다. 쓰지 않는 `LAST_FEE_DT`·`FEE_CNT` 는 빠집니다.
-- `TX` 는 `ACCT_NO` 로 GROUP BY 한 WITH 라 계좌마다 많아야 한 건만 붙고 `TOT_FEE` 에도 안 쓰여서, LEFT JOIN 과 WITH 항목째 빠집니다.
+- `FEE` 는 `TOT_FEE` 를 만드는 `SUM(F.FEE_AMT)` 와 조인 키 `ITEM_NO` 만 남습니다. 쓰지 않는 `LAST_FEE_DT`·`FEE_CNT` 는 빠집니다.
+- `OD` 는 `ITEM_NO` 로 GROUP BY 한 WITH 라 상품마다 많아야 한 건만 붙고 `TOT_FEE` 에도 안 쓰여서, LEFT JOIN 과 WITH 항목째 빠집니다.
 - `CUST` 는 INNER JOIN 이라 행을 거를 수 있어 남고, WHERE 에 쓰인 `CUST_NM` 도 남습니다.
 - `<isNotEmpty>`·`<isEqual>` 안의 조건은 모두 들어간 것으로 펼칩니다. 최종 ORDER BY 는 값과 무관해서 빠집니다.
 
@@ -115,10 +115,10 @@ select c.cust_no, c.cust_nm, c.birth_dt, g.cd_nm grade_nm, b.br_nm
   from tb_cust c, tb_code g, tb_branch b
  where c.grade_cd = g.cd(+)
    and g.grp_cd(+) = 'GRADE'
-   and c.br_cd = b.br_cd
+   and c.sh_cd = b.sh_cd
  <dynamic>
    <isNotEmpty prepend="and" property="custNm">c.cust_nm like '%' || #custNm# || '%'</isNotEmpty>
-   <isNotEmpty prepend="and" property="brCds">c.br_cd in <iterate property="brCds" open="(" close=")" conjunction=",">#brCds[]#</iterate></isNotEmpty>
+   <isNotEmpty prepend="and" property="brCds">c.sh_cd in <iterate property="brCds" open="(" close=")" conjunction=",">#brCds[]#</iterate></isNotEmpty>
  </dynamic>
  order by $sortCol$ $sortDir$
 <include refid="pagingTail"/>
@@ -146,9 +146,9 @@ FROM   (SELECT ROWNUM RNUM
                      , TB_BRANCH B
                 WHERE  C.GRADE_CD  = G.CD(+)
                    AND G.GRP_CD(+) = 'GRADE'
-                   AND C.BR_CD     = B.BR_CD
+                   AND C.SH_CD     = B.SH_CD
                    AND C.CUST_NM   LIKE '%' || #custNm# || '%'
-                   AND C.BR_CD     IN (#brCds[]#)
+                   AND C.SH_CD     IN (#brCds[]#)
                 ORDER BY $sortCol$ $sortDir$) PG
         WHERE  ROWNUM &lt;= #endRow#)
 WHERE  RNUM &gt;= #startRow#
@@ -165,16 +165,16 @@ WHERE  RNUM &gt;= #startRow#
 
 입력
 ```xml
-<select id="selTxUnion" parameterClass="map" resultClass="hashmap">
-select 'DEP' gb, d.acct_no, d.dep_amt amt, d.dep_dt dt, d.memo from tb_deposit d
- where d.dep_dt = #baseDt#
- <isNotEmpty prepend="and" property="acctNo">d.acct_no = #acctNo#</isNotEmpty>
+<select id="selOdUnion" parameterClass="map" resultClass="hashmap">
+select 'RCV' gb, d.item_no, d.rcv_amt amt, d.rcv_dt dt, d.memo from tb_receipt d
+ where d.rcv_dt = #baseDt#
+ <isNotEmpty prepend="and" property="itemNo">d.item_no = #itemNo#</isNotEmpty>
 union all
-select 'WDR', w.acct_no, -w.wdr_amt, w.wdr_dt, w.memo from tb_withdraw w
- where w.wdr_dt = #baseDt#
- <isNotEmpty prepend="and" property="acctNo">w.acct_no = #acctNo#</isNotEmpty>
+select 'SHP', w.item_no, -w.shp_amt, w.shp_dt, w.memo from tb_shipment w
+ where w.shp_dt = #baseDt#
+ <isNotEmpty prepend="and" property="itemNo">w.item_no = #itemNo#</isNotEmpty>
 union all
-select 'FEE', f.acct_no, -f.fee_amt, f.fee_dt, null from tb_fee f
+select 'FEE', f.item_no, -f.fee_amt, f.fee_dt, null from tb_fee f
  where f.fee_dt = #baseDt# and f.fee_cd in ('01', '02')
 </select>
 ```
@@ -184,17 +184,17 @@ select 'FEE', f.acct_no, -f.fee_amt, f.fee_dt, null from tb_fee f
 -- 추적 컬럼: AMT
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
-SELECT D.DEP_AMT AMT
-FROM   TB_DEPOSIT D
-WHERE  D.DEP_DT  = #baseDt#
-   AND D.ACCT_NO = #acctNo#
+SELECT D.RCV_AMT AMT
+FROM   TB_RECEIPT D
+WHERE  D.RCV_DT  = #baseDt#
+   AND D.ITEM_NO = #itemNo#
 
 UNION ALL
 
-SELECT -W.WDR_AMT
-FROM   TB_WITHDRAW W
-WHERE  W.WDR_DT  = #baseDt#
-   AND W.ACCT_NO = #acctNo#
+SELECT -W.SHP_AMT
+FROM   TB_SHIPMENT W
+WHERE  W.SHP_DT  = #baseDt#
+   AND W.ITEM_NO = #itemNo#
 
 UNION ALL
 
@@ -205,7 +205,7 @@ WHERE  F.FEE_DT = #baseDt#
 ```
 
 볼 점
-- 세 갈래 모두에서 `AMT` 자리 항목만 남습니다(`-W.WDR_AMT`, `-F.FEE_AMT` 처럼 별칭이 없어도 위치로 짝지음).
+- 세 갈래 모두에서 `AMT` 자리 항목만 남습니다(`-W.SHP_AMT`, `-F.FEE_AMT` 처럼 별칭이 없어도 위치로 짝지음).
 - 갈래마다 WHERE 는 그대로 남아 각 갈래의 건수가 원본과 같습니다.
 
 ## 4. 추적 컬럼이 스칼라 서브쿼리
@@ -218,7 +218,7 @@ WHERE  F.FEE_DT = #baseDt#
 select c.cust_no, c.cust_nm,
        (select max(l.login_dt) from tb_login_hist l where l.cust_no = c.cust_no
         <isNotEmpty prepend="and" property="chnl">l.chnl_cd = #chnl#</isNotEmpty>) last_login,
-       (select count(*) from tb_acct a where a.cust_no = c.cust_no) acct_cnt,
+       (select count(*) from tb_item a where a.cust_no = c.cust_no) item_cnt,
        d.addr1 || ' ' || d.addr2 addr
   from tb_cust c
   left join tb_cust_addr d on d.cust_no = c.cust_no and d.addr_gb = 'HOME'
@@ -243,7 +243,7 @@ WHERE  C.CUST_NO = #custNo#
 ```
 
 볼 점
-- `LAST_LOGIN` 스칼라 서브쿼리와 그 안의 동적 조건만 남고, 다른 스칼라 서브쿼리(`ACCT_CNT`)와 `ADDR` 은 빠집니다.
+- `LAST_LOGIN` 스칼라 서브쿼리와 그 안의 동적 조건만 남고, 다른 스칼라 서브쿼리(`ITEM_CNT`)와 `ADDR` 은 빠집니다.
 - `LEFT JOIN TB_CUST_ADDR` 는 주소가 여러 건이면 행이 늘어날 수 있어 남깁니다.
 
 ## 5. CASE 가 WITH 두 개의 값을 섞어 쓰는 경우 + CASE 중간의 동적 조건
@@ -253,20 +253,20 @@ WHERE  C.CUST_NO = #custNo#
 입력
 ```xml
 <select id="selGrade" parameterClass="map" resultClass="hashmap">
-with bal as (
-  select b.cust_no, sum(b.bal_amt) bal_sum, avg(b.bal_amt) bal_avg from tb_acct_bal b where b.base_dt = #baseDt# group by b.cust_no
-), tx as (
-  select t.cust_no, count(*) tx_cnt, sum(t.tx_amt) tx_sum from tb_tx_hist t
-   where t.tx_dt between #fromDt# and #toDt#
+with stk as (
+  select b.cust_no, sum(b.stk_amt) stk_sum, avg(b.stk_amt) stk_avg from tb_item_stk b where b.base_dt = #baseDt# group by b.cust_no
+), od as (
+  select t.cust_no, count(*) od_cnt, sum(t.od_amt) od_sum from tb_od_hist t
+   where t.od_dt between #fromDt# and #toDt#
    group by t.cust_no
 )
-select c.cust_no, c.cust_nm, bal.bal_avg, tx.tx_sum,
-       case when bal.bal_sum &gt;= 100000000 and tx.tx_cnt &gt;= 10 then 'VVIP'
-            when bal.bal_sum &gt;= 10000000 <isEqual property="useTx" compareValue="Y">or tx.tx_cnt &gt;= 30</isEqual> then 'VIP'
+select c.cust_no, c.cust_nm, stk.stk_avg, od.od_sum,
+       case when stk.stk_sum &gt;= 100000000 and od.od_cnt &gt;= 10 then 'VVIP'
+            when stk.stk_sum &gt;= 10000000 <isEqual property="useOd" compareValue="Y">or od.od_cnt &gt;= 30</isEqual> then 'VIP'
             else 'NORMAL' end grade
-  from tb_cust c, bal, tx
- where c.cust_no = bal.cust_no(+)
-   and c.cust_no = tx.cust_no(+)
+  from tb_cust c, stk, od
+ where c.cust_no = stk.cust_no(+)
+   and c.cust_no = od.cust_no(+)
    and c.use_yn = 'Y'
 </select>
 ```
@@ -277,37 +277,37 @@ select c.cust_no, c.cust_nm, bal.bal_avg, tx.tx_sum,
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 GRADE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 WITH
-BAL AS (
+STK AS (
     SELECT B.CUST_NO
-         , SUM(B.BAL_AMT) BAL_SUM
-    FROM   TB_ACCT_BAL B
+         , SUM(B.STK_AMT) STK_SUM
+    FROM   TB_ITEM_STK B
     WHERE  B.BASE_DT = #baseDt#
     GROUP BY B.CUST_NO
 ),
 
-TX AS (
+OD AS (
     SELECT T.CUST_NO
-         , COUNT(*) TX_CNT
-    FROM   TB_TX_HIST T
-    WHERE  T.TX_DT BETWEEN #fromDt# AND #toDt#
+         , COUNT(*) OD_CNT
+    FROM   TB_OD_HIST T
+    WHERE  T.OD_DT BETWEEN #fromDt# AND #toDt#
     GROUP BY T.CUST_NO
 )
 
-SELECT CASE WHEN BAL.BAL_SUM &gt;= 100000000 AND TX.TX_CNT &gt;= 10 THEN 'VVIP'
-            WHEN BAL.BAL_SUM &gt;= 10000000 OR TX.TX_CNT &gt;= 30   THEN 'VIP'
+SELECT CASE WHEN STK.STK_SUM &gt;= 100000000 AND OD.OD_CNT &gt;= 10 THEN 'VVIP'
+            WHEN STK.STK_SUM &gt;= 10000000 OR OD.OD_CNT &gt;= 30   THEN 'VIP'
             ELSE 'NORMAL'
        END GRADE
 FROM   TB_CUST C
-     , BAL
-     , TX
-WHERE  C.CUST_NO = BAL.CUST_NO(+)
-   AND C.CUST_NO = TX.CUST_NO(+)
+     , STK
+     , OD
+WHERE  C.CUST_NO = STK.CUST_NO(+)
+   AND C.CUST_NO = OD.CUST_NO(+)
    AND C.USE_YN  = 'Y'
 ```
 
 볼 점
-- `BAL` 에서는 `BAL_SUM` 만, `TX` 에서는 `TX_CNT` 만 남습니다(`BAL_AVG`, `TX_SUM` 은 GRADE 계산에 안 쓰여 빠짐).
-- `WHEN` 중간에 끼어 있던 `<isEqual>` 의 `OR TX.TX_CNT &gt;= 30` 도 펼쳐서 들어갑니다.
+- `STK` 에서는 `STK_SUM` 만, `OD` 에서는 `OD_CNT` 만 남습니다(`STK_AVG`, `OD_SUM` 은 GRADE 계산에 안 쓰여 빠짐).
+- `WHEN` 중간에 끼어 있던 `<isEqual>` 의 `OR OD.OD_CNT &gt;= 30` 도 펼쳐서 들어갑니다.
 
 ## 6. 3단 중첩 인라인 뷰 + 단계마다 이름이 바뀌는 계산
 
@@ -316,17 +316,17 @@ WHERE  C.CUST_NO = BAL.CUST_NO(+)
 입력
 ```xml
 <select id="selNested" parameterClass="map" resultClass="hashmap">
-select z.acct_no, z.final_amt, z.cust_nm, z.rk
-  from (select y.acct_no, y.cust_nm, y.net_amt * (1 - y.tax_rate) final_amt, y.rk
-          from (select x.acct_no, x.cust_nm, x.gross_amt - x.fee_amt net_amt, nvl(r.tax_rate, 0.154) tax_rate,
+select z.item_no, z.final_amt, z.cust_nm, z.rk
+  from (select y.item_no, y.cust_nm, y.net_amt * (1 - y.tax_rate) final_amt, y.rk
+          from (select x.item_no, x.cust_nm, x.gross_amt - x.fee_amt net_amt, nvl(r.tax_rate, 0.154) tax_rate,
                        rank() over (order by x.gross_amt desc) rk
-                  from (select a.acct_no, c.cust_nm, sum(i.int_amt) gross_amt, sum(i.fee_amt) fee_amt
-                          from tb_acct a, tb_cust c, tb_interest i
+                  from (select a.item_no, c.cust_nm, sum(i.buy_amt) gross_amt, sum(i.fee_amt) fee_amt
+                          from tb_item a, tb_cust c, tb_purchase i
                          where a.cust_no = c.cust_no
-                           and a.acct_no = i.acct_no
+                           and a.item_no = i.item_no
                            and i.pay_dt like #ym# || '%'
                            <isNotEmpty prepend="and" property="prodCd">a.prod_cd = #prodCd#</isNotEmpty>
-                         group by a.acct_no, c.cust_nm) x
+                         group by a.item_no, c.cust_nm) x
                   left join tb_tax_rate r on r.cust_gb = 'P'
                ) y
          where y.rk &lt;= 100) z
@@ -345,16 +345,16 @@ FROM   (SELECT Y.NET_AMT * (1 - Y.TAX_RATE) FINAL_AMT
         FROM   (SELECT X.GROSS_AMT - X.FEE_AMT                 NET_AMT
                      , NVL(R.TAX_RATE, 0.154)                  TAX_RATE
                      , RANK() OVER (ORDER BY X.GROSS_AMT DESC) RK
-                FROM   (SELECT SUM(I.INT_AMT) GROSS_AMT
+                FROM   (SELECT SUM(I.BUY_AMT) GROSS_AMT
                              , SUM(I.FEE_AMT) FEE_AMT
-                        FROM   TB_ACCT A
+                        FROM   TB_ITEM A
                              , TB_CUST C
-                             , TB_INTEREST I
+                             , TB_PURCHASE I
                         WHERE  A.CUST_NO = C.CUST_NO
-                           AND A.ACCT_NO = I.ACCT_NO
+                           AND A.ITEM_NO = I.ITEM_NO
                            AND I.PAY_DT  LIKE #ym# || '%'
                            AND A.PROD_CD = #prodCd#
-                        GROUP BY A.ACCT_NO
+                        GROUP BY A.ITEM_NO
                              , C.CUST_NM) X
                 LEFT JOIN TB_TAX_RATE R
                     ON R.CUST_GB = 'P') Y
@@ -364,42 +364,42 @@ FROM   (SELECT Y.NET_AMT * (1 - Y.TAX_RATE) FINAL_AMT
 볼 점
 - `FINAL_AMT ← NET_AMT·TAX_RATE ← GROSS_AMT·FEE_AMT` 로 거슬러 올라가며 단계마다 필요한 컬럼만 남습니다.
 - `RK` 는 값 계산에는 안 쓰이지만 바깥 `WHERE Y.RK &lt;= 100` 이 행을 거르므로 남습니다.
-- 가장 안쪽의 GROUP BY 키(`ACCT_NO`, `CUST_NM`)는 SELECT 에서 빠져도 그룹(행)이 같으므로 SELECT 에서만 뺍니다.
+- 가장 안쪽의 GROUP BY 키(`ITEM_NO`, `CUST_NM`)는 SELECT 에서 빠져도 그룹(행)이 같으므로 SELECT 에서만 뺍니다.
 
 ## 7. `T.*` 를 꺼내는 인라인 뷰 + `isNotEmpty`/`isEmpty` 짝
 
-추적 컬럼: `bal_amt`
+추적 컬럼: `stk_amt`
 
 입력
 ```xml
 <select id="selStar" parameterClass="map" resultClass="hashmap">
-select v.cust_no, v.bal_amt, v.acct_cnt, e.emp_nm
-  from (select t.*, (select count(*) from tb_acct x where x.cust_no = t.cust_no) acct_cnt
-          from (select b.cust_no, sum(b.bal_amt) bal_amt, max(b.base_dt) max_dt from tb_acct_bal b group by b.cust_no) t) v
+select v.cust_no, v.stk_amt, v.item_cnt, e.emp_nm
+  from (select t.*, (select count(*) from tb_item x where x.cust_no = t.cust_no) item_cnt
+          from (select b.cust_no, sum(b.stk_amt) stk_amt, max(b.base_dt) max_dt from tb_item_stk b group by b.cust_no) t) v
   left join tb_emp e on e.emp_id = #empId#
- where v.bal_amt &gt; <isNotEmpty property="minBal">#minBal#</isNotEmpty><isEmpty property="minBal">0</isEmpty>
+ where v.stk_amt &gt; <isNotEmpty property="minStk">#minStk#</isNotEmpty><isEmpty property="minStk">0</isEmpty>
 </select>
 ```
 
 결과(축약 쿼리)
 ```sql
--- 추적 컬럼: BAL_AMT
+-- 추적 컬럼: STK_AMT
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 단, 동시에 참일 수 없는 태그(isEmpty/isNotEmpty, 값이 다른 isEqual)는 한쪽(값이 있는 쪽·처음 값)만 넣었습니다.
--- 결과 컬럼 BAL_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
-SELECT V.BAL_AMT
+-- 결과 컬럼 STK_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+SELECT V.STK_AMT
 FROM   (SELECT T.*
-        FROM   (SELECT SUM(B.BAL_AMT) BAL_AMT
-                FROM   TB_ACCT_BAL B
+        FROM   (SELECT SUM(B.STK_AMT) STK_AMT
+                FROM   TB_ITEM_STK B
                 GROUP BY B.CUST_NO) T) V
 LEFT JOIN TB_EMP E
     ON E.EMP_ID = #empId#
-WHERE  V.BAL_AMT &gt; #minBal#
+WHERE  V.STK_AMT &gt; #minStk#
 ```
 
 볼 점
-- `T.*` 가 있어도 바깥에서 이름으로만 쓰이면 안 쓰이는 컬럼(`ACCT_CNT` 스칼라, `MAX_DT`, `CUST_NO`)을 뺍니다.
-- `<isNotEmpty>#minBal#</isNotEmpty><isEmpty>0</isEmpty>` 는 동시에 참일 수 없으므로 값이 있는 쪽 하나만 넣습니다. 둘 다 넣으면 `#minBal# 0` 처럼 깨집니다.
+- `T.*` 가 있어도 바깥에서 이름으로만 쓰이면 안 쓰이는 컬럼(`ITEM_CNT` 스칼라, `MAX_DT`, `CUST_NO`)을 뺍니다.
+- `<isNotEmpty>#minStk#</isNotEmpty><isEmpty>0</isEmpty>` 는 동시에 참일 수 없으므로 값이 있는 쪽 하나만 넣습니다. 둘 다 넣으면 `#minStk# 0` 처럼 깨집니다.
 
 ## 8. GROUP BY + 동적 HAVING
 
@@ -408,10 +408,10 @@ WHERE  V.BAL_AMT &gt; #minBal#
 입력
 ```xml
 <select id="selGroup" parameterClass="map" resultClass="hashmap">
-select a.br_cd, b.br_nm, count(*) cnt, sum(a.bal) bal_sum, max(a.open_dt) last_open
-  from tb_acct a join tb_branch b on b.br_cd = a.br_cd
- where a.acct_stat = '01'
- group by a.br_cd, b.br_nm
+select a.sh_cd, b.br_nm, count(*) cnt, sum(a.stk) stk_sum, max(a.open_dt) last_open
+  from tb_item a join tb_branch b on b.sh_cd = a.sh_cd
+ where a.item_stat = '01'
+ group by a.sh_cd, b.br_nm
  <isNotEmpty prepend="having" property="minCnt">count(*) &gt;= #minCnt#</isNotEmpty>
  order by cnt desc
 </select>
@@ -424,17 +424,17 @@ select a.br_cd, b.br_nm, count(*) cnt, sum(a.bal) bal_sum, max(a.open_dt) last_o
 -- 결과 컬럼 CNT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT COUNT(*) CNT
-FROM   TB_ACCT A
+FROM   TB_ITEM A
 JOIN   TB_BRANCH B
-    ON B.BR_CD = A.BR_CD
-WHERE  A.ACCT_STAT = '01'
-GROUP BY A.BR_CD
+    ON B.SH_CD = A.SH_CD
+WHERE  A.ITEM_STAT = '01'
+GROUP BY A.SH_CD
      , B.BR_NM
 HAVING COUNT(*) &gt;= #minCnt#
 ```
 
 볼 점
-- `CNT` 만 남고 `BAL_SUM`·`LAST_OPEN`·`BR_CD`·`BR_NM` 출력은 빠집니다.
+- `CNT` 만 남고 `STK_SUM`·`LAST_OPEN`·`SH_CD`·`BR_NM` 출력은 빠집니다.
 - GROUP BY 와 `<isNotEmpty prepend="having">` 으로 붙는 HAVING 은 행을 정하므로 그대로 남습니다.
 
 ## 9. 최종 SELECT 가 DISTINCT
@@ -444,9 +444,9 @@ HAVING COUNT(*) &gt;= #minCnt#
 입력
 ```xml
 <select id="selDistinct" parameterClass="map" resultClass="hashmap">
-select distinct b.br_cd, b.br_nm, r.region_nm
-  from tb_acct a, tb_branch b, tb_region r
- where a.br_cd = b.br_cd and b.region_cd = r.region_cd
+select distinct b.sh_cd, b.br_nm, r.region_nm
+  from tb_item a, tb_branch b, tb_region r
+ where a.sh_cd = b.sh_cd and b.region_cd = r.region_cd
  <isNotEmpty prepend="and" property="regionCd">r.region_cd = #regionCd#</isNotEmpty>
 </select>
 ```
@@ -457,13 +457,13 @@ select distinct b.br_cd, b.br_nm, r.region_nm
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 BR_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- 최종 SELECT 가 DISTINCT 라 컬럼을 줄이면 중복 제거 결과(건수)가 바뀔 수 있어 결과 컬럼은 그대로 두었습니다.
-SELECT DISTINCT B.BR_CD
+SELECT DISTINCT B.SH_CD
      , B.BR_NM
      , R.REGION_NM
-FROM   TB_ACCT A
+FROM   TB_ITEM A
      , TB_BRANCH B
      , TB_REGION R
-WHERE  A.BR_CD     = B.BR_CD
+WHERE  A.SH_CD     = B.SH_CD
    AND B.REGION_CD = R.REGION_CD
    AND R.REGION_CD = #regionCd#
 ```
@@ -478,12 +478,12 @@ WHERE  A.BR_CD     = B.BR_CD
 입력
 ```xml
 <insert id="insSummary" parameterClass="map">
-insert into tb_daily_sum (base_dt, br_cd, cnt, tot)
-select #baseDt#, a.br_cd, count(*), sum(a.bal)
-  from tb_acct a
- where a.acct_stat = '01'
- <isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty>
- group by a.br_cd
+insert into tb_daily_sum (base_dt, sh_cd, cnt, tot)
+select #baseDt#, a.sh_cd, count(*), sum(a.stk)
+  from tb_item a
+ where a.item_stat = '01'
+ <isNotEmpty prepend="and" property="shCd">a.sh_cd = #shCd#</isNotEmpty>
+ group by a.sh_cd
 </insert>
 ```
 
@@ -491,18 +491,18 @@ select #baseDt#, a.br_cd, count(*), sum(a.bal)
 ```sql
 -- 추적 컬럼: TOT
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
--- INSERT 대상 컬럼 TOT 은(는) SELECT 의 4번째 항목 SUM(A.BAL) 에서 들어갑니다(위치로 짝지음).
+-- INSERT 대상 컬럼 TOT 은(는) SELECT 의 4번째 항목 SUM(A.STK) 에서 들어갑니다(위치로 짝지음).
 -- 결과 컬럼 TOT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- INSERT 문은 SELECT 부분만 남겼습니다(실행해도 데이터가 바뀌지 않습니다).
-SELECT SUM(A.BAL)
-FROM   TB_ACCT A
-WHERE  A.ACCT_STAT = '01'
-   AND A.BR_CD     = #brCd#
-GROUP BY A.BR_CD
+SELECT SUM(A.STK)
+FROM   TB_ITEM A
+WHERE  A.ITEM_STAT = '01'
+   AND A.SH_CD     = #shCd#
+GROUP BY A.SH_CD
 ```
 
 볼 점
-- `tot` 는 SELECT 에 없는 이름이지만 INSERT 컬럼 목록의 4번째이므로 SELECT 의 4번째 항목 `SUM(A.BAL)` 과 짝짓습니다.
+- `tot` 는 SELECT 에 없는 이름이지만 INSERT 컬럼 목록의 4번째이므로 SELECT 의 4번째 항목 `SUM(A.STK)` 과 짝짓습니다.
 - INSERT 는 빼고 SELECT 부분만 남깁니다.
 
 ## 11. 동적 EXISTS 서브쿼리
@@ -515,9 +515,9 @@ GROUP BY A.BR_CD
 select c.cust_no, c.cust_nm, c.reg_dt
   from tb_cust c
  where 1 = 1
- <isEqual prepend="and" property="hasLoan" compareValue="Y">
-   exists (select 1 from tb_loan l where l.cust_no = c.cust_no
-           <isNotEmpty prepend="and" property="loanStat">l.loan_stat = #loanStat#</isNotEmpty>)
+ <isEqual prepend="and" property="hasResv" compareValue="Y">
+   exists (select 1 from tb_resv l where l.cust_no = c.cust_no
+           <isNotEmpty prepend="and" property="resvStat">l.resv_stat = #resvStat#</isNotEmpty>)
  </isEqual>
  <isNotEmpty prepend="and" property="regFrom"><![CDATA[ c.reg_dt >= #regFrom# ]]></isNotEmpty>
  order by c.reg_dt desc
@@ -534,9 +534,9 @@ SELECT C.CUST_NM
 FROM   TB_CUST C
 WHERE  1        = 1
    AND EXISTS (SELECT 1
-               FROM   TB_LOAN L
+               FROM   TB_RESV L
                WHERE  L.CUST_NO   = C.CUST_NO
-                  AND L.LOAN_STAT = #loanStat#)
+                  AND L.RESV_STAT = #resvStat#)
    AND C.REG_DT >= #regFrom#
 ```
 
@@ -552,7 +552,7 @@ WHERE  1        = 1
 <select id="selJoinOther" parameterClass="map" resultClass="hashmap">
 select c.cust_no, c.cust_nm, s.sum_amt, s.last_dt
   from tb_cust c,
-       (select acct.cust_no, sum(acct.bal) sum_amt, max(acct.upd_dt) last_dt from tb_acct acct group by acct.cust_no) s
+       (select item.cust_no, sum(item.stk) sum_amt, max(item.upd_dt) last_dt from tb_item item group by item.cust_no) s
  where c.cust_no = s.cust_no
    and c.use_yn = 'Y'
 </select>
@@ -565,9 +565,9 @@ select c.cust_no, c.cust_nm, s.sum_amt, s.last_dt
 -- 결과 컬럼 CUST_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT C.CUST_NM
 FROM   TB_CUST C
-     , (SELECT ACCT.CUST_NO
-        FROM   TB_ACCT ACCT
-        GROUP BY ACCT.CUST_NO) S
+     , (SELECT ITEM.CUST_NO
+        FROM   TB_ITEM ITEM
+        GROUP BY ITEM.CUST_NO) S
 WHERE  C.CUST_NO = S.CUST_NO
    AND C.USE_YN  = 'Y'
 ```
@@ -582,10 +582,10 @@ WHERE  C.CUST_NO = S.CUST_NO
 입력
 ```xml
 <select id="d6">
-select a.acct_no, a.amt, a.reg_dt from tb_a a where a.st = '1'
+select a.item_no, a.amt, a.reg_dt from tb_a a where a.st = '1'
 <isEqual property="sort" compareValue="AMT">order by a.amt desc</isEqual>
 <isEqual property="sort" compareValue="DT">order by a.reg_dt desc</isEqual>
-<isNotEqual property="sort" compareValue="AMT"><isNotEqual property="sort" compareValue="DT">order by a.acct_no</isNotEqual></isNotEqual>
+<isNotEqual property="sort" compareValue="AMT"><isNotEqual property="sort" compareValue="DT">order by a.item_no</isNotEqual></isNotEqual>
 </select>
 ```
 

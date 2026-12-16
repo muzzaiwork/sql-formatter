@@ -1,6 +1,8 @@
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -500,22 +502,27 @@ public class SqlParser {
     /** 괄호/쉼표 검사. 조각 모드에서는 앞뒤 경계의 쉼표와 괄호 짝(태그 너머로 이어질 수 있음)을 검사하지 않는다. */
     private void precheck() {
         if (!fragmentMode) {
-            List<SqlTokenizer.Token> stack = new ArrayList<SqlTokenizer.Token>();
-            for (SqlTokenizer.Token t : toks) {
+            List<Integer> stack = new ArrayList<Integer>();
+            int[] closeOf = new int[toks.size()];
+            java.util.Arrays.fill(closeOf, -1);
+            for (int i = 0; i < toks.size(); i++) {
+                SqlTokenizer.Token t = toks.get(i);
                 if (t.type == SqlTokenizer.Type.LPAREN) {
-                    stack.add(t);
+                    stack.add(i);
                 } else if (t.type == SqlTokenizer.Type.RPAREN) {
                     if (stack.isEmpty()) {
                         error(t, "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '(' \uC5C6\uC774 \uB2EB\uB294 \uAD04\uD638 ')'\uAC00 \uB098\uC654\uC2B5\uB2C8\uB2E4.");
                     } else {
-                        stack.remove(stack.size() - 1);
+                        closeOf[stack.remove(stack.size() - 1)] = i;
                     }
                 }
             }
-            for (SqlTokenizer.Token t : stack) {
-                error(t, "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '('\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
+            for (int u : stack) {
+                error(toks.get(u), "\uAD04\uD638 \uBD88\uC77C\uCE58: \uC5EC\uB294 \uAD04\uD638 '('\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4."
+                        + innerParenHint(u, closeOf));
             }
         }
+        checkKeywordShapes();
         for (int i = 0; i < toks.size(); i++) {
             SqlTokenizer.Token t = toks.get(i);
             if (t.type != SqlTokenizer.Type.COMMA) {
@@ -542,6 +549,104 @@ public class SqlParser {
                 error(t, "\uC27C\uD45C \uC55E\uC5D0 \uD56D\uBAA9\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: '" + prev.display() + "' \uBC14\uB85C \uB4A4\uC5D0 \uC27C\uD45C\uAC00 \uC788\uC2B5\uB2C8\uB2E4.");
             }
         }
+    }
+
+    /**
+     * 닫히지 않은 '(' 안에, 여러 줄에 걸쳐 늦게 닫힌 IN 목록·함수 인자 괄호가 있으면 그쪽이 실제 원인일 수 있다.
+     * 예) FROM (SELECT … WHERE B.AMT IN (1, 2 ⏎ AND B.X = 1) X  → 바깥 '(' 대신 'IN (' 이 원인.
+     * 그 괄호 안(바로 아래 깊이)에 AND/OR/WHERE 같은 조건·절 낱말이 있을 때만 알려 준다.
+     */
+    private String innerParenHint(int u, int[] closeOf) {
+        for (int o = u + 1; o < toks.size(); o++) {
+            int c = closeOf[o];
+            if (toks.get(o).type != SqlTokenizer.Type.LPAREN || c < 0 || toks.get(c).line <= toks.get(o).line) {
+                continue;
+            }
+            SqlTokenizer.Token before = at(o - 1), after = at(o + 1);
+            boolean listOrArgs = before != null && (before.is("IN")
+                    || (before.type == SqlTokenizer.Type.WORD && !KEYWORDS.contains(before.upper())));
+            if (!listOrArgs || after == null || after.is("SELECT") || after.is("WITH")) {
+                continue;
+            }
+            int depth = 0;
+            for (int k = o + 1; k < c; k++) {
+                SqlTokenizer.Token t = toks.get(k);
+                if (t.type == SqlTokenizer.Type.LPAREN) {
+                    depth++;
+                } else if (t.type == SqlTokenizer.Type.RPAREN) {
+                    depth--;
+                } else if (depth == 0 && (t.is("AND") || t.is("OR") || t.is("WHERE") || t.is("FROM")
+                        || t.is("ORDER") || t.is("GROUP"))) {
+                    SqlTokenizer.Token ot = toks.get(o);
+                    return " 안쪽 괄호 (Line " + ot.line + ", Column " + ot.col + ")가 닫는 괄호를 빠뜨려 '"
+                            + t.display() + "' 뒤까지 이어졌을 수 있습니다. 그 괄호부터 확인하세요.";
+                }
+            }
+        }
+        return "";
+    }
+
+    /**
+     * 토큰 모양만으로 확실한 키워드 오류 (구조 해석 전에 잡아야 엉뚱한 후속 오류가 나지 않는다)
+     *  - EXISTS SELECT / IN SELECT : 서브쿼리 괄호 누락
+     *  - OVER PARTITION BY … : 분석 함수 괄호 누락
+     *  - GROUP / ORDER 뒤 BY 누락
+     *  - 문자열 연결을 '|' 하나로 쓴 경우
+     */
+    private void checkKeywordShapes() {
+        for (int i = 0; i < toks.size(); i++) {
+            SqlTokenizer.Token t = toks.get(i), n = at(i + 1), pv = at(i - 1);
+            if (pv != null && pv.type == SqlTokenizer.Type.DOT) {
+                continue; // A.ORDER 같은 이름
+            }
+            if ((t.is("EXISTS") || t.is("IN")) && n != null && (n.is("SELECT") || n.is("WITH"))) {
+                error(t, t.display() + " 뒤의 서브쿼리는 괄호로 감싸야 합니다: " + t.display() + " (SELECT …)");
+            } else if (t.is("OVER") && n != null && (n.is("PARTITION") || n.is("ORDER") || n.is("ROWS") || n.is("RANGE"))) {
+                error(t, "OVER 뒤에는 괄호가 와야 합니다: OVER (" + n.display() + " …)");
+            } else if ((t.is("GROUP") || t.is("ORDER")) && !(pv != null && pv.is("WITHIN"))
+                    && !(n == null && fragmentMode)
+                    && !(n != null && (n.is("BY") || (t.is("ORDER") && n.is("SIBLINGS"))))) {
+                error(t, t.display() + " 뒤에 BY 가 없습니다: " + t.display() + " BY 로 쓰세요.");
+            } else if (t.type == SqlTokenizer.Type.OPERATOR && t.text.equals("|")) {
+                error(t, "'|' 는 Oracle 연산자가 아닙니다. 문자열을 이을 때는 '||' 를 쓰세요.");
+            }
+        }
+    }
+
+    /** 철자가 비슷한 키워드 (오타 안내용). 길이 5 이하는 1글자, 그보다 길면 2글자까지 다른 것. 같으면 null */
+    static String typoOf(SqlTokenizer.Token t, String... words) {
+        if (t == null || t.type != SqlTokenizer.Type.WORD || KEYWORDS.contains(t.upper())) {
+            return null;
+        }
+        String u = t.upper();
+        for (String w : words) {
+            int lim = w.length() <= 5 ? 1 : 2;
+            if (!u.equals(w) && Math.abs(u.length() - w.length()) <= lim && editDistance(u, w) <= lim) {
+                return w;
+            }
+        }
+        return null;
+    }
+
+    /** 글자 바꿈·넣음·뺌·이웃 글자 자리바꿈을 1로 세는 편집 거리 */
+    static int editDistance(String a, String b) {
+        int[][] d = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) {
+            d[i][0] = i;
+        }
+        for (int j = 0; j <= b.length(); j++) {
+            d[0][j] = j;
+        }
+        for (int i = 1; i <= a.length(); i++) {
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                d[i][j] = Math.min(Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1), d[i - 1][j - 1] + cost);
+                if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2) && a.charAt(i - 2) == b.charAt(j - 1)) {
+                    d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+                }
+            }
+        }
+        return d[a.length()][b.length()];
     }
 
     // =====================================================================
@@ -596,6 +701,9 @@ public class SqlParser {
                 }
             }
             list.add(st);
+        }
+        if (!hasErrors()) {
+            new Semantics().check(list);
         }
         if (!list.isEmpty()) {
             list.get(list.size() - 1).tailComments.addAll(tailComments);
@@ -677,15 +785,33 @@ public class SqlParser {
         return msg + " \u2014 \uC774 \uBB38\uC7A5\uC740 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4.";
     }
 
+    /** 오류 위치가 start 토큰부터 시작하는 이 문장(다음 ; 까지) 안인지 */
+    private boolean inStatement(SqlTokenizer.Issue i, int start) {
+        SqlTokenizer.Token s0 = at(start);
+        if (s0 == null || i.line < s0.line || (i.line == s0.line && i.col < s0.col)) {
+            return false;
+        }
+        for (int k = start; k < toks.size(); k++) {
+            SqlTokenizer.Token t = toks.get(k);
+            if (t.type == SqlTokenizer.Type.SEMICOLON) {
+                return i.line < t.line || (i.line == t.line && i.col <= t.col);
+            }
+        }
+        return true;
+    }
+
     private Statement rawStatement(int start, String msg, SqlTokenizer.Token at) {
+        SqlTokenizer.Token wat = at == null ? at(start) : at;
         boolean already = false;
         for (SqlTokenizer.Issue i : issues) {
-            if (!i.warning && i.message.equals(msg)) {
-                already = true; // 같은 내용을 이미 오류로 알렸으면 경고를 겹쳐 내지 않는다
+            // 같은 내용, 또는 같은 문장에 이미 오류를 알렸으면 '원문 그대로 둡니다' 경고를 겹쳐 내지 않는다
+            // (오류가 있으면 어차피 정렬하지 않으므로 경고는 같은 말의 반복이다)
+            if (!i.warning && (i.message.equals(msg) || inStatement(i, start))) {
+                already = true;
             }
         }
         if (!already) {
-            warn(at == null ? at(start) : at, readableFail(msg));
+            warn(wat, readableFail(msg));
         }
         // 다음 ; 까지(또는 끝까지)를 원문으로 둔다.
         p = start;
@@ -726,6 +852,12 @@ public class SqlParser {
         }
         if (f.is("MERGE")) {
             return parseMerge(st);
+        }
+        String verb = typoOf(f, "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE", "WITH");
+        if (verb != null) {
+            String msg = "'" + f.display() + "' 는 " + verb + " 의 오타 같습니다.";
+            error(f, msg);
+            throw new ParseFail(msg, f);
         }
         throw new ParseFail("\uC9C0\uC6D0\uD558\uC9C0 \uC54A\uB294 \uBB38\uC7A5 \uC720\uD615\uC774\uB77C \uC6D0\uBB38 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4: " + f.display(), f);
     }
@@ -771,8 +903,18 @@ public class SqlParser {
                 error(st.values.open, "INSERT \uCEEC\uB7FC \uC218(" + st.insertColumns.args.size() + ")\uC640 VALUES \uAC12 \uC218("
                         + st.values.args.size() + ")\uAC00 \uB2E4\uB985\uB2C8\uB2E4.");
             }
+        } else if (curType(SqlTokenizer.Type.LPAREN) && !looksLikeQuery(p)) {
+            String msg = "VALUES 가 빠졌습니다: 값 목록 '(' 앞에 VALUES 를 넣으세요.";
+            error(cur(), msg);
+            throw new ParseFail(msg, cur());
         } else if (curIs("SELECT") || curIs("WITH") || curType(SqlTokenizer.Type.LPAREN)) {
             st.query = parseQuery();
+            int n = st.query.branches.isEmpty() ? -1 : branchColumns(st.query.branches.get(0));
+            if (st.insertColumns != null && n >= 0 && n != st.insertColumns.args.size()) {
+                SelectBlock fb = st.query.firstBlock();
+                error(fb != null && fb.selectTok != null ? fb.selectTok : st.insertColumns.open, "INSERT 컬럼 수("
+                        + st.insertColumns.args.size() + ")와 SELECT 항목 수(" + n + ")가 다릅니다.");
+            }
         } else if (!fragmentMode) {
             error(cur(), "INSERT \uBB38\uC5D0 VALUES \uB610\uB294 SELECT \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
             throw new ParseFail("INSERT \uD615\uC2DD \uC624\uB958", cur());
@@ -1152,6 +1294,9 @@ public class SqlParser {
             b.hint = take();
         }
         while (curIs("DISTINCT") || curIs("UNIQUE") || (curIs("ALL") && !isWord(p + 1, "FROM"))) {
+            if (!b.quantifier.isEmpty()) {
+                error(cur(), "'" + b.quantifier.get(0).display() + "' 뒤에 '" + cur().display() + "' 가 또 있습니다. 하나만 쓰세요.");
+            }
             b.quantifier.add(take());
         }
         if (isClauseStart(p) || cur() == null || curType(SqlTokenizer.Type.RPAREN)) {
@@ -1163,10 +1308,37 @@ public class SqlParser {
             parseItemList(b.items, true, false);
         }
         parseClauses(b, false);
-        if (!fragmentMode && b.get(ClauseKind.FROM) == null) {
+        if (!fragmentMode && b.get(ClauseKind.FROM) == null && !fromTypo(b)) {
             error(b.selectTok, "FROM \uC808\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. (Oracle \uC740 SELECT \uC5D0 FROM \uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uC0C1\uC218 \uC870\uD68C\uB294 FROM DUAL)");
         }
         return b;
+    }
+
+    /**
+     * FROM 이 없는 SELECT 블록에서 FROM 의 오타(FORM, FRM 등)를 찾으면 그 자리를 오류로 알리고 true.
+     * 그 낱말에 먼저 붙은 '쉼표 누락 의심' 오류는 지운다 (원인은 오타 하나).
+     */
+    private boolean fromTypo(SelectBlock b) {
+        int s = toks.indexOf(b.selectTok);
+        int depth = 0;
+        for (int i = s + 1; i < p && i < toks.size(); i++) {
+            SqlTokenizer.Token t = toks.get(i);
+            if (t.type == SqlTokenizer.Type.LPAREN) {
+                depth++;
+            } else if (t.type == SqlTokenizer.Type.RPAREN) {
+                depth--;
+            } else if (depth == 0 && typoOf(t, "FROM") != null && !(at(i - 1) != null && at(i - 1).type == SqlTokenizer.Type.DOT)) {
+                for (int k = issues.size() - 1; k >= 0; k--) {
+                    SqlTokenizer.Issue is = issues.get(k);
+                    if (!is.warning && is.line == t.line && is.col == t.col) {
+                        issues.remove(k);
+                    }
+                }
+                error(t, "FROM 절이 없습니다: '" + t.display() + "' 는 FROM 의 오타 같습니다.");
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 절 순서 등급 (작을수록 앞). GROUP BY/HAVING, START WITH/CONNECT BY 는 서로 순서를 바꿀 수 있다. */
@@ -1304,6 +1476,7 @@ public class SqlParser {
             if (select) {
                 splitAlias(it);
             }
+            checkExprShape(it.expr);
             checkAdjacentOperands(it.expr, select ? "SELECT \uBAA9\uB85D" : "\uBAA9\uB85D");
             items.add(it);
             if (curType(SqlTokenizer.Type.COMMA)) {
@@ -1500,8 +1673,13 @@ public class SqlParser {
                 throw new ParseFail("\uD14C\uC774\uBE14 \uC5C6\uC74C", cur());
             }
             fi.body = parseExpr(STOP_COMMA | STOP_CLAUSE | STOP_JOIN);
-            checkFromBody(fi.body);
-            analyzeFromItem(fi);
+            if (fi.body.isEmpty()) {
+                SqlTokenizer.Token at = cur() == null ? (fi.joinWords.isEmpty() ? lastTok() : fi.joinWords.get(fi.joinWords.size() - 1)) : cur();
+                error(at, (fi.isJoin() ? fi.joinText() : "FROM") + " 뒤에 테이블이 없습니다.");
+                throw new ParseFail((fi.isJoin() ? fi.joinText() : "FROM") + " 뒤에 테이블이 없습니다.", at);
+            }
+            boolean cond = checkFromBody(fi.body);
+            analyzeFromItem(fi, !cond);
             if (fi.isJoin()) {
                 if (curIs("ON")) {
                     fi.onTok = take();
@@ -1539,9 +1717,11 @@ public class SqlParser {
     }
 
     /** FROM 항목 안에 조건(AND/OR/비교 연산자)이 있으면 WHERE/ON 누락으로 본다 (VERSIONS BETWEEN ... AND 는 예외) */
-    private void checkFromBody(Expr body) {
+    private boolean checkFromBody(Expr body) {
         boolean versions = false;
-        for (Node n : body.parts) {
+        List<Node> ps = body.parts;
+        for (int i = 0; i < ps.size(); i++) {
+            Node n = ps.get(i);
             if (!(n instanceof TokNode)) {
                 continue;
             }
@@ -1549,20 +1729,40 @@ public class SqlParser {
             if (t.is("VERSIONS") || t.is("PERIOD")) {
                 versions = true;
             }
-            if (!versions && (t.is("AND") || t.is("OR")
-                    || (t.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(t.text)))) {
+            if (!versions && (t.is("AND") || t.is("OR"))) {
                 error(t, "FROM \uD56D\uBAA9 \uC548\uC5D0 \uC870\uAC74 '" + t.display()
                         + "' \uC774 \uC788\uC2B5\uB2C8\uB2E4. WHERE \uB098 ON \uC774 \uBE60\uC84C\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694.");
-                return;
+                return true;
+            }
+            if (!versions && t.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(t.text)) {
+                // 비교식의 왼쪽 값(A.ID = 1 의 A.ID) 앞이 WHERE/ON 이 들어갈 자리
+                int s = i - 1;
+                while (s - 2 >= 0 && ps.get(s - 1) instanceof TokNode && ((TokNode) ps.get(s - 1)).tok.type == SqlTokenizer.Type.DOT
+                        && ps.get(s - 2) instanceof TokNode) {
+                    s -= 2;
+                }
+                if (s >= 1) {
+                    SqlTokenizer.Token at = ps.get(s).first();
+                    StringBuilder left = new StringBuilder();
+                    for (int k = s; k < i; k++) {
+                        left.append(ps.get(k) instanceof TokNode ? ((TokNode) ps.get(k)).tok.display() : "(…)");
+                    }
+                    error(at, "WHERE(조인 조건이면 ON)가 빠진 것 같습니다: '" + left + " " + t.text + " …' 앞에 넣으세요.");
+                } else {
+                    error(t, "FROM \uD56D\uBAA9 \uC548\uC5D0 \uC870\uAC74 '" + t.display()
+                            + "' \uC774 \uC788\uC2B5\uB2C8\uB2E4. WHERE \uB098 ON \uC774 \uBE60\uC84C\uB294\uC9C0 \uD655\uC778\uD558\uC138\uC694.");
+                }
+                return true;
             }
         }
+        return false;
     }
 
     private static final Set<String> FROM_EXTRA_WORDS = new HashSet<String>(Arrays.asList(
             "PARTITION", "SUBPARTITION", "SAMPLE", "PIVOT", "UNPIVOT", "AS", "VERSIONS", "MODEL"));
 
     /** FROM 항목 모양 판별: 테이블 / 인라인 뷰 / 그 밖, 별칭 분리, 쉼표 누락 검사 */
-    private void analyzeFromItem(FromItem fi) {
+    private void analyzeFromItem(FromItem fi, boolean checkExtra) {
         List<Node> ps = fi.body.parts;
         if (ps.isEmpty()) {
             return;
@@ -1590,7 +1790,7 @@ public class SqlParser {
         if (f instanceof GroupNode && ((GroupNode) f).query != null) {
             fi.kind = FromKind.SUBQUERY;
             fi.subquery = ((GroupNode) f).query;
-            if (ps.size() > 1) {
+            if (ps.size() > 1 && checkExtra) {
                 checkFromExtra(ps, 1);
             }
             return;
@@ -1620,7 +1820,7 @@ public class SqlParser {
                     i++;
                 }
             }
-            if (i < ps.size()) {
+            if (i < ps.size() && checkExtra) {
                 checkFromExtra(ps, i);
             }
         } else {
@@ -1730,7 +1930,67 @@ public class SqlParser {
             error(kw, kw.display() + " \uB4A4\uC5D0 \uC870\uAC74\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
         }
         checkCondition(e, kw);
+        checkExprShape(e);
         return e;
+    }
+
+    /** 끝이 잘린 식 연산자: 산술·연결 연산자, AS, IS [NOT] */
+    private static final Set<String> ARITH_OPS = new HashSet<String>(Arrays.asList("+", "-", "*", "/", "||"));
+
+    /**
+     * 식 모양 검사 (괄호 안 인자까지): 끝이 잘린 식(A + / A AS / A IS NOT)과 빈 IN 목록.
+     * iBatis 조각의 마지막 식은 태그 너머로 이어질 수 있으므로 끝 검사를 하지 않는다.
+     */
+    private void checkExprShape(Expr e) {
+        checkExprShape(e, !(fragmentMode && cur() == null));
+    }
+
+    private void checkExprShape(Expr e, boolean checkEnd) {
+        if (e == null || e.isEmpty()) {
+            return;
+        }
+        List<Node> ps = e.parts;
+        for (int i = 0; i < ps.size(); i++) {
+            Node n = ps.get(i);
+            if (n instanceof GroupNode) {
+                GroupNode g = (GroupNode) n;
+                Node pv = i > 0 ? ps.get(i - 1) : null;
+                if (g.query == null && g.args.isEmpty() && pv instanceof TokNode && ((TokNode) pv).tok.is("IN")) {
+                    error(g.open, "IN 목록이 비어 있습니다: IN ( ) 안에 값이나 서브쿼리를 넣으세요.");
+                    return;
+                }
+                if (g.query == null) {
+                    for (Expr a : g.args) {
+                        checkExprShape(a, g.close != null);
+                    }
+                }
+            } else if (n instanceof CaseNode) {
+                CaseNode c = (CaseNode) n;
+                checkExprShape(c.subject, true);
+                for (When w : c.whens) {
+                    checkExprShape(w.cond, true);
+                    checkExprShape(w.result, true);
+                }
+                checkExprShape(c.elseExpr, true);
+            }
+        }
+        Node last = ps.get(ps.size() - 1);
+        if (!checkEnd || !(last instanceof TokNode)) {
+            return;
+        }
+        SqlTokenizer.Token t = ((TokNode) last).tok;
+        Node pv = ps.size() >= 2 ? ps.get(ps.size() - 2) : null;
+        SqlTokenizer.Token pt = pv instanceof TokNode ? ((TokNode) pv).tok : null;
+        if (t.is("AS")) {
+            error(t, "AS 뒤에 별칭이 없습니다.");
+        } else if (t.type == SqlTokenizer.Type.OPERATOR && ARITH_OPS.contains(t.text) && !t.text.equals("*")) {
+            // '*' 는 SELECT * · A.* 이거나, 'A * B' 의 B 가 별칭으로 떼어진 경우라 보지 않는다
+            error(t, "연산자 '" + t.text + "' 뒤에 값이 없습니다.");
+        } else if (t.is("IS") || (t.is("NOT") && pt != null && pt.is("IS"))) {
+            error(t, (t.is("IS") ? "IS" : "IS NOT") + " 뒤에 NULL 이 없습니다.");
+        } else if ((t.is("IN") || t.is("LIKE") || t.is("BETWEEN")) && ps.size() >= 2) {
+            error(t, t.display() + " 뒤에 값이 없습니다.");
+        }
     }
 
     /** iBatis 조건 조각: 비교 연산자 연속('= =')과 AND/OR 연속만 확인한다 (조각은 목록일 수도 있어 쉼표는 보지 않는다) */
@@ -2306,6 +2566,401 @@ public class SqlParser {
             out.add(st.semicolon);
         }
         return out;
+    }
+
+
+    // =====================================================================
+    // 정적 의미 검사 (구조 해석 뒤): 쿼리 안에서 확정되는 오류만 본다.
+    //  - 별칭이 FROM 에 없음 / 인라인 뷰·WITH 에 없는 컬럼
+    //  - GROUP BY 없이 집계 함수와 일반 컬럼을 함께 씀
+    //  - 같은 FROM 안 별칭 중복
+    // 명세 없이 알 수 없는 것(실제 테이블의 컬럼)은 보지 않는다.
+    // =====================================================================
+
+    private static final Set<String> AGG_FUNCS = new HashSet<String>(Arrays.asList(
+            "COUNT", "SUM", "AVG", "MIN", "MAX", "LISTAGG", "STDDEV", "VARIANCE", "MEDIAN", "XMLAGG", "COLLECT"));
+
+    /** 한 SELECT 블록의 FROM 이름들 */
+    private static final class Scope {
+        final Map<String, FromItem> names = new java.util.LinkedHashMap<String, FromItem>();
+        boolean opaque; // 이름을 알 수 없는 FROM 항목이 있음 (그 경우 별칭 검사를 하지 않는다)
+    }
+
+    private final class Semantics {
+        void check(List<Statement> sts) {
+            for (Statement st : sts) {
+                // UPDATE/DELETE/MERGE 안의 서브쿼리는 대상 테이블 별칭을 볼 수 있어 여기서는 보지 않는다
+                if (st.query != null && (st.kind == StmtKind.QUERY || st.kind == StmtKind.INSERT)) {
+                    query(st.query, new ArrayList<Scope>(), new HashMap<String, List<String>>());
+                }
+            }
+        }
+
+        void query(QueryNode q, List<Scope> outer, Map<String, List<String>> ctes) {
+            Map<String, List<String>> local = new HashMap<String, List<String>>(ctes);
+            if (q.with != null) {
+                for (Cte c : q.with.ctes) {
+                    String name = identName(c.name);
+                    List<String> cols = null;
+                    if (c.columns != null) {
+                        cols = new ArrayList<String>();
+                        for (Expr a : c.columns.args) {
+                            SqlTokenizer.Token t = a.firstToken();
+                            if (t == null || a.parts.size() != 1) {
+                                cols = null;
+                                break;
+                            }
+                            cols.add(identName(t));
+                        }
+                    } else if (c.body != null && c.body.query != null) {
+                        cols = outputColumns(c.body.query);
+                    }
+                    if (c.tail != null) {
+                        cols = null; // SEARCH … SET 이름 / CYCLE … SET 이름 이 컬럼을 더한다
+                    }
+                    local.put(name, cols);
+                    if (c.body != null && c.body.query != null) {
+                        query(c.body.query, outer, local);
+                    }
+                }
+            }
+            for (Object br : q.branches) {
+                if (br instanceof SelectBlock) {
+                    block((SelectBlock) br, outer, local);
+                } else if (br instanceof GroupNode && ((GroupNode) br).query != null) {
+                    query(((GroupNode) br).query, outer, local);
+                }
+            }
+        }
+
+        void block(SelectBlock b, List<Scope> outer, Map<String, List<String>> ctes) {
+            Scope sc = new Scope();
+            Clause from = b.get(ClauseKind.FROM);
+            if (from == null) {
+                sc.opaque = true;
+            } else {
+                for (FromItem fi : from.from) {
+                    String name = fi.refName();
+                    if (name == null) {
+                        sc.opaque = true;
+                        continue;
+                    }
+                    if (sc.names.containsKey(name) && fi.alias != null && error0()) {
+                        FromItem first = sc.names.get(name);
+                        SqlTokenizer.Token ft = first.alias != null ? first.alias : first.body.firstToken();
+                        error(fi.alias, "FROM 절에 별칭 '" + fi.alias.display() + "' 가 두 번 있습니다 (먼저 쓴 곳: Line "
+                                + ft.line + ", Column " + ft.col + "). 별칭을 서로 다르게 쓰세요.");
+                    }
+                    sc.names.put(name, fi);
+                }
+            }
+            List<Scope> all = new ArrayList<Scope>(outer);
+            all.add(sc);
+            // FROM 안의 인라인 뷰는 같은 FROM 의 다른 별칭을 볼 수 없다 (LATERAL·APPLY 는 볼 수 있음)
+            if (from != null) {
+                for (FromItem fi : from.from) {
+                    if (fi.subquery != null) {
+                        boolean lateral = fi.body.firstToken() != null && fi.body.firstToken().is("LATERAL");
+                        for (SqlTokenizer.Token w : fi.joinWords) {
+                            if (w.is("APPLY")) {
+                                lateral = true;
+                            }
+                        }
+                        query(fi.subquery, lateral ? all : outer, ctes);
+                    }
+                }
+            }
+            List<Expr> exprs = new ArrayList<Expr>();
+            for (Item it : b.items) {
+                exprs.add(it.expr);
+            }
+            for (Clause c : b.clauses) {
+                for (Item it : c.items) {
+                    exprs.add(it.expr);
+                }
+                for (FromItem fi : c.from) {
+                    exprs.add(fi.on);
+                }
+                exprs.add(c.cond);
+            }
+            Set<String> selectAliases = new HashSet<String>();
+            for (Item it : b.items) {
+                if (it.alias != null) {
+                    selectAliases.add(identName(it.alias));
+                }
+            }
+            for (Expr e : exprs) {
+                if (e == null) {
+                    continue;
+                }
+                refs(e, all, sc, ctes, outer.isEmpty(), selectAliases);
+                List<QueryNode> subs = new ArrayList<QueryNode>();
+                findSubqueries(e, subs);
+                for (QueryNode s : subs) {
+                    query(s, all, ctes);
+                }
+            }
+            if (b.get(ClauseKind.GROUP_BY) == null && error0()) {
+                aggregate(b);
+            }
+        }
+
+        /** 지금까지 오류가 없으면 true (한 번에 하나씩, 앞 오류 때문에 생긴 후속 오류를 피한다) */
+        boolean error0() {
+            return !hasErrors();
+        }
+
+        void refs(Expr e, List<Scope> all, Scope sc, Map<String, List<String>> ctes, boolean topLevel, Set<String> selectAliases) {
+            List<ColumnRef> refs = new ArrayList<ColumnRef>();
+            findColumnRefs(e, refs);
+            for (ColumnRef r : refs) {
+                if (!error0()) {
+                    return;
+                }
+                int ti = indexOfTok(r.token);
+                if (r.qualifier != null) {
+                    // A.B.C (스키마.테이블.컬럼, 별칭.객체.속성) 은 보지 않는다
+                    SqlTokenizer.Token qt = at(ti - 2);
+                    if (ti < 2 || qt == null || (at(ti - 3) != null && at(ti - 3).type == SqlTokenizer.Type.DOT)) {
+                        continue;
+                    }
+                    FromItem fi = resolve(all, r.qualifier);
+                    if (fi == null) {
+                        if (anyOpaque(all) || r.qualifier.startsWith("DBMS_") || r.qualifier.startsWith("UTL_")) {
+                            continue;
+                        }
+                        error(qt, "'" + qt.display() + "' 는 FROM 절에 없는 이름입니다. (쓸 수 있는 이름: " + names(all) + ")");
+                        return;
+                    }
+                    List<String> cols = columnsOf(fi, ctes);
+                    if (cols != null && !cols.contains(r.column)) {
+                        error(r.token, "'" + qt.display() + "' 에 " + r.token.display() + " 컬럼이 없습니다. ("
+                                + qt.display() + " 의 컬럼: " + list(cols) + ")");
+                        return;
+                    }
+                } else if (topLevel && !sc.opaque && sc.names.size() == 1 && !selectAliases.contains(r.column)
+                        && plainOperand(e, r.token)) {
+                    FromItem fi = sc.names.values().iterator().next();
+                    List<String> cols = columnsOf(fi, ctes);
+                    if (cols != null && !cols.contains(r.column)) {
+                        error(r.token, "'" + fi.refName() + "' 에 " + r.token.display() + " 컬럼이 없습니다. ("
+                                + fi.refName() + " 의 컬럼: " + list(cols) + ")");
+                        return;
+                    }
+                }
+            }
+        }
+
+        /** 이름 하나만으로 된 항목이거나 비교 연산자 바로 옆의 값 (함수 인자 속 키워드성 낱말 오탐을 피한다) */
+        boolean plainOperand(Expr e, SqlTokenizer.Token t) {
+            List<Node> ps = e.parts;
+            for (int i = 0; i < ps.size(); i++) {
+                if (ps.get(i) instanceof TokNode && ((TokNode) ps.get(i)).tok == t) {
+                    if (ps.size() == 1) {
+                        return true;
+                    }
+                    for (int d = -1; d <= 1; d += 2) {
+                        int j = i + d;
+                        if (j >= 0 && j < ps.size() && ps.get(j) instanceof TokNode) {
+                            SqlTokenizer.Token o = ((TokNode) ps.get(j)).tok;
+                            if (o.type == SqlTokenizer.Type.OPERATOR && COMPARE_OPS.contains(o.text)) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        FromItem resolve(List<Scope> all, String q) {
+            for (int i = all.size() - 1; i >= 0; i--) {
+                FromItem fi = all.get(i).names.get(q);
+                if (fi != null) {
+                    return fi;
+                }
+            }
+            return null;
+        }
+
+        boolean anyOpaque(List<Scope> all) {
+            for (Scope s : all) {
+                if (s.opaque) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        String names(List<Scope> all) {
+            List<String> r = new ArrayList<String>();
+            for (int i = all.size() - 1; i >= 0; i--) {
+                r.addAll(all.get(i).names.keySet());
+            }
+            return r.isEmpty() ? "없음" : list(r);
+        }
+
+        String list(List<String> xs) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < xs.size() && i < 10; i++) {
+                sb.append(i > 0 ? ", " : "").append(xs.get(i));
+            }
+            if (xs.size() > 10) {
+                sb.append(" 외 ").append(xs.size() - 10).append("개");
+            }
+            return sb.toString();
+        }
+
+        /** 인라인 뷰·WITH 항목이면 그 결과 컬럼 이름들. 알 수 없으면 null */
+        List<String> columnsOf(FromItem fi, Map<String, List<String>> ctes) {
+            if (fi.body == null || fi.body.parts.size() != 1) {
+                return null; // PIVOT·SAMPLE 등이 붙으면 컬럼이 바뀔 수 있다
+            }
+            if (fi.kind == FromKind.SUBQUERY) {
+                return outputColumns(fi.subquery);
+            }
+            if (fi.kind == FromKind.TABLE && fi.tableName != null && fi.tableName.indexOf('.') < 0) {
+                return ctes.get(fi.tableName);
+            }
+            return null;
+        }
+
+        /** 쿼리 결과 컬럼 이름 (첫 블록 기준). * 나 이름을 알 수 없는 항목이 있으면 null */
+        List<String> outputColumns(QueryNode q) {
+            if (q == null) {
+                return null;
+            }
+            SelectBlock b = q.firstBlock();
+            if (b == null || b.items.isEmpty()) {
+                return null;
+            }
+            List<String> r = new ArrayList<String>();
+            for (Item it : b.items) {
+                if (it.expr == null) {
+                    return null;
+                }
+                for (Node n : it.expr.parts) {
+                    if (n instanceof TokNode && (((TokNode) n).tok.text.equals("*") || ((TokNode) n).tok.type == SqlTokenizer.Type.BIND)) {
+                        return null;
+                    }
+                }
+                String name = it.outputName();
+                if (name == null) {
+                    return null;
+                }
+                r.add(name);
+            }
+            return r;
+        }
+
+        /** GROUP BY 없이 집계 함수와 일반 컬럼을 함께 쓰면 오류 (ORA-00937) */
+        void aggregate(SelectBlock b) {
+            boolean[] agg = new boolean[1];
+            SqlTokenizer.Token[] plain = new SqlTokenizer.Token[1];
+            String[] aggName = new String[1];
+            for (Item it : b.items) {
+                aggScan(it.expr, agg, plain, aggName);
+            }
+            if (agg[0] && plain[0] != null) {
+                error(plain[0], "GROUP BY 없이 집계 함수(" + aggName[0] + ")와 일반 컬럼 '" + chainText(plain[0])
+                        + "' 를 함께 썼습니다. GROUP BY 에 넣거나 집계 함수로 감싸세요.");
+            }
+        }
+
+        void aggScan(Expr e, boolean[] agg, SqlTokenizer.Token[] plain, String[] aggName) {
+            if (e == null) {
+                return;
+            }
+            List<Node> ps = e.parts;
+            for (int i = 0; i < ps.size(); i++) {
+                Node n = ps.get(i);
+                if (n instanceof CaseNode) {
+                    CaseNode c = (CaseNode) n;
+                    aggScan(c.subject, agg, plain, aggName);
+                    for (When w : c.whens) {
+                        aggScan(w.cond, agg, plain, aggName);
+                        aggScan(w.result, agg, plain, aggName);
+                    }
+                    aggScan(c.elseExpr, agg, plain, aggName);
+                    continue;
+                }
+                if (n instanceof GroupNode) {
+                    GroupNode g = (GroupNode) n;
+                    if (g.query == null) {
+                        for (Expr a : g.args) {
+                            aggScan(a, agg, plain, aggName);
+                        }
+                    }
+                    continue;
+                }
+                SqlTokenizer.Token t = ((TokNode) n).tok;
+                boolean call = i + 1 < ps.size() && ps.get(i + 1) instanceof GroupNode && ((GroupNode) ps.get(i + 1)).functionCall;
+                if (call) {
+                    int j = i + 2;
+                    boolean analytic = false;
+                    // KEEP (…) / WITHIN GROUP (…) / OVER (…) 는 함수에 딸린 부분
+                    while (j < ps.size() && ps.get(j) instanceof TokNode) {
+                        SqlTokenizer.Token w = ((TokNode) ps.get(j)).tok;
+                        if (w.is("OVER")) {
+                            analytic = true;
+                        } else if (!(w.is("KEEP") || w.is("WITHIN") || w.is("GROUP"))) {
+                            break;
+                        }
+                        j++;
+                        if (j < ps.size() && ps.get(j) instanceof GroupNode) {
+                            j++;
+                        }
+                    }
+                    if (AGG_FUNCS.contains(t.upper()) && !analytic) {
+                        agg[0] = true;
+                        if (aggName[0] == null) {
+                            aggName[0] = t.display();
+                        }
+                    } else if (!analytic) {
+                        Expr call1 = new Expr();
+                        call1.parts.add(ps.get(i + 1));
+                        aggScan(call1, agg, plain, aggName);
+                    }
+                    i = j - 1;
+                    continue;
+                }
+                if (plain[0] == null && (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT)
+                        && !(t.type == SqlTokenizer.Type.WORD && (KEYWORDS.contains(t.upper()) || PSEUDO.contains(t.upper())))
+                        && !(i > 0 && ps.get(i - 1) instanceof TokNode && (((TokNode) ps.get(i - 1)).tok.type == SqlTokenizer.Type.DOT
+                        || ((TokNode) ps.get(i - 1)).tok.is("DATE") || ((TokNode) ps.get(i - 1)).tok.is("TIMESTAMP")))) {
+                    // A.ID 의 마지막이 NEXTVAL 같은 의사 컬럼이면 컬럼이 아니다
+                    int k = i;
+                    while (k + 2 < ps.size() && ps.get(k + 1) instanceof TokNode && ((TokNode) ps.get(k + 1)).tok.type == SqlTokenizer.Type.DOT
+                            && ps.get(k + 2) instanceof TokNode) {
+                        k += 2;
+                    }
+                    SqlTokenizer.Token lastName = ((TokNode) ps.get(k)).tok;
+                    boolean func = k + 1 < ps.size() && ps.get(k + 1) instanceof GroupNode && ((GroupNode) ps.get(k + 1)).functionCall;
+                    if (!func && !PSEUDO.contains(lastName.upper())) {
+                        plain[0] = t;
+                    }
+                }
+            }
+        }
+
+        String chainText(SqlTokenizer.Token t) {
+            int i = indexOfTok(t);
+            StringBuilder sb = new StringBuilder(t.display());
+            while (i >= 0 && at(i + 1) != null && at(i + 1).type == SqlTokenizer.Type.DOT && at(i + 2) != null) {
+                sb.append('.').append(at(i + 2).display());
+                i += 2;
+            }
+            return sb.toString();
+        }
+    }
+
+    private int indexOfTok(SqlTokenizer.Token t) {
+        for (int i = 0; i < toks.size(); i++) {
+            if (toks.get(i) == t) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     // =====================================================================

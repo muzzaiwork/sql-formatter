@@ -81,7 +81,7 @@ public class SpecEditorTest {
         rows = SpecEditor.splitCells("TB_A\tC1\t\uc124\uba851\nTB_A\tC2\t\uc124\uba852\nTB_B\tC1\t\uc124\uba853\n");
         g = SpecEditor.guess(rows, false);
         check("DB \uacb0\uacfc: \uc81c\ubaa9\uc904 \uc5c6\uc774 3\uc5f4", g.table == 0 && g.col == 1 && g.desc == 2 && !g.header);
-        rows = SpecEditor.splitCells("TABLE_NAME\tTABLE_TYPE\tCOMMENTS\nTB_A\tTABLE\t\uacc4\uc88c \uc6d0\uc7a5\n");
+        rows = SpecEditor.splitCells("TABLE_NAME\tTABLE_TYPE\tCOMMENTS\nTB_A\tTABLE\t\uc0c1\ud488 \uae30\ubcf8\n");
         g = SpecEditor.guess(rows, true);
         check("DB \uacb0\uacfc: \ud14c\uc774\ube14 \uc124\uba85(all_tab_comments)", g.col == 0 && g.desc == 2 && g.header);
 
@@ -115,73 +115,73 @@ public class SpecEditorTest {
 
         // 붙여넣기 창의 DB 조회 쿼리: 스키마를 비우면 USER_, 적으면 ALL_ + OWNER
         check("DB \uc870\ud68c \ucffc\ub9ac", SpecEditor.dbQuery(false, "").contains("FROM USER_COL_COMMENTS")
-                && SpecEditor.dbQuery(false, "bizsb").contains("FROM ALL_COL_COMMENTS\n WHERE OWNER = 'BIZSB'")
+                && SpecEditor.dbQuery(false, "myapp").contains("FROM ALL_COL_COMMENTS\n WHERE OWNER = 'MYAPP'")
                 && SpecEditor.dbQuery(true, "").startsWith("SELECT TABLE_NAME, COMMENTS\n  FROM USER_TAB_COMMENTS"));
-        check("DB \uc870\ud68c \ucffc\ub9ac: \uc2a4\ud0a4\ub9c8 \ubd99\uc5ec \uaebc\ub0c4", SpecEditor.dbQuery(false, "bizsb").startsWith("SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, NULL AS COLUMN_NAME, COMMENTS\n  FROM ALL_TAB_COMMENTS")
-                && SpecEditor.dbQuery(false, "bizsb").contains("UNION ALL\nSELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, COLUMN_NAME, COMMENTS\n  FROM ALL_COL_COMMENTS"));
+        check("DB \uc870\ud68c \ucffc\ub9ac: \uc2a4\ud0a4\ub9c8 \ubd99\uc5ec \uaebc\ub0c4", SpecEditor.dbQuery(false, "myapp").startsWith("SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, NULL AS COLUMN_NAME, COMMENTS\n  FROM ALL_TAB_COMMENTS")
+                && SpecEditor.dbQuery(false, "myapp").contains("UNION ALL\nSELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, COLUMN_NAME, COMMENTS\n  FROM ALL_COL_COMMENTS"));
         // 컬럼명이 빈 줄은 테이블 설명으로 (한 번 붙여넣기로 테이블 설명 + 컬럼 설명)
         SpecEditor et = new SpecEditor(null, null);
-        List<String[]> trows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nBIZSB.TB_ACCT\t\t\uacc4\uc88c \uc6d0\uc7a5\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\ubc88\ud638\n"
-                + "BIZSB.TB_CUST\t(null)\t\uace0\uac1d \uae30\ubcf8\nBIZSB.TB_CUST\tCUST_NM\t\uace0\uac1d\uba85\n");
+        List<String[]> trows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nMYAPP.TB_ITEM\t\t\uc0c1\ud488 \uae30\ubcf8\nMYAPP.TB_ITEM\tITEM_NO\t\uc0c1\ud488\ubc88\ud638\n"
+                + "MYAPP.TB_CUST\t(null)\t\uace0\uac1d \uae30\ubcf8\nMYAPP.TB_CUST\tCUST_NM\t\uace0\uac1d\uba85\n");
         int[] tc = et.apply(trows, SpecEditor.guess(trows, false), false, null);
         check("\ud14c\uc774\ube14 \uc124\uba85 \uc904 \ud568\uaed8 \ubd99\uc5ec\ub123\uae30", tc[0] == 2 && tc[1] == 2
-                && "\uacc4\uc88c \uc6d0\uc7a5".equals(et.findTable("TB_ACCT").desc) && "\uace0\uac1d \uae30\ubcf8".equals(et.findTable("TB_CUST").desc)
+                && "\uc0c1\ud488 \uae30\ubcf8".equals(et.findTable("TB_ITEM").desc) && "\uace0\uac1d \uae30\ubcf8".equals(et.findTable("TB_CUST").desc)
                 && et.findTable("TB_CUST").findCol("(NULL)") == null);
         // 제목줄(TABLE_NAME COLUMN_NAME COMMENTS) 없이 복사해도, 컬럼명 자리가 (null) 이어도 같은 결과
         SpecEditor en = new SpecEditor(null, null);
-        List<String[]> nrows = SpecEditor.splitCells("BIZSB.TB_ACCT\t(null)\t\uacc4\uc88c \uc6d0\uc7a5\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\ubc88\ud638\n");
+        List<String[]> nrows = SpecEditor.splitCells("MYAPP.TB_ITEM\t(null)\t\uc0c1\ud488 \uae30\ubcf8\nMYAPP.TB_ITEM\tITEM_NO\t\uc0c1\ud488\ubc88\ud638\n");
         SpecEditor.Guess ng = SpecEditor.guess(nrows, false);
         int[] nc = en.apply(nrows, ng, false, null);
         check("\uc81c\ubaa9\uc904 \uc5c6\uc774 \ubd99\uc5ec\ub123\uae30", !ng.header && ng.table == 0 && ng.col == 1 && nc[0] == 1 && nc[1] == 1
-                && "\uacc4\uc88c \uc6d0\uc7a5".equals(en.findTable("TB_ACCT").desc) && "BIZSB".equals(en.findTable("TB_ACCT").schema));
+                && "\uc0c1\ud488 \uae30\ubcf8".equals(en.findTable("TB_ITEM").desc) && "MYAPP".equals(en.findTable("TB_ITEM").schema));
         // ---- C46: 왼쪽(테이블) 붙여넣기에 들어온 컬럼 명세
         SpecEditor el = new SpecEditor(null, null);
-        el.getOrAddTable("TB_ACCT").cols.add(new String[]{"ACCT_NO", ""});
+        el.getOrAddTable("TB_ITEM").cols.add(new String[]{"ITEM_NO", ""});
         el.getOrAddTable("TB_CUST");
-        List<String[]> lr = SpecEditor.splitCells("TB_ACCT\tACCT_NO\t계좌번호\n");
+        List<String[]> lr = SpecEditor.splitCells("TB_ITEM\tITEM_NO\t상품번호\n");
         int[] lc = el.apply(lr, el.pasteGuess(lr, false, true), false, null);
-        check("C46 왼쪽 1줄 → 컬럼 설명", el.columnPaste(lr) && "계좌번호".equals(el.findTable("TB_ACCT").findCol("ACCT_NO")[1])
-                && el.findTable("TB_ACCT").desc.isEmpty() && lc[2] == 1 && lc[3] == 0
+        check("C46 왼쪽 1줄 → 컬럼 설명", el.columnPaste(lr) && "상품번호".equals(el.findTable("TB_ITEM").findCol("ITEM_NO")[1])
+                && el.findTable("TB_ITEM").desc.isEmpty() && lc[2] == 1 && lc[3] == 0
                 && SpecEditor.pasteDoneText(lc).endsWith("설명 갱신 1개(테이블 0 · 컬럼 1)."));
         lr = SpecEditor.splitCells("TB_A\tC1\t설명1\nTB_B\tC2\t설명2\n");
         lc = el.apply(lr, el.pasteGuess(lr, false, true), false, null);
         check("C46 왼쪽 테이블마다 1줄", el.columnPaste(lr) && lc[0] == 2 && lc[1] == 2
                 && "설명2".equals(el.findTable("TB_B").findCol("C2")[1]) && el.findTable("TB_B").desc.isEmpty());
-        lr = SpecEditor.splitCells("TB_ACCT.BAL 잔액\n");
+        lr = SpecEditor.splitCells("TB_ITEM.STK 재고\n");
         int before = el.tableCount();
         lc = el.apply(lr, el.pasteGuess(lr, false, true), false, null);
-        check("C46 점 형식(등록된 테이블) → 컬럼", el.columnPaste(lr) && el.tableCount() == before && el.findTable("BAL") == null
-                && "잔액".equals(el.findTable("TB_ACCT").findCol("BAL")[1]) && el.findTable("TB_ACCT").schema.isEmpty());
+        check("C46 점 형식(등록된 테이블) → 컬럼", el.columnPaste(lr) && el.tableCount() == before && el.findTable("STK") == null
+                && "재고".equals(el.findTable("TB_ITEM").findCol("STK")[1]) && el.findTable("TB_ITEM").schema.isEmpty());
         lr = SpecEditor.splitCells("TB_CUST\tCUST_NM\t고객명\n");
         SpecEditor.Guess rg = el.pasteGuess(lr, false, false);
         check("C46 오른쪽 1줄(등록된 테이블) → 테이블명 열", rg.table == 0 && rg.col == 1 && rg.desc == 2);
         // 그대로: 등록 안 된 점 형식은 스키마.테이블, 테이블 목록, 타입 열, 이름 열 셋, 오른쪽 미등록 1줄
-        lr = SpecEditor.splitCells("BIZSB.TB_X 업무 원장\n");
+        lr = SpecEditor.splitCells("MYAPP.TB_X 업무 기본\n");
         el.apply(lr, SpecEditor.guess(lr, true), true, null);
-        check("C46 그대로: 미등록 점 형식 = 스키마.테이블", !el.columnPaste(lr) && "BIZSB".equals(el.findTable("TB_X").schema)
-                && "업무 원장".equals(el.findTable("TB_X").desc));
-        check("C46 그대로: 테이블 목록·타입 열·이름 열 셋", !el.columnPaste(SpecEditor.splitCells("TB_ACCT\t계좌 원장\nTB_CUST\t고객\n"))
-                && !el.columnPaste(SpecEditor.splitCells("ACCT_NO\tNUMBER\t계좌번호\n"))
-                && !el.columnPaste(SpecEditor.splitCells("BIZSB\tTB_Q\tTABLE\t큐\n")));
+        check("C46 그대로: 미등록 점 형식 = 스키마.테이블", !el.columnPaste(lr) && "MYAPP".equals(el.findTable("TB_X").schema)
+                && "업무 기본".equals(el.findTable("TB_X").desc));
+        check("C46 그대로: 테이블 목록·타입 열·이름 열 셋", !el.columnPaste(SpecEditor.splitCells("TB_ITEM\t상품 기본\nTB_CUST\t고객\n"))
+                && !el.columnPaste(SpecEditor.splitCells("ITEM_NO\tNUMBER\t상품번호\n"))
+                && !el.columnPaste(SpecEditor.splitCells("MYAPP\tTB_Q\tTABLE\t큐\n")));
         lr = SpecEditor.splitCells("EMP_ID\tEMPNO\t사원ID\n");
         check("C46 그대로: 오른쪽 미등록 1줄은 선택한 테이블에", el.pasteGuess(lr, false, false).table == -1);
         // CSV 파일 불러오기: MS949, 따옴표 안 쉼표·줄바꿈, 컬럼명 빈 줄=테이블 설명, 겹치면 덮어쓰기(빈 값은 유지)
         File cf = File.createTempFile("spec", ".csv");
         java.io.OutputStream co = new java.io.FileOutputStream(cf);
-        co.write(("\"TABLE_NAME\",\"COLUMN_NAME\",\"COMMENTS\"\r\n\"BIZSB.TB_ACCT\",,\"\uacc4\uc88c \uc6d0\uc7a5\"\r\n"
-                + "\"BIZSB.TB_ACCT\",\"ACCT_NO\",\"\uacc4\uc88c\ubc88\ud638, \uc2e0\uaddc\"\r\n\"BIZSB.TB_ACCT\",\"BAL\",\"\uc794\uc561\n(\uc6d0)\"\r\n\"BIZSB.TB_ACCT\",\"BR_CD\",\r\n")
+        co.write(("\"TABLE_NAME\",\"COLUMN_NAME\",\"COMMENTS\"\r\n\"MYAPP.TB_ITEM\",,\"\uc0c1\ud488 \uae30\ubcf8\"\r\n"
+                + "\"MYAPP.TB_ITEM\",\"ITEM_NO\",\"\uc0c1\ud488\ubc88\ud638, \uc2e0\uaddc\"\r\n\"MYAPP.TB_ITEM\",\"STK\",\"\uc7ac\uace0\n(\uc6d0)\"\r\n\"MYAPP.TB_ITEM\",\"SH_CD\",\r\n")
                 .getBytes(java.nio.charset.Charset.forName("MS949")));
         co.close();
         SpecEditor ef = new SpecEditor(null, null);
-        ef.addRow("TB_ACCT", "", "\uc61b \uc124\uba85");
-        ef.addRow("TB_ACCT", "ACCT_NO", "\uc61b \uacc4\uc88c");
-        ef.addRow("TB_ACCT", "BR_CD", "\uc9c0\uc810");
+        ef.addRow("TB_ITEM", "", "\uc61b \uc124\uba85");
+        ef.addRow("TB_ITEM", "ITEM_NO", "\uc61b \uc0c1\ud488");
+        ef.addRow("TB_ITEM", "SH_CD", "\uc9c0\uc810");
         int[] fc = ef.importFileData(cf);
         cf.delete();
-        SpecEditor.Tbl ft = ef.findTable("TB_ACCT");
-        check("CSV \ud30c\uc77c \ubd88\ub7ec\uc624\uae30(MS949, \ub36e\uc5b4\uc4f0\uae30)", fc[4] == 0 && "\uacc4\uc88c \uc6d0\uc7a5".equals(ft.desc) && "BIZSB".equals(ft.schema)
-                && "\uacc4\uc88c\ubc88\ud638, \uc2e0\uaddc".equals(ft.findCol("ACCT_NO")[1]) && "\uc794\uc561 (\uc6d0)".equals(ft.findCol("BAL")[1])
-                && "\uc9c0\uc810".equals(ft.findCol("BR_CD")[1]) && ef.tableCount() == 1);
+        SpecEditor.Tbl ft = ef.findTable("TB_ITEM");
+        check("CSV \ud30c\uc77c \ubd88\ub7ec\uc624\uae30(MS949, \ub36e\uc5b4\uc4f0\uae30)", fc[4] == 0 && "\uc0c1\ud488 \uae30\ubcf8".equals(ft.desc) && "MYAPP".equals(ft.schema)
+                && "\uc0c1\ud488\ubc88\ud638, \uc2e0\uaddc".equals(ft.findCol("ITEM_NO")[1]) && "\uc7ac\uace0 (\uc6d0)".equals(ft.findCol("STK")[1])
+                && "\uc9c0\uc810".equals(ft.findCol("SH_CD")[1]) && ef.tableCount() == 1);
         // UTF-16 으로 내보낸 CSV(BOM 있음, 쉼표) / UTF-16 탭 구분(BOM 없음): 제목줄이 OWNER||'.'||TABLE_NAME 이어도
         String u16 = "\"OWNER||'.'||TABLE_NAME\",\"COLUMN_NAME\",\"COMMENTS\"\r\n\"BIZCI.CIHS_CUSTOMER_CI\",\"\",\"\uace0\uac1d\uc815\ubcf4CI\uc774\ub825\"\r\n"
                 + "\"BIZCI.CIHS_CUSTOMER_CI\",\"CI_VAL\",\"CI\uac12\"\r\n\"BIZCI.CIHS_CUSTOMER_CI\",\"CUST_NO\",\"\uace0\uac1d\ubc88\ud638\"\r\n";
@@ -203,36 +203,36 @@ public class SpecEditorTest {
         }
         // 스키마: OWNER.TABLE_NAME 결과를 붙여넣으면 스키마를 기억하고, 저장·복원·명세에 이어진다
         SpecEditor es = new SpecEditor(null, null);
-        List<String[]> srows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\nBIZSB.TB_ACCT\tBAL\t\uc794\uc561\nTB_X\tC\t\uc124\uba85\n");
+        List<String[]> srows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nMYAPP.TB_ITEM\tITEM_NO\t\uc0c1\ud488\nMYAPP.TB_ITEM\tSTK\t\uc7ac\uace0\nTB_X\tC\t\uc124\uba85\n");
         SpecEditor.Guess sg = SpecEditor.guess(srows, false);
         int[] sc = es.apply(srows, sg, false, null);
-        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc5ec\ub123\uae30", sc[0] == 2 && "BIZSB".equals(es.findTable("TB_ACCT").schema)
-                && es.findTable("BIZSB.TB_ACCT") == es.findTable("TB_ACCT") && es.findTable("TB_X").schema.isEmpty());
+        check("\uc2a4\ud0a4\ub9c8 \ubd99\uc5ec\ub123\uae30", sc[0] == 2 && "MYAPP".equals(es.findTable("TB_ITEM").schema)
+                && es.findTable("MYAPP.TB_ITEM") == es.findTable("TB_ITEM") && es.findTable("TB_X").schema.isEmpty());
         File sf = File.createTempFile("spec", ".tsv");
         es.save(sf);
         SpecEditor es2 = new SpecEditor(null, null);
         es2.load(sf);
         sf.delete();
         TableSpec ss = es2.buildSpec();
-        check("\uc2a4\ud0a4\ub9c8 \uc800\uc7a5/\ubcf5\uc6d0/\uba85\uc138", "BIZSB".equals(es2.findTable("TB_ACCT").schema) && ss != null
-                && "BIZSB".equals(ss.schemaOf("TB_ACCT")) && ss.schemaOf("TB_X") == null && "\uc794\uc561".equals(ss.columnDesc("TB_ACCT", "BAL")));
+        check("\uc2a4\ud0a4\ub9c8 \uc800\uc7a5/\ubcf5\uc6d0/\uba85\uc138", "MYAPP".equals(es2.findTable("TB_ITEM").schema) && ss != null
+                && "MYAPP".equals(ss.schemaOf("TB_ITEM")) && ss.schemaOf("TB_X") == null && "\uc7ac\uace0".equals(ss.columnDesc("TB_ITEM", "STK")));
         // ---- 검색: 테이블·컬럼·설명, 띄어 쓴 낱말은 AND
         SpecEditor srch = new SpecEditor(null, null);
-        SpecEditor.Tbl srchA = srch.getOrAddTable("TB_ACCT");
-        srchA.schema = "BIZSB";
-        srchA.desc = "\uacc4\uc88c \uc6d0\uc7a5";
-        srchA.cols.add(new String[]{"ACCT_NO", "\uacc4\uc88c\ubc88\ud638"});
-        srchA.cols.add(new String[]{"BAL", "\uc794\uc561"});
+        SpecEditor.Tbl srchA = srch.getOrAddTable("TB_ITEM");
+        srchA.schema = "MYAPP";
+        srchA.desc = "\uc0c1\ud488 \uae30\ubcf8";
+        srchA.cols.add(new String[]{"ITEM_NO", "\uc0c1\ud488\ubc88\ud638"});
+        srchA.cols.add(new String[]{"STK", "\uc7ac\uace0"});
         SpecEditor.Tbl srchC = srch.getOrAddTable("TB_CUST");
         srchC.desc = "\uace0\uac1d \uae30\ubcf8";
         srchC.cols.add(new String[]{"CUST_NO", "\uace0\uac1d\ubc88\ud638"});
-        srchC.cols.add(new String[]{"ACCT_NO", "\ub300\ud45c\uacc4\uc88c\ubc88\ud638"});
-        int[] n1 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("\uacc4\uc88c\ubc88\ud638"));
-        int[] n2 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("cust \uacc4\uc88c"));
-        int[] n3 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("bizsb"));
+        srchC.cols.add(new String[]{"ITEM_NO", "\ub300\ud45c\uc0c1\ud488\ubc88\ud638"});
+        int[] n1 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("\uc0c1\ud488\ubc88\ud638"));
+        int[] n2 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("cust \uc0c1\ud488"));
+        int[] n3 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("myapp"));
         check("\uba85\uc138 \uac80\uc0c9", n1[0] == 2 && n1[1] == 2 && n2[0] == 1 && n2[1] == 1 && n3[0] == 1 && n3[1] == 0
-                && SpecEditor.colMatches(srchA, srchA.cols.get(1), SpecEditor.searchTerms("\uc6d0\uc7a5"))
-                && !SpecEditor.colMatches(srchC, srchC.cols.get(0), SpecEditor.searchTerms("\uacc4\uc88c"))
+                && SpecEditor.colMatches(srchA, srchA.cols.get(1), SpecEditor.searchTerms("\uae30\ubcf8"))
+                && !SpecEditor.colMatches(srchC, srchC.cols.get(0), SpecEditor.searchTerms("\uc0c1\ud488"))
                 && SpecEditor.searchTerms("  ").length == 0);
         // 이름 변경(SqlMate) 호환: 새 저장 파일이 없으면 예전 .sqlformatter-spec.tsv 를 읽고, 저장은 새 이름으로
         java.io.File sd = java.nio.file.Files.createTempDirectory("specstore").toFile();

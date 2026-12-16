@@ -1,65 +1,65 @@
 @@@ f01 동적 WHERE(dynamic) + isNotEmpty 여러 개 + iterate IN
-<select id="selAcctList" parameterClass="map" resultClass="hashmap">
-select a.acct_no, a.cust_no, c.cust_nm, a.bal_amt, a.open_dt from tb_acct a, tb_cust c
+<select id="selItemList" parameterClass="map" resultClass="hashmap">
+select a.item_no, a.cust_no, c.cust_nm, a.stk_amt, a.open_dt from tb_item a, tb_cust c
 <dynamic prepend="where">
-<isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty>
+<isNotEmpty prepend="and" property="shCd">a.sh_cd = #shCd#</isNotEmpty>
 <isNotEmpty prepend="and" property="custNm">c.cust_nm like '%' || #custNm# || '%'</isNotEmpty>
-<isNotEmpty prepend="and" property="statList">a.acct_stat in <iterate property="statList" open="(" close=")" conjunction=",">#statList[]#</iterate></isNotEmpty>
+<isNotEmpty prepend="and" property="statList">a.item_stat in <iterate property="statList" open="(" close=")" conjunction=",">#statList[]#</iterate></isNotEmpty>
 <isEqual prepend="and" property="onlyLive" compareValue="Y">a.close_dt is null</isEqual>
 </dynamic>
 and a.cust_no = c.cust_no
 order by a.open_dt desc
 </select>
 @@@ f02 sql 조각 + include + ROWNUM 페이징 + CDATA 비교식
-<sql id="acctCols">a.acct_no, a.acct_nm, a.bal_amt, a.open_dt</sql>
-<select id="selAcctPage" parameterClass="map" resultClass="hashmap">
+<sql id="itemCols">a.item_no, a.item_nm, a.stk_amt, a.open_dt</sql>
+<select id="selItemPage" parameterClass="map" resultClass="hashmap">
 select * from (select rownum rnum, pg.* from (
-select <include refid="acctCols"/>, b.br_nm from tb_acct a join tb_branch b on b.br_cd = a.br_cd
+select <include refid="itemCols"/>, b.br_nm from tb_item a join tb_branch b on b.sh_cd = a.sh_cd
 where a.open_dt <![CDATA[>=]]> #fromDt# and a.open_dt <![CDATA[<]]> #toDt#
-<isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty>
+<isNotEmpty prepend="and" property="shCd">a.sh_cd = #shCd#</isNotEmpty>
 order by $sortCol$ $sortDir$) pg where rownum <![CDATA[<=]]> #endRow#) where rnum <![CDATA[>=]]> #startRow#
 </select>
 @@@ f03 WITH 안의 동적 조건 + 집계 + CASE
 <select id="selGradeSum" parameterClass="map" resultClass="hashmap">
-with bal as (select b.cust_no, sum(b.bal_amt) bal_sum from tb_acct_bal b where b.base_dt = #baseDt# <isNotEmpty prepend="and" property="prodCd">b.prod_cd = #prodCd#</isNotEmpty> group by b.cust_no),
-tx as (select t.cust_no, count(*) tx_cnt from tb_tx_hist t where t.tx_dt between #fromDt# and #toDt# group by t.cust_no)
-select c.cust_no, c.cust_nm, case when bal.bal_sum &gt;= 100000000 and tx.tx_cnt &gt;= 10 then 'VVIP' when bal.bal_sum &gt;= 10000000 then 'VIP' else 'NORMAL' end grade, nvl(bal.bal_sum,0) bal_sum, nvl(tx.tx_cnt,0) tx_cnt
-from tb_cust c left join bal on bal.cust_no = c.cust_no left join tx on tx.cust_no = c.cust_no
+with stk as (select b.cust_no, sum(b.stk_amt) stk_sum from tb_item_stk b where b.base_dt = #baseDt# <isNotEmpty prepend="and" property="prodCd">b.prod_cd = #prodCd#</isNotEmpty> group by b.cust_no),
+od as (select t.cust_no, count(*) od_cnt from tb_od_hist t where t.od_dt between #fromDt# and #toDt# group by t.cust_no)
+select c.cust_no, c.cust_nm, case when stk.stk_sum &gt;= 100000000 and od.od_cnt &gt;= 10 then 'VVIP' when stk.stk_sum &gt;= 10000000 then 'VIP' else 'NORMAL' end grade, nvl(stk.stk_sum,0) stk_sum, nvl(od.od_cnt,0) od_cnt
+from tb_cust c left join stk on stk.cust_no = c.cust_no left join od on od.cust_no = c.cust_no
 where c.use_yn = 'Y'
 </select>
 @@@ f04 UNION ALL 갈래마다 동적 조건 + 스칼라 서브쿼리
-<select id="selTxAll" parameterClass="map" resultClass="hashmap">
-select 'DEP' gb, d.acct_no, d.dep_amt amt, (select max(x.memo) from tb_memo x where x.acct_no = d.acct_no) memo from tb_deposit d where d.dep_dt = #baseDt# <isNotEmpty prepend="and" property="acctNo">d.acct_no = #acctNo#</isNotEmpty>
+<select id="selOdAll" parameterClass="map" resultClass="hashmap">
+select 'RCV' gb, d.item_no, d.rcv_amt amt, (select max(x.memo) from tb_memo x where x.item_no = d.item_no) memo from tb_receipt d where d.rcv_dt = #baseDt# <isNotEmpty prepend="and" property="itemNo">d.item_no = #itemNo#</isNotEmpty>
 union all
-select 'WDR', w.acct_no, -w.wdr_amt, null from tb_withdraw w where w.wdr_dt = #baseDt# <isNotEmpty prepend="and" property="acctNo">w.acct_no = #acctNo#</isNotEmpty>
+select 'SHP', w.item_no, -w.shp_amt, null from tb_shipment w where w.shp_dt = #baseDt# <isNotEmpty prepend="and" property="itemNo">w.item_no = #itemNo#</isNotEmpty>
 order by 2, 1
 </select>
 @@@ f05 INSERT + selectKey + 동적 컬럼
-<insert id="insAcct" parameterClass="map">
-<selectKey keyProperty="acctNo" resultClass="string">select 'A' || lpad(seq_acct.nextval, 9, '0') from dual</selectKey>
-insert into tb_acct (acct_no, cust_no, br_cd, acct_stat, open_dt <isNotEmpty prepend="," property="memo">memo</isNotEmpty>)
-values (#acctNo#, #custNo#, #brCd#, '01', sysdate <isNotEmpty prepend="," property="memo">#memo#</isNotEmpty>)
+<insert id="insItem" parameterClass="map">
+<selectKey keyProperty="itemNo" resultClass="string">select 'A' || lpad(seq_item.nextval, 9, '0') from dual</selectKey>
+insert into tb_item (item_no, cust_no, sh_cd, item_stat, open_dt <isNotEmpty prepend="," property="memo">memo</isNotEmpty>)
+values (#itemNo#, #custNo#, #shCd#, '01', sysdate <isNotEmpty prepend="," property="memo">#memo#</isNotEmpty>)
 </insert>
 @@@ f06 UPDATE + dynamic SET
-<update id="updAcct" parameterClass="map">
-update tb_acct set upd_dt = sysdate, upd_id = #userId#
-<isNotEmpty prepend="," property="acctNm">acct_nm = #acctNm#</isNotEmpty>
-<isNotEmpty prepend="," property="stat">acct_stat = #stat#</isNotEmpty>
-where acct_no = #acctNo# and acct_stat &lt;&gt; '99'
+<update id="updItem" parameterClass="map">
+update tb_item set upd_dt = sysdate, upd_id = #userId#
+<isNotEmpty prepend="," property="itemNm">item_nm = #itemNm#</isNotEmpty>
+<isNotEmpty prepend="," property="stat">item_stat = #stat#</isNotEmpty>
+where item_no = #itemNo# and item_stat &lt;&gt; '99'
 </update>
 @@@ f07 MERGE + 동적 조건
 <update id="mrgDailySum" parameterClass="map">
-merge into tb_daily_sum s using (select a.br_cd, count(*) cnt, sum(a.bal_amt) tot from tb_acct a where a.acct_stat = '01' <isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty> group by a.br_cd) v
-on (s.base_dt = #baseDt# and s.br_cd = v.br_cd)
+merge into tb_daily_sum s using (select a.sh_cd, count(*) cnt, sum(a.stk_amt) tot from tb_item a where a.item_stat = '01' <isNotEmpty prepend="and" property="shCd">a.sh_cd = #shCd#</isNotEmpty> group by a.sh_cd) v
+on (s.base_dt = #baseDt# and s.sh_cd = v.sh_cd)
 when matched then update set s.cnt = v.cnt, s.tot = v.tot, s.upd_dt = sysdate
-when not matched then insert (base_dt, br_cd, cnt, tot, reg_dt) values (#baseDt#, v.br_cd, v.cnt, v.tot, sysdate)
+when not matched then insert (base_dt, sh_cd, cnt, tot, reg_dt) values (#baseDt#, v.sh_cd, v.cnt, v.tot, sysdate)
 </update>
 @@@ f08 EXISTS 서브쿼리 안의 동적 조건 + 주석 보존
-<select id="selLoanCust" parameterClass="map" resultClass="hashmap">
+<select id="selResvCust" parameterClass="map" resultClass="hashmap">
 select c.cust_no, c.cust_nm -- 고객명
   from tb_cust c
  where 1=1
- /* 대출 보유 고객만 */
- <isNotEmpty prepend="and" property="loanStat">exists (select 1 from tb_loan l where l.cust_no = c.cust_no and l.loan_stat = #loanStat# <isNotEmpty prepend="and" property="loanType">l.loan_type = #loanType#</isNotEmpty>)</isNotEmpty>
+ /* 예약 보유 고객만 */
+ <isNotEmpty prepend="and" property="resvStat">exists (select 1 from tb_resv l where l.cust_no = c.cust_no and l.resv_stat = #resvStat# <isNotEmpty prepend="and" property="resvType">l.resv_type = #resvType#</isNotEmpty>)</isNotEmpty>
  order by c.cust_nm
 </select>

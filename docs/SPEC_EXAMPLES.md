@@ -26,7 +26,7 @@
 
 ### 2단계. 여러 줄 붙여넣기 창 열기
 
-명세 편집 창이 열리면 왼쪽 아래 **여러 줄 붙여넣기…**(②)를 누릅니다.
+명세 편집 창이 열리면 오른쪽(컬럼 쪽) 아래 **여러 줄 붙여넣기…**(②)를 누릅니다.
 
 ![2단계: 여러 줄 붙여넣기](images/13_step2_editor_empty.png)
 
@@ -34,7 +34,7 @@
 
 붙여넣기 창 맨 위에 DB 에서 테이블·컬럼 설명을 한 번에 가져오는 조회 쿼리가 들어 있습니다.
 
-1. 오른쪽 **스키마(OWNER)** 칸에 `BIZSB` 처럼 실제 스키마를 적습니다(③). 쿼리가 `ALL_TAB_COMMENTS`/`ALL_COL_COMMENTS` 와 `OWNER || '.' || TABLE_NAME` 으로 바뀝니다. 비워 두면 내 계정 테이블(`USER_…`)을 스키마 없이 가져옵니다.
+1. 오른쪽 **스키마(OWNER)** 칸에 `MYAPP` 처럼 실제 스키마를 적습니다(③). 쿼리가 `ALL_TAB_COMMENTS`/`ALL_COL_COMMENTS` 와 `OWNER || '.' || TABLE_NAME` 으로 바뀝니다. 비워 두면 내 계정 테이블(`USER_…`)을 스키마 없이 가져옵니다.
 2. **쿼리 복사**(④)를 눌러 SQL Developer·Toad·Orange 에 붙여넣고 실행합니다. 일부 테이블만 필요하면 쿼리 안의 `-- AND TABLE_NAME LIKE 'TB_%'` 두 줄의 주석을 풀어 고칩니다.
 3. 결과 그리드를 한 번 클릭하고 **Ctrl+A → Ctrl+C** 로 전체를 복사합니다. 제목줄(`TABLE_NAME COLUMN_NAME COMMENTS`)은 같이 복사돼도, 빠져도 됩니다. 첫 줄이 제목인지는 자동으로 판단하고, 미리보기 아래 **첫 줄은 제목줄(건너뜀)** 체크로 바꿀 수 있습니다. NULL 이 빈 칸·`(null)`·`{null}` 로 복사돼도 같게 처리합니다.
 
@@ -92,34 +92,34 @@
 | DB 조회 결과 붙여넣기 | 가장 빠름 (위 따라 하기) | 여러 줄 붙여넣기 → 조회 쿼리 실행 결과 Ctrl+V |
 | 엑셀·명세서 복사 | DB 를 조회할 수 없을 때 | 명세서의 `테이블 / 컬럼 / 설명` 열을 복사해 같은 창에 Ctrl+V. 열 순서·제목줄은 자동으로 맞추고, 틀리면 콤보박스로 바꿉니다. |
 | 쿼리에서 가져오기 | 지금 쿼리에 쓰인 것만 빨리 | 명세 편집 창 **쿼리에서 가져오기** → 입력 칸 쿼리의 테이블·컬럼이 설명 빈 채로 등록됨 → 설명 칸만 더블클릭해 채움 |
-| CSV 파일 불러오기 | 행이 수만 줄일 때, 팀에서 명세 파일을 나눠 쓸 때 | DB 도구에서 결과를 CSV 로 내보내기 → **CSV/명세 파일 불러오기…** ([위 절](#행이-많을-때-csv-로-내보내-불러오기), 예: [`sample/spec_bizsb.csv`](../sample/spec_bizsb.csv)) |
+| CSV 파일 불러오기 | 행이 수만 줄일 때, 팀에서 명세 파일을 나눠 쓸 때 | DB 도구에서 결과를 CSV 로 내보내기 → **CSV/명세 파일 불러오기…** ([위 절](#행이-많을-때-csv-로-내보내-불러오기), 예: [`sample/spec_myapp.csv`](../sample/spec_myapp.csv)) |
 | 직접 입력 | 한두 개 고칠 때 | **테이블 추가** / **컬럼 추가** 후 칸 더블클릭 |
 
 ## 예시에 쓴 명세
 
 DB 에서 테이블·컬럼 코멘트를 조회해 붙여넣은 결과와 같습니다. 컬럼명이 빈 줄이 테이블 설명입니다.
-파일로는 [`sample/spec_bizsb.csv`](../sample/spec_bizsb.csv) 에 있습니다.
+파일로는 [`sample/spec_myapp.csv`](../sample/spec_myapp.csv) 에 있습니다.
 
 | 테이블 | 컬럼 | 설명 |
 |---|---|---|
-| BIZSB.TB_ACCT | | 계좌 원장 |
-| BIZSB.TB_ACCT | ACCT_NO / BR_CD / CUST_NO / OPEN_DT / BAL | 계좌번호 / 지점코드 / 고객번호 / 개설일자 / 잔액 |
-| BIZSB.TB_CUST | | 고객 기본 |
-| BIZSB.TB_CUST | CUST_NO / CUST_NM | 고객번호 / 고객명 |
-| BIZSB.TB_TX_HIST | | 거래 내역 |
-| BIZSB.TB_TX_HIST | ACCT_NO / TX_DT / TX_AMT | 계좌번호 / 거래일자 / 거래금액 |
+| MYAPP.TB_ITEM | | 상품 기본 |
+| MYAPP.TB_ITEM | ITEM_NO / SH_CD / CUST_NO / OPEN_DT / STK | 상품번호 / 매장코드 / 고객번호 / 등록일자 / 재고 |
+| MYAPP.TB_CUST | | 고객 기본 |
+| MYAPP.TB_CUST | CUST_NO / CUST_NM | 고객번호 / 고객명 |
+| MYAPP.TB_OD_HIST | | 주문 내역 |
+| MYAPP.TB_OD_HIST | ITEM_NO / OD_DT / OD_AMT | 상품번호 / 주문일자 / 주문금액 |
 
 ## 예시 1. 명세 전과 후
 
 입력 ([`sample/spec_demo.sql`](../sample/spec_demo.sql))
 ```sql
-select a.acct_no, c.cust_nm, a.bal, sum(t.tx_amt) tx_sum
-  from tb_acct a
+select a.item_no, c.cust_nm, a.stk, sum(t.od_amt) od_sum
+  from tb_item a
   join tb_cust c on c.cust_no = a.cust_no
-  left join tb_tx_hist t on t.acct_no = a.acct_no and t.tx_dt >= :fromDt
- where a.br_cd = :brCd
- group by a.acct_no, c.cust_nm, a.bal
- order by a.acct_no
+  left join tb_od_hist t on t.item_no = a.item_no and t.od_dt >= :fromDt
+ where a.sh_cd = :shCd
+ group by a.item_no, c.cust_nm, a.stk
+ order by a.item_no
 ```
 
 **명세 없이 정렬**: 정렬만 됩니다.
@@ -127,21 +127,21 @@ select a.acct_no, c.cust_nm, a.bal, sum(t.tx_amt) tx_sum
 ![명세 없이 정렬](images/09_spec_before.png)
 
 ```sql
-SELECT A.ACCT_NO
+SELECT A.ITEM_NO
      , C.CUST_NM
-     , A.BAL
-     , SUM(T.TX_AMT) TX_SUM
-FROM   TB_ACCT A
+     , A.STK
+     , SUM(T.OD_AMT) OD_SUM
+FROM   TB_ITEM A
 JOIN   TB_CUST C
     ON C.CUST_NO = A.CUST_NO
-LEFT JOIN TB_TX_HIST T
-    ON T.ACCT_NO = A.ACCT_NO
-   AND T.TX_DT   >= :fromDt
-WHERE  A.BR_CD = :brCd
-GROUP BY A.ACCT_NO
+LEFT JOIN TB_OD_HIST T
+    ON T.ITEM_NO = A.ITEM_NO
+   AND T.OD_DT   >= :fromDt
+WHERE  A.SH_CD = :shCd
+GROUP BY A.ITEM_NO
      , C.CUST_NM
-     , A.BAL
-ORDER BY A.ACCT_NO
+     , A.STK
+ORDER BY A.ITEM_NO
 ```
 
 **명세 등록 후 정렬** (맨 위 **테이블명에 스키마 붙이기(명세 기준)** 켬)
@@ -149,75 +149,75 @@ ORDER BY A.ACCT_NO
 ![명세 적용 후](images/10_spec_after.png)
 
 ```sql
-SELECT A.ACCT_NO             -- 계좌번호
+SELECT A.ITEM_NO             -- 상품번호
      , C.CUST_NM             -- 고객명
-     , A.BAL                 -- 잔액
-     , SUM(T.TX_AMT) TX_SUM  -- 거래금액
-FROM   BIZSB.TB_ACCT A        -- 계좌 원장
-JOIN   BIZSB.TB_CUST C        -- 고객 기본
+     , A.STK                 -- 재고
+     , SUM(T.OD_AMT) OD_SUM  -- 주문금액
+FROM   MYAPP.TB_ITEM A        -- 상품 기본
+JOIN   MYAPP.TB_CUST C        -- 고객 기본
     ON C.CUST_NO = A.CUST_NO  -- 고객번호
-LEFT JOIN BIZSB.TB_TX_HIST T  -- 거래 내역
-    ON T.ACCT_NO = A.ACCT_NO  -- 계좌번호
-   AND T.TX_DT   >= :fromDt   -- 거래일자
-WHERE  A.BR_CD = :brCd  -- 지점코드
-GROUP BY A.ACCT_NO  -- 계좌번호
+LEFT JOIN MYAPP.TB_OD_HIST T  -- 주문 내역
+    ON T.ITEM_NO = A.ITEM_NO  -- 상품번호
+   AND T.OD_DT   >= :fromDt   -- 주문일자
+WHERE  A.SH_CD = :shCd  -- 매장코드
+GROUP BY A.ITEM_NO  -- 상품번호
      , C.CUST_NM    -- 고객명
-     , A.BAL        -- 잔액
-ORDER BY A.ACCT_NO  -- 계좌번호
+     , A.STK        -- 재고
+ORDER BY A.ITEM_NO  -- 상품번호
 ```
 
 달라진 점
-- FROM·JOIN 의 테이블 옆에 **테이블 설명**(`-- 계좌 원장`)이 붙었습니다.
-- SELECT 항목, ON·WHERE 조건, GROUP BY·ORDER BY 항목 옆에 **컬럼 설명**이 붙었습니다. `SUM(T.TX_AMT)` 처럼 함수로 감싼 컬럼도 컬럼이 하나면 붙습니다.
-- 명세에 스키마가 있어서 `TB_ACCT` 가 `BIZSB.TB_ACCT` 로 바뀌었습니다. 로그 칸 둘째 줄에 `스키마 붙임(명세 기준): TB_ACCT → BIZSB.TB_ACCT, …` 로 무엇을 바꿨는지 나옵니다. 체크를 끄면 테이블명은 그대로 두고 설명만 붙입니다.
+- FROM·JOIN 의 테이블 옆에 **테이블 설명**(`-- 상품 기본`)이 붙었습니다.
+- SELECT 항목, ON·WHERE 조건, GROUP BY·ORDER BY 항목 옆에 **컬럼 설명**이 붙었습니다. `SUM(T.OD_AMT)` 처럼 함수로 감싼 컬럼도 컬럼이 하나면 붙습니다.
+- 명세에 스키마가 있어서 `TB_ITEM` 가 `MYAPP.TB_ITEM` 로 바뀌었습니다. 로그 칸 둘째 줄에 `스키마 붙임(명세 기준): TB_ITEM → MYAPP.TB_ITEM, …` 로 무엇을 바꿨는지 나옵니다. 체크를 끄면 테이블명은 그대로 두고 설명만 붙입니다.
 - 설명 주석은 **같은 단위끼리 같은 열**로 맞춥니다. SELECT 컬럼 목록, FROM·JOIN 절(테이블과 ON 조건), WHERE 절, GROUP BY·ORDER BY 절이 각각 한 단위이고, 하위 쿼리는 그 안에서 따로 맞춥니다. 100자보다 긴 줄만 그 줄 끝에 바로 붙입니다.
-- 테이블 뒤에 이미 주석이 있는 줄(`FROM TB_ACCT A /* 계좌 */`)에는 설명을 덧붙이지 않습니다. **주석은 항목 위 줄로** 를 켜면 그 주석이 위 줄로 옮겨지고 테이블 옆에 설명이 붙습니다.
+- 테이블 뒤에 이미 주석이 있는 줄(`FROM TB_ITEM A /* 상품 */`)에는 설명을 덧붙이지 않습니다. **주석은 항목 위 줄로** 를 켜면 그 주석이 위 줄로 옮겨지고 테이블 옆에 설명이 붙습니다.
 
 ## 예시 2. 설명을 붙이는 곳과 붙이지 않는 곳
 
 명세에 없는 컬럼(`HOLD_AMT`)과 테이블(`TB_ETC`)이 섞인 쿼리입니다.
 
 ```sql
-select acct_no, a.bal - nvl(a.hold_amt, 0) avail_amt, c.cust_nm || '(' || a.cust_no || ')' cust_info, x.etc_cd
-  from tb_acct a, tb_cust c, tb_etc x
+select item_no, a.stk - nvl(a.hold_amt, 0) avail_amt, c.cust_nm || '(' || a.cust_no || ')' cust_info, x.etc_cd
+  from tb_item a, tb_cust c, tb_etc x
  where a.cust_no = c.cust_no
    and a.open_dt between :f and :t
-   and x.acct_no = a.acct_no
+   and x.item_no = a.item_no
 ```
 
 ![설명을 붙이는 규칙](images/11_spec_rules.png)
 
 ```sql
-SELECT ACCT_NO  -- 계좌번호
-     , A.BAL - NVL(A.HOLD_AMT, 0)           AVAIL_AMT
+SELECT ITEM_NO  -- 상품번호
+     , A.STK - NVL(A.HOLD_AMT, 0)           AVAIL_AMT
      , C.CUST_NM || '(' || A.CUST_NO || ')' CUST_INFO
      , X.ETC_CD
-FROM   BIZSB.TB_ACCT A  -- 계좌 원장
-     , BIZSB.TB_CUST C  -- 고객 기본
+FROM   MYAPP.TB_ITEM A  -- 상품 기본
+     , MYAPP.TB_CUST C  -- 고객 기본
      , TB_ETC X
 WHERE  A.CUST_NO = C.CUST_NO        -- 고객번호
-   AND A.OPEN_DT BETWEEN :f AND :t  -- 개설일자
-   AND X.ACCT_NO = A.ACCT_NO
+   AND A.OPEN_DT BETWEEN :f AND :t  -- 등록일자
+   AND X.ITEM_NO = A.ITEM_NO
 ```
 
 | 줄 | 결과 | 이유 |
 |---|---|---|
-| `SELECT ACCT_NO` | 계좌번호 | 별칭이 없어도 FROM 의 테이블 중 명세에 `ACCT_NO` 가 있는 테이블이 하나(TB_ACCT)뿐이라 찾았습니다. |
-| `A.BAL - NVL(A.HOLD_AMT, 0)` | 없음 | 컬럼이 둘 쓰인 식은 어느 설명을 쓸지 정할 수 없어 붙이지 않습니다. |
+| `SELECT ITEM_NO` | 상품번호 | 별칭이 없어도 FROM 의 테이블 중 명세에 `ITEM_NO` 가 있는 테이블이 하나(TB_ITEM)뿐이라 찾았습니다. |
+| `A.STK - NVL(A.HOLD_AMT, 0)` | 없음 | 컬럼이 둘 쓰인 식은 어느 설명을 쓸지 정할 수 없어 붙이지 않습니다. |
 | `C.CUST_NM \|\| … A.CUST_NO …` | 없음 | 같은 이유(컬럼 둘). |
 | `X.ETC_CD`, `TB_ETC X` | 없음 | 명세에 없는 테이블입니다. 스키마도 붙이지 않습니다. |
 | `A.CUST_NO = C.CUST_NO` | 고객번호 | 조건은 **왼쪽 컬럼** 기준입니다. |
-| `X.ACCT_NO = A.ACCT_NO` | 없음 | 왼쪽 `X.ACCT_NO` 가 명세에 없는 테이블의 컬럼입니다. |
+| `X.ITEM_NO = A.ITEM_NO` | 없음 | 왼쪽 `X.ITEM_NO` 가 명세에 없는 테이블의 컬럼입니다. |
 
 명세에 없는 테이블·컬럼은 로그 칸에 `[경고]` 로 알려 주고, 입력 칸의 해당 위치를 노랗게 표시합니다. 정렬은 그대로 진행합니다.
 스키마를 붙여 정렬했더라도 경고의 `Line, Column` 은 **입력한 원문 기준**입니다.
 
 ```text
-- [경고] Line 1, Column 31: 명세에 없는 컬럼입니다: TB_ACCT.HOLD_AMT
-1 | select acct_no, a.bal - nvl(a.hold_amt, 0) avail_a ...
+- [경고] Line 1, Column 31: 명세에 없는 컬럼입니다: TB_ITEM.HOLD_AMT
+1 | select item_no, a.stk - nvl(a.hold_amt, 0) avail_a ...
   |                               ^
 - [경고] Line 2, Column 30: 명세에 없는 테이블입니다: TB_ETC
-2 |   from tb_acct a, tb_cust c, tb_etc x
+2 |   from tb_item a, tb_cust c, tb_etc x
   |                              ^
 ```
 
@@ -226,11 +226,11 @@ WHERE  A.CUST_NO = C.CUST_NO        -- 고객번호
 iBatis 도 같습니다. 동적 태그 안의 조건에도 설명이 붙고, 태그 밖 텍스트·`#바인드#`·CDATA 는 그대로 둡니다.
 
 ```xml
-<select id="selectAcctList" parameterClass="map" resultClass="hashmap">
-select a.acct_no, c.cust_nm, a.bal
-  from tb_acct a, tb_cust c
+<select id="selectItemList" parameterClass="map" resultClass="hashmap">
+select a.item_no, c.cust_nm, a.stk
+  from tb_item a, tb_cust c
  where a.cust_no = c.cust_no
- <isNotEmpty prepend="AND" property="brCd"> a.br_cd = #brCd# </isNotEmpty>
+ <isNotEmpty prepend="AND" property="shCd"> a.sh_cd = #shCd# </isNotEmpty>
  <isNotEmpty prepend="AND" property="openDt"> a.open_dt <![CDATA[ >= ]]> #openDt# </isNotEmpty>
 </select>
 ```
@@ -238,18 +238,18 @@ select a.acct_no, c.cust_nm, a.bal
 ![iBatis 에 명세 적용](images/12_spec_ibatis.png)
 
 ```xml
-<select id="selectAcctList" parameterClass="map" resultClass="hashmap">
-    SELECT A.ACCT_NO  -- 계좌번호
+<select id="selectItemList" parameterClass="map" resultClass="hashmap">
+    SELECT A.ITEM_NO  -- 상품번호
          , C.CUST_NM  -- 고객명
-         , A.BAL      -- 잔액
-    FROM   BIZSB.TB_ACCT A  -- 계좌 원장
-         , BIZSB.TB_CUST C  -- 고객 기본
+         , A.STK      -- 재고
+    FROM   MYAPP.TB_ITEM A  -- 상품 기본
+         , MYAPP.TB_CUST C  -- 고객 기본
     WHERE  A.CUST_NO = C.CUST_NO  -- 고객번호
-       <isNotEmpty prepend="AND" property="brCd">
-           A.BR_CD   = #brCd#     -- 지점코드
+       <isNotEmpty prepend="AND" property="shCd">
+           A.SH_CD   = #shCd#     -- 매장코드
        </isNotEmpty>
        <isNotEmpty prepend="AND" property="openDt">
-           A.OPEN_DT <![CDATA[ >= ]]> #openDt#  -- 개설일자
+           A.OPEN_DT <![CDATA[ >= ]]> #openDt#  -- 등록일자
        </isNotEmpty>
 </select>
 ```
@@ -259,7 +259,7 @@ select a.acct_no, c.cust_nm, a.bal
 | 자리 | 붙는 설명 | 조건 |
 |---|---|---|
 | FROM · JOIN · INTO · UPDATE · MERGE USING 의 테이블 | 테이블 설명 | 명세에 테이블 설명이 있을 때 |
-| SELECT 항목 | 컬럼 설명 | 식에 쓰인 컬럼이 하나일 때 (`NVL(A.BAL, 0)`, `SUM(T.TX_AMT)` 도 해당) |
+| SELECT 항목 | 컬럼 설명 | 식에 쓰인 컬럼이 하나일 때 (`NVL(A.STK, 0)`, `SUM(T.OD_AMT)` 도 해당) |
 | WHERE · ON 조건 | 컬럼 설명 | 조건 왼쪽 컬럼 기준 |
 | GROUP BY · ORDER BY 항목 | 컬럼 설명 | 컬럼이 하나일 때 |
 | INSERT 컬럼 목록 | 컬럼 설명 | 대상 테이블 명세 기준 |
@@ -267,6 +267,6 @@ select a.acct_no, c.cust_nm, a.bal
 - 별칭(`A.`)이 없는 컬럼은 그 범위의 테이블 중 명세에 그 컬럼이 있는 테이블이 하나뿐일 때만 설명을 붙입니다. 둘 이상이면 추측하지 않습니다.
 - 줄에 원래 주석이 있으면 설명을 붙이지 않고 원래 주석을 그대로 둡니다.
 - 설명이 빈 컬럼은 주석을 쓰지 않습니다.
-- 스키마는 명세에 `스키마.테이블` 로 등록된 테이블에만 붙입니다. WITH 이름, 이미 스키마가 붙은 테이블, `EXTRACT(YEAR FROM dt)` 같은 함수 안 FROM, `TB_ACCT.ACCT_NO` 처럼 컬럼 앞 테이블명은 바꾸지 않습니다.
+- 스키마는 명세에 `스키마.테이블` 로 등록된 테이블에만 붙입니다. WITH 이름, 이미 스키마가 붙은 테이블, `EXTRACT(YEAR FROM dt)` 같은 함수 안 FROM, `TB_ITEM.ITEM_NO` 처럼 컬럼 앞 테이블명은 바꾸지 않습니다.
 - 설명·스키마를 붙인 결과도 동일성 검증(주석·공백을 뺀 토큰이 원본과 같은지)을 거칩니다. 스키마를 붙인 쪽이 해석·검증에 실패하면 원본 테이블명 그대로 정렬하고 로그에 경고를 남깁니다.
-- 컬럼 추적 설명에도 `거래금액(TX_AMT)` 처럼 명세의 설명이 쓰입니다.
+- 컬럼 추적 설명에도 `주문금액(OD_AMT)` 처럼 명세의 설명이 쓰입니다.

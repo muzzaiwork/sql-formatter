@@ -1,1 +1,1 @@
-select a.acct_no, c.cust_nm, a.bal, sum(t.tx_amt) tx_sum from tb_acct a join tb_cust c on c.cust_no = a.cust_no left join tb_tx_hist t on t.acct_no = a.acct_no and t.tx_dt >= :fromDt where a.br_cd = :brCd group by a.acct_no, c.cust_nm, a.bal order by a.acct_no
+select a.item_no, c.cust_nm, a.stk, sum(t.od_amt) od_sum from tb_item a join tb_cust c on c.cust_no = a.cust_no left join tb_od_hist t on t.item_no = a.item_no and t.od_dt >= :fromDt where a.sh_cd = :shCd group by a.item_no, c.cust_nm, a.stk order by a.item_no

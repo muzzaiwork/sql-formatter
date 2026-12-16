@@ -9,7 +9,7 @@
 - **컬럼 추적**: 컬럼 하나를 지정하면 그 값이 어디서 와서 어떻게 가공되는지, 그리고 **그 컬럼에 영향을 주는 부분만 남긴 축약 쿼리**를 보여 줍니다. 안 쓰는 컬럼·WITH·최종 ORDER BY 와, 행 수를 바꾸지 않는 게 확실한 LEFT JOIN 을 빼고, 원래 쿼리와 같은 값·건수가 나오는지 실제 DB 엔진으로 약 1만 건을 돌려 확인했습니다([검증 결과](docs/TRACE_EXAMPLES.md#실제-실행으로-확인한-결과)).
 - **구조·조인 분석**: 블록 트리, 조인 요약표, 카테시안 곱·(+) 누락 같은 조인 위험을 보여 줍니다.
 - **쿼리 트리**: 복잡한 SELECT 를 SELECT·FROM/JOIN·WHERE·인라인 뷰·서브쿼리 트리로 펼쳐 보여 줍니다. 마디를 더블클릭하면 결과 위치로 이동합니다.
-- **테이블 명세 주석**: 명세를 등록해 두면 컬럼 옆에 `-- 설명` 을 달아 줍니다. 스키마까지 등록하면 `TB_ACCT` 를 `BIZSB.TB_ACCT` 로 붙여 정렬합니다.
+- **테이블 명세 주석**: 명세를 등록해 두면 컬럼 옆에 `-- 설명` 을 달아 줍니다. 스키마까지 등록하면 `TB_ITEM` 를 `MYAPP.TB_ITEM` 로 붙여 정렬합니다.
 
 ## 1. 빠른 시작
 
@@ -73,37 +73,37 @@
 
 입력
 ```xml
-<select id="selAcct" parameterClass="map">
-select a.acct_no, c.cust_nm, a.bal_amt from tb_acct a, tb_cust c where a.cust_no = c.cust_no
-<isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty>
+<select id="selItem" parameterClass="map">
+select a.item_no, c.cust_nm, a.stk_amt from tb_item a, tb_cust c where a.cust_no = c.cust_no
+<isNotEmpty prepend="and" property="shCd">a.sh_cd = #shCd#</isNotEmpty>
 </select>
 ```
 
 정렬 결과
 ```xml
-<select id="selAcct" parameterClass="map">
-    SELECT A.ACCT_NO
+<select id="selItem" parameterClass="map">
+    SELECT A.ITEM_NO
          , C.CUST_NM
-         , A.BAL_AMT
-    FROM   TB_ACCT A
+         , A.STK_AMT
+    FROM   TB_ITEM A
          , TB_CUST C
     WHERE  A.CUST_NO = C.CUST_NO
-       <isNotEmpty prepend="and" property="brCd">
-           A.BR_CD   = #brCd#
+       <isNotEmpty prepend="and" property="shCd">
+           A.SH_CD   = #shCd#
        </isNotEmpty>
 </select>
 ```
 
-`bal_amt` 추적 결과(축약 쿼리)
+`stk_amt` 추적 결과(축약 쿼리)
 ```sql
--- 추적 컬럼: BAL_AMT
+-- 추적 컬럼: STK_AMT
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
--- 결과 컬럼 BAL_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
-SELECT A.BAL_AMT
-FROM   TB_ACCT A
+-- 결과 컬럼 STK_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+SELECT A.STK_AMT
+FROM   TB_ITEM A
      , TB_CUST C
 WHERE  A.CUST_NO = C.CUST_NO
-   AND A.BR_CD   = #brCd#
+   AND A.SH_CD   = #shCd#
 ```
 
 ## 4. 테이블 명세 등록
@@ -112,19 +112,19 @@ WHERE  A.CUST_NO = C.CUST_NO
 
 화면 캡처로 한 단계씩 따라 하려면 **[명세 등록·적용 따라 하기](docs/SPEC_EXAMPLES.md#따라-하기-명세-등록부터-적용까지)** 를 보세요.
 
-1. SQL Developer·Toad·Orange 등에서 아래 쿼리를 실행합니다. (`BIZSB` 는 실제 스키마로 바꾸세요) 테이블 설명과 컬럼 설명을 한 번에 가져옵니다.
+1. SQL Developer·Toad·Orange 등에서 아래 쿼리를 실행합니다. (`MYAPP` 는 실제 스키마로 바꾸세요) 테이블 설명과 컬럼 설명을 한 번에 가져옵니다.
    ```sql
    SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, NULL AS COLUMN_NAME, COMMENTS   -- 테이블 설명
      FROM ALL_TAB_COMMENTS
-    WHERE OWNER = 'BIZSB'
+    WHERE OWNER = 'MYAPP'
    UNION ALL
    SELECT OWNER || '.' || TABLE_NAME AS TABLE_NAME, COLUMN_NAME, COMMENTS          -- 컬럼 설명
      FROM ALL_COL_COMMENTS
-    WHERE OWNER = 'BIZSB'
+    WHERE OWNER = 'MYAPP'
     ORDER BY 1, 2 NULLS FIRST;
    ```
-   - 컬럼명이 빈 줄은 **테이블 설명**으로 들어갑니다(정렬 결과의 `FROM TB_ACCT -- 계좌 원장` 주석).
-   - 일부 테이블만 가져오려면 두 WHERE 모두에 `AND TABLE_NAME LIKE 'TB_ACCT%'` 를 붙이세요.
+   - 컬럼명이 빈 줄은 **테이블 설명**으로 들어갑니다(정렬 결과의 `FROM TB_ITEM -- 상품 기본` 주석).
+   - 일부 테이블만 가져오려면 두 WHERE 모두에 `AND TABLE_NAME LIKE 'TB_ITEM%'` 를 붙이세요.
    - 내 계정 소유 테이블이면 `ALL_` 대신 `USER_TAB_COMMENTS` / `USER_COL_COMMENTS` 를 쓰고 `OWNER ||` 와 WHERE 를 빼면 됩니다(이때는 스키마 없이 들어갑니다).
    - 이 쿼리는 붙여넣기 창의 **[쿼리 복사]** 버튼으로도 복사할 수 있습니다.
 2. 결과 그리드에서 전체 선택(Ctrl+A) 후 복사합니다. 제목줄(`TABLE_NAME COLUMN_NAME COMMENTS`)은 같이 복사돼도, 빠져도 됩니다. 도구마다 NULL 이 빈 칸·`(null)`·`{null}` 로 복사되는데 모두 같게 처리합니다.
@@ -133,23 +133,23 @@ WHERE  A.CUST_NO = C.CUST_NO
 적용 결과 (명세 등록 + **테이블명에 스키마 붙이기** 켬). 전체 예시와 화면은 **[명세 등록·적용 예시](docs/SPEC_EXAMPLES.md)** 에 있습니다.
 ```sql
 -- 명세 없이                     -- 명세 적용 후
-SELECT A.ACCT_NO                 SELECT A.ACCT_NO  -- 계좌번호
+SELECT A.ITEM_NO                 SELECT A.ITEM_NO  -- 상품번호
      , C.CUST_NM                      , C.CUST_NM  -- 고객명
-FROM   TB_ACCT A                 FROM   BIZSB.TB_ACCT A        -- 계좌 원장
-JOIN   TB_CUST C                 JOIN   BIZSB.TB_CUST C        -- 고객 기본
+FROM   TB_ITEM A                 FROM   MYAPP.TB_ITEM A        -- 상품 기본
+JOIN   TB_CUST C                 JOIN   MYAPP.TB_CUST C        -- 고객 기본
     ON C.CUST_NO = A.CUST_NO         ON C.CUST_NO = A.CUST_NO  -- 고객번호
-WHERE  A.BR_CD = :brCd           WHERE  A.BR_CD = :brCd  -- 지점코드
+WHERE  A.SH_CD = :shCd           WHERE  A.SH_CD = :shCd  -- 매장코드
 ```
 
 ![명세 적용 후 화면](docs/images/10_spec_after.png)
 
 알아 둘 점
-- 설명은 컬럼이 하나인 항목·조건 왼쪽 컬럼에만 붙입니다. `A.BAL - A.HOLD_AMT` 처럼 컬럼이 둘인 식과 명세에 없는 테이블·컬럼에는 붙이지 않고, 없는 것은 로그에 `[경고]` 로 알려 줍니다.
+- 설명은 컬럼이 하나인 항목·조건 왼쪽 컬럼에만 붙입니다. `A.STK - A.HOLD_AMT` 처럼 컬럼이 둘인 식과 명세에 없는 테이블·컬럼에는 붙이지 않고, 없는 것은 로그에 `[경고]` 로 알려 줍니다.
 - 엑셀·명세서에서 여러 줄을 복사해 붙여넣어도 됩니다. 탭·쉼표·공백 구분과 제목줄을 알아서 추측하고, 틀리면 미리보기에서 열만 바꾸면 됩니다.
 - **쿼리에서 가져오기** 는 입력 칸의 쿼리에 쓰인 테이블·컬럼을 설명이 빈 채로 미리 등록합니다. 설명 칸만 채우면 됩니다.
 - 같은 컬럼을 다시 넣으면 설명만 바뀌고, 빈 설명으로 기존 설명을 지우지는 않습니다. 설명이 빈 항목은 주석에 쓰지 않습니다.
 - 내용은 프로젝트 폴더(`classes`·`bin` 의 위 폴더, JAR 로 실행하면 JAR 가 있는 폴더)의 `.sqlmate-spec.tsv` 에 저장되어 다음 실행에도 유지됩니다. 폴더째 복사하면 명세도 같이 옮겨지고, 은행 테이블 설명이 git 에 올라가지 않도록 `.gitignore` 에 넣어 두었습니다. 화면은 이 파일만 읽고, 사용자 폴더 등 프로젝트 밖의 명세 파일은 읽지 않습니다. 이름을 바꾸기 전의 `.sqlformatter-spec.tsv` 만 있으면 그 파일을 그대로 읽어 오고, 이후 저장은 `.sqlmate-spec.tsv` 로 합니다(예전 파일은 지우지 않습니다). 테이블 2,000개 · 컬럼 50,000개 정도도 1초 안팎에 들어갑니다.
-- **스키마**: 붙여넣기 창의 스키마(OWNER) 칸에 `BIZSB` 를 적고 쿼리를 복사하면 `BIZSB.TB_ACCT` 처럼 스키마까지 들어갑니다. 이미 등록한 테이블은 표의 스키마 칸에 적으면 됩니다. 맨 위 **테이블명에 스키마 붙이기** 가 켜져 있으면 정렬 결과의 테이블명 앞에 스키마가 붙습니다([자세히](docs/GUI_GUIDE.md#7-3-스키마-지정과-스키마테이블명-정렬)).
+- **스키마**: 붙여넣기 창의 스키마(OWNER) 칸에 `MYAPP` 를 적고 쿼리를 복사하면 `MYAPP.TB_ITEM` 처럼 스키마까지 들어갑니다. 이미 등록한 테이블은 표의 스키마 칸에 적으면 됩니다. 맨 위 **테이블명에 스키마 붙이기** 가 켜져 있으면 정렬 결과의 테이블명 앞에 스키마가 붙습니다([자세히](docs/GUI_GUIDE.md#7-3-스키마-지정과-스키마테이블명-정렬)).
 - 등록한 명세는 편집 창 맨 위 **검색칸(Ctrl+F)** 으로 테이블명·컬럼명·설명 어디서든 찾을 수 있습니다. 띄어 쓴 낱말은 모두 포함한 것만 찾습니다([명세 검색](docs/GUI_GUIDE.md#7-1-1-명세-검색)).
 - 결과가 수만 줄이면 DB 도구에서 **CSV 로 내보낸 뒤 CSV/명세 파일 불러오기** 로 넣는 게 편합니다(8만 줄 1초 안팎, 겹치는 항목은 덮어씀, UTF-8/UTF-16/MS949 자동). 방법: [CSV 로 불러오기](docs/SPEC_EXAMPLES.md#행이-많을-때-csv-로-내보내-불러오기)
 

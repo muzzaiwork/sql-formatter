@@ -11,15 +11,15 @@
   - 바뀐 기존 결과: 정렬 기대값 없음. 경고가 새로 붙는 샘플: stress_cases `ib_count_paging_include`·trace_cases `c02_paging_include`(페이징 `<sql>` 머리·꼬리 조각은 괄호가 반쪽이라 원래 원문 그대로 → 경고 2건, 검증은 통과)
   - 한계: 뒤 갈래 안은 조각 단위 정렬(여러 줄 조건이면 `=` 열이 문장과 어긋날 수 있음). 짝이 아닌 태그의 같은 절은 여전히 원문(경고로 알림). 페이징 include 매퍼도 주황 상태 줄이 됨
   - 커밋: 아직 안 함
-- [C46] 왼쪽 [여러 줄 붙여넣기…]에 컬럼 명세(1줄·테이블마다 1줄·`TB_ACCT.ACCT_NO 설명`)를 넣으면 테이블 설명·잘못된 스키마로 등록 — 요구사항 3 위반 · 현업(높음) · 작음~중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C46 선택, 확인 ②: 승인 — 추천안 1)
+- [C46] 왼쪽 [여러 줄 붙여넣기…]에 컬럼 명세(1줄·테이블마다 1줄·`TB_ITEM.ITEM_NO 설명`)를 넣으면 테이블 설명·잘못된 스키마로 등록 — 요구사항 3 위반 · 현업(높음) · 작음~중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C46 선택, 확인 ②: 승인 — 추천안 1)
   - 구현: SpecEditor.java 만 — `TYPE_WORDS`, static `nameNameDesc`(모든 줄 '이름·이름·설명', 둘째 칸 빈 줄 허용, 타입 낱말·이름 열 셋 제외), `dotColumns`(점 앞이 등록된 테이블), `columnPaste`(openPaste 전환 판정), `pasteGuess`(왼쪽에서 넘어왔거나 첫 칸이 모두 등록된 테이블이면 테이블명 열=1열), static `pasteDoneText`. `apply` 결과에 [3]=테이블 설명 갱신 수 추가(앞 3칸 그대로). 미리보기: 테이블명 열 없이 `TABLE.COLUMN` 만이면 '컬럼 n개'·[적용] 켬
   - 테스트: SpecEditorTest +7 (32→39)
-  - 검증: `bash build.sh` 10종 통과 (다른 테스트 기대값 변경 없음, Fuzz·Stress 실패 0). GUI 도구 `.qa/20261216-230923/`(1줄 → 창 제목 '컬럼 명세 여러 줄 붙여넣기', 결과 `SELECT A.ACCT_NO  -- 계좌번호`, 문구 `설명 갱신 1개(테이블 0 · 컬럼 1)`), `.qa/20261216-230937/`(점 형식 → 테이블 1 · 컬럼 1, 결과 같음, 경고 없음)
-  - 한계(덧붙임): 점 형식 미리보기의 테이블명 열 콤보가 `(없음: 선택한 테이블 TB_ACCT 에 넣기)` 로 보임(실제로는 점 앞 이름에 넣음)
+  - 검증: `bash build.sh` 10종 통과 (다른 테스트 기대값 변경 없음, Fuzz·Stress 실패 0). GUI 도구 `.qa/20261216-230923/`(1줄 → 창 제목 '컬럼 명세 여러 줄 붙여넣기', 결과 `SELECT A.ITEM_NO  -- 상품번호`, 문구 `설명 갱신 1개(테이블 0 · 컬럼 1)`), `.qa/20261216-230937/`(점 형식 → 테이블 1 · 컬럼 1, 결과 같음, 경고 없음)
+  - 한계(덧붙임): 점 형식 미리보기의 테이블명 열 콤보가 `(없음: 선택한 테이블 TB_ITEM 에 넣기)` 로 보임(실제로는 점 앞 이름에 넣음)
   - 커밋: 아직 안 함
-  - 재현(바뀌기 전, GUI 도구): `.qa/20261216-230108/b02_after_run.png` — `FROM   TB_ACCT A  -- 계좌번호`, 완료 문구 `테이블 0개 추가, 컬럼 0개 추가, 1개 설명 갱신.` / `.qa/20261216-230125/b03_dot_editor-dlg1.png` — 테이블 `ACCT_NO`(스키마 TB_ACCT) 생김, 버튼 `테이블 2 · 컬럼 1`. CLI 실행은 권한 거부
+  - 재현(바뀌기 전, GUI 도구): `.qa/20261216-230108/b02_after_run.png` — `FROM   TB_ITEM A  -- 상품번호`, 완료 문구 `테이블 0개 추가, 컬럼 0개 추가, 1개 설명 갱신.` / `.qa/20261216-230125/b03_dot_editor-dlg1.png` — 테이블 `ITEM_NO`(스키마 TB_ITEM) 생김, 버튼 `테이블 2 · 컬럼 1`. CLI 실행은 권한 거부
   - 설계: SpecEditor.java 만. 판정 함수 하나 추가(`columnSpecGuess`, 등록된 테이블 이름을 받음): ① 왼쪽 — 3칸 이상이고 이름 열이 정확히 2개(앞 두 칸)·그다음이 설명이면 컬럼 명세(줄 수 무관). 둘째 칸이 데이터 타입 낱말(NUMBER·DATE·VARCHAR2 등)이면 제외 ② 왼쪽 — `이름.이름 설명` 에서 앞 이름이 이미 등록된 테이블이면 컬럼 명세(아니면 지금처럼 스키마.테이블) ③ 오른쪽 — guess 가 테이블 열을 못 찾았어도 첫 칸 값이 모두 등록된 테이블이면 테이블명 열로. `openPaste` 1808행·`reparse` 1900행이 이 함수를 씀 ④ 완료 문구 `설명 갱신 n개(테이블 x · 컬럼 y)`
-  - 테스트(예정): SpecEditorTest +7 (바뀜 4: 왼쪽 1줄·테이블마다 1줄·점 형식(등록됨)·오른쪽 1줄 / 그대로 3: 점 형식(미등록)=스키마.테이블, `TB_ACCT⇥계좌` 테이블 목록, `ACCT_NO⇥NUMBER⇥계좌번호`)
+  - 테스트(예정): SpecEditorTest +7 (바뀜 4: 왼쪽 1줄·테이블마다 1줄·점 형식(등록됨)·오른쪽 1줄 / 그대로 3: 점 형식(미등록)=스키마.테이블, `TB_ITEM⇥상품` 테이블 목록, `ITEM_NO⇥NUMBER⇥상품번호`)
   - 바뀌는 기존 결과: 정렬 결과·sample·기존 테스트 기대값 없음(guess 기존 11곳 확인). GUI 붙여넣기 판정·완료 문구만
   - 한계: 창을 연 뒤 붙여넣는 경우는 판정 안 바뀜(C47). 등록 안 된 테이블의 점 형식은 스키마.테이블로 남음. 제목 없는 `OWNER⇥TABLE_NAME⇥COMMENTS` 3칸은 컬럼 명세로 오판(지금도 오판). 설명 빈 항목 경고는 C48
 - [C41] 조건 때문에 이너 조인이 된 `(+)`·LEFT JOIN 을 "기준 행 유지·'미등록'" 으로 설명 — 요구사항 6 위반 · 현업(높음) · 중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C41 선택, 확인 ②: 승인 — 추천안 1)
@@ -105,7 +105,7 @@
   - 원인: SqlFormatter.java `renderGroup` 의 `fits = !inline.multi() && …` — 닫는 `)` 의 줄 주석이 `needNl` 을, 여러 줄 주석이 `\n` 을 만들어 '여러 줄'로 판정
   - 변경: SqlFormatter.java — 한 줄 판정 때 `g.close.trailingComments` 를 잠시 떼고 그린 뒤 되돌리고, 판정 뒤 `writeTrailing` 으로 붙임(폭·3단계 중첩 판정에서도 주석 길이 제외). `writeToken` 의 뒤 주석 출력 부분을 `writeTrailing` 으로 분리(동작 같음). 다시 그리지 않아 중첩 시 비용 증가 없음
   - 테스트: FormatterTest +7 (바뀜 4: SELECT·WHERE `--`, GROUP BY·ORDER BY, 여러 줄 `/* */`, IN 목록 / 그대로 3: 인자 안 주석, 안쪽 함수 `)` 뒤 주석, 3단계 중첩)
-  - 검증: `bash build.sh` 10종 통과 (FormatterTest 42/0, Fuzz·Stress 실패 0). 기존 테스트 기대값 변경 없음. 현업 재현 쿼리가 `NVL(A.BAL_AMT, 0) -- 잔액` 한 줄로 나옴
+  - 검증: `bash build.sh` 10종 통과 (FormatterTest 42/0, Fuzz·Stress 실패 0). 기존 테스트 기대값 변경 없음. 현업 재현 쿼리가 `NVL(A.STK_AMT, 0) -- 재고` 한 줄로 나옴
 - [C6] 함수 인자 안 쉼표 누락 감지 — 요구사항 4 위반 · 현업(높음) · 중간 · **커밋 `f00add1`**
   - 변경: SqlParser.java(`checkAdjacentLiterals` 확장 + `isValueBeforeLiteral`·`LITERAL_LEAD_WORDS`), ParserTest.java(+11건: 감지 5·오탐 방지 6)
   - 검증: `./build.sh` 10종 통과(ParserTest 45/0, Fuzz·Stress 실패 0, +x 부여 후 재확인). sample/*.sql 4개 모두 "오류 없음" 유지, 기존 테스트 기대값 변경 없음
@@ -123,7 +123,7 @@
 > 참고: 커밋 전 6건(C46·C41·C42·C10·C23·C22)이 5단계 대기 중. C57 은 IbatisFormatter(C42 와 같은 파일), C58 은 SqlLineage(C41), C59·H32 는 SqlFormatterGui(C10·C22), C60 은 SpecEditor(C46)+SqlFormatterGui 라 모두 겹침 → 커밋 전 6건을 먼저 확인 ③ 받는 편이 안전.
 
 - [C57] 서브쿼리 안 동적 태그 + `isEqual`/`isNotEqual` 양자택일 ORDER BY 가 있으면 SQL 을 전혀 정렬하지 않고 경고도 0건(GUI 초록 '변환 완료') — 요구사항 1-3·설계 방침(경고) 위반 · 현업(높음) · 중간~큼 · **사이클 13 추천**
-  - 재현: 현업 보고 쿼리(`from (select … <isNotEmpty …> … group by a.acct_no) t where … <isEqual …> order by … </isEqual> <isNotEqual …> order by … </isNotEqual>`), `.qa/20261217-064247/01_alt_orderby.png`
+  - 재현: 현업 보고 쿼리(`from (select … <isNotEmpty …> … group by a.item_no) t where … <isEqual …> order by … </isEqual> <isNotEqual …> order by … </isNotEqual>`), `.qa/20261217-064247/01_alt_orderby.png`
   - 원인(코드 확인): ① `renderWhole`(1000행)이 태그를 모두 참으로 이어 붙여 ORDER BY 가 두 번 → 해석 실패 → 782행 조각 단위로 ② 조각은 괄호 짝이 안 맞아 `formatSql` 852행 `reindent`(원문 그대로) — 이때 경고를 남기지 않음
   - 방향(확인 ②에서 선택): ⓐ 원문으로 둔 조각마다 `[경고] Line n: 해석하지 못해 원문 그대로 두었습니다` + 상태 줄 주황(작음) ⓑ 문장 정렬 때 같은 property 의 isEqual/isNotEqual(isNull/isNotNull 등) 짝은 한쪽 갈래만 넣어 해석(중간~큼). ⓐ는 꼭, ⓑ는 같이 할지 판단
   - 영향: IbatisFormatter.java, IbatisTest +회귀. ⓐ는 정렬 결과 그대로(경고만 추가 — 다른 iBatis 테스트 경고 건수 기대값 확인 필요). ⓑ는 해당 쿼리 정렬 결과가 바뀜 → 확인 ②
@@ -152,12 +152,12 @@
 > 사이클 12 추천: **C52**. 후보 순서: C52 > C53 > C55 > C56 > C54. 그다음 H31.
 > 참고: C52 는 SqlTokenizer.java 만 고쳐서, 커밋 전 6건(C46·C41·C42·C10·C23·C22)과 파일이 겹치지 않음. C55·C56·H31 은 SqlFormatterGui(C10·C22 와 같은 파일), C53 은 SqlLineage(C41 과 같은 파일)라 그 커밋 뒤가 안전.
 
-- [C52] 이름에 붙은 `$param$`·`#param#`(`tb_acct_$yyyymm$`, `a.prod_#prodSfx#`)을 대문자로 바꾸고 동일성 검증도 통과시킴 — 요구사항 1-4·5 위반 · 현업(높음) · 작음~중간 · **사이클 12 추천**
+- [C52] 이름에 붙은 `$param$`·`#param#`(`tb_item_$yyyymm$`, `a.prod_#prodSfx#`)을 대문자로 바꾸고 동일성 검증도 통과시킴 — 요구사항 1-4·5 위반 · 현업(높음) · 작음~중간 · **사이클 12 추천**
   - 원인(코드 확인): SqlTokenizer 488행 `isIdentPart` 에 `$`·`#` 이 들어 있어 `amt_$mmCd$` 가 WORD 토큰 하나가 됨. 그래서 `display()` 75행이 대문자로 바꾸고, `upper()` 69행으로 비교하니 검증도 통과함. 따로 떨어진 `$schemaNm$` 은 184행 `readIbatisBind` 로 가서 원문이 유지됨
-  - 방향: WORD 안에 `$…$`·`#…#` 짝이 있으면 바인드 부분은 원문 그대로 출력하고 비교도 대소문자를 가려서 함. `v$session`·`SYS$X` 처럼 `$` 가 하나뿐인 Oracle 이름은 지금처럼 대문자로 바꿈(TokenizerTest 29행). 앞 이름 부분(`TB_ACCT_`)을 대문자로 할지는 확인 ② 에서 정함
+  - 방향: WORD 안에 `$…$`·`#…#` 짝이 있으면 바인드 부분은 원문 그대로 출력하고 비교도 대소문자를 가려서 함. `v$session`·`SYS$X` 처럼 `$` 가 하나뿐인 Oracle 이름은 지금처럼 대문자로 바꿈(TokenizerTest 29행). 앞 이름 부분(`TB_ITEM_`)을 대문자로 할지는 확인 ② 에서 정함
   - 영향: SqlTokenizer.java, TokenizerTest·FormatterTest·IbatisTest +회귀. 이런 이름이 들어간 쿼리는 정렬 결과가 바뀜 → 확인 ② 필수. 기대값 확인 필요: LineageTest 177행·sample/trace_cases.txt 162행(`tb_log_$ym$`)
 - [C53] 스칼라 서브쿼리의 연결 조건을 "조인 조건: 짝이 맞는 행만 남습니다" 로 설명하고, 메인 바로 아래면 `[서브쿼리 1]` 위치도 안 보임 — 요구사항 6 위반 · 현업(중간) · 중간 · 후보
-  - 재현: `-trace cust_nm` / `select a.acct_no, (select c.cust_nm from tb_cust c where c.cust_no = a.cust_no and c.del_yn = 'N') cust_nm from tb_acct a`. 인라인 뷰 안 스칼라 서브쿼리도 같음
+  - 재현: `-trace cust_nm` / `select a.item_no, (select c.cust_nm from tb_cust c where c.cust_no = a.cust_no and c.del_yn = 'N') cust_nm from tb_item a`. 인라인 뷰 안 스칼라 서브쿼리도 같음
   - 원인 위치: SqlLineage 1292~1308행이 스칼라 서브쿼리를 `traceItem` 으로 들어가 일반 WHERE 문구를 그대로 씀. 1307행 `strip(loc)` 가 메인일 때 위치를 비우는지 설계 때 확인
   - 제안 문구: "짝이 없으면 바깥 행은 남고 이 값만 NULL" (안쪽 필터 조건도 같은 뜻). 정렬 결과 그대로, 추적 설명만 바뀜 → 확인 ②
 - [C54] BETWEEN 식이 120자를 넘으면 짧은 함수 `TO_CHAR(SYSDATE, 'YYYYMMDD')` 를 인자마다 쪼갬 — 요구사항 2-6 위반 · 현업(중간) · 중간~큼 · 후보. C18(`+`)·C7(`||`)과 같은 갈래(긴 식의 줄바꿈 위치). C11 판단(1단 짧은 함수는 한 줄)과 맞춰 셋을 묶어 설계할지 관찰자 판단. 정렬 결과가 바뀜 → 확인 ②
@@ -174,7 +174,7 @@
 > 사이클 11 추천: **C46**. 후보 순서: C46 > C48 > C47 > C49 > C50. 그다음 C51 > H30.
 > 참고: C46~C49 는 SpecEditor.java 만 고쳐서, 커밋 전 5건(C41·C42·C10·C23·C22)과 파일이 겹치지 않음. C50 은 SqlFormatterGui(C10·C22 와 같은 파일)라 그 커밋 뒤가 안전.
 
-- [C46] 왼쪽(테이블) [여러 줄 붙여넣기…]에 컬럼 명세(`TB_ACCT⇥ACCT_NO⇥계좌번호` 1줄, 테이블마다 1줄씩, `TB_ACCT.ACCT_NO 계좌번호`)를 넣으면 테이블 설명·잘못된 스키마로 등록됨 — 요구사항 3 위반 · 현업(높음, 2건 묶음) · 작음~중간 · **사이클 11 추천**
+- [C46] 왼쪽(테이블) [여러 줄 붙여넣기…]에 컬럼 명세(`TB_ITEM⇥ITEM_NO⇥상품번호` 1줄, 테이블마다 1줄씩, `TB_ITEM.ITEM_NO 상품번호`)를 넣으면 테이블 설명·잘못된 스키마로 등록됨 — 요구사항 3 위반 · 현업(높음, 2건 묶음) · 작음~중간 · **사이클 11 추천**
   - 원인: `openPaste` 1808행은 `guess(…, false).table >= 0` 일 때만 컬럼 모드로 바꿈. `guess` 643행은 2줄 이상이고 첫 열이 반복돼야 테이블 열로 봄. 점 형식은 테이블 모드에서 `스키마.테이블` 로 읽힘
   - 제안: 테이블 모드에서도 '식별자·식별자·설명' 3칸 행, `이름.이름 설명` 행이면 컬럼 명세로 판정. 완료 문구를 `테이블 설명 n개 · 컬럼 설명 m개` 로 나눔(현업 제안 묶음)
   - 영향: SpecEditor.java 만, SpecEditorTest +회귀. 정렬 결과 변화 없음. `스키마.테이블 설명` 붙여넣기와 구분 기준(이미 등록된 테이블인지 등)은 확인 ② 에서 선택. 기존 guess 테스트 11곳 기대값 확인 필요
@@ -212,15 +212,15 @@
 
 - [C42] → 진행 중(사이클 9 선택). 아래는 후보 때 내용
 - (C42) iBatis 2 에서 `property` 없는 `<isNotEmpty>`·`<isNull>`·`<isEqual>` 등을 '속성 누락' 오류로 보고 포매팅을 막음 — 요구사항 4 위반 · 현업(높음) · 작음
-  - 재현: `<isNotEmpty prepend="and"> a.acct_no = #value# </isNotEmpty>` (parameterClass="string") → `Line 4, Column 1: 속성 누락: <isNotEmpty> 에 property 속성이 필요합니다.`
+  - 재현: `<isNotEmpty prepend="and"> a.item_no = #value# </isNotEmpty>` (parameterClass="string") → `Line 4, Column 1: 속성 누락: <isNotEmpty> 에 property 속성이 필요합니다.`
   - 원인: IbatisFormatter.java 523행이 UNARY_TAGS·BINARY_TAGS 모두에 property 필수. sql-map-2.dtd 는 isNull·isNotNull·isEmpty·isNotEmpty·isEqual 계열 property 가 #IMPLIED. `isPropertyAvailable`·`isNotPropertyAvailable` 은 필수로 남김. 534행 `removeFirstPrepend="iterate"`(2.3) 오류 여부는 설계 때 실행 확인
   - 영향: IbatisFormatter.java, IbatisTest(+회귀). 기존 정렬 결과 변화 없음(오류였던 입력이 정렬됨). 기존 테스트에 이 오류 기대값 없음(grep 확인)
 - [C41] `(+)`·LEFT JOIN 이 WHERE 조건 때문에 이너 조인처럼 되어도 추적 결과는 "기준 행 유지, NULL이면 '미등록'" — 요구사항 6 위반 · 현업(높음) · 중간 · 후보
-  - 재현: `-trace cust_nm` / `where a.cust_no = c.cust_no(+) and c.use_yn = 'Y'` (ANSI `left join … where c.use_yn='Y'` 도 같음). 거꾸로 `t.acct_no = a.acct_no and a.st_cd(+) = '1'` 도 "기준 행 유지"
+  - 재현: `-trace cust_nm` / `where a.cust_no = c.cust_no(+) and c.use_yn = 'Y'` (ANSI `left join … where c.use_yn='Y'` 도 같음). 거꾸로 `t.item_no = a.item_no and a.st_cd(+) = '1'` 도 "기준 행 유지"
   - 원인: SqlLineage.java 1715행 문구가 같은 테이블의 다른 조건을 보지 않음. '구조·조인 분석'(SqlAnalyzer 831행)은 ANSI 경우만 안내
   - 영향: SqlLineage.java(+SqlAnalyzer 판정 재사용 검토), LineageTest. 해당 쿼리의 추적 설명 문구가 바뀜 → 확인 ② 필수. 함수·OR·서브쿼리 안 조건은 정확도 한계 설명 필요
 - [C43] 여러 줄 CDATA 블록 안 AND 줄 시작 열·비교 연산자 열이 어긋남(첫 AND 가 `<![CDATA[` 뒤로) — 요구사항 2-1·2-8 위반 · 현업(중간) · 중간 · 후보. 토큰은 같음
-  - 재현: `where a.use_yn = 'Y'` ↵ `<![CDATA[` ↵ `and a.bal_amt <= 1000` ↵ `and a.lmt_amt > a.bal_amt` ↵ `]]>`. 비교식 하나만 감싼 경우는 정상
+  - 재현: `where a.use_yn = 'Y'` ↵ `<![CDATA[` ↵ `and a.stk_amt <= 1000` ↵ `and a.lmt_amt > a.stk_amt` ↵ `]]>`. 비교식 하나만 감싼 경우는 정상
   - 영향: IbatisFormatter.java(CDATA 처리)·SqlFormatter.java 가능성, IbatisTest. 해당 쿼리 정렬 결과가 바뀜 → 확인 ② 필수(CDATA 표시 위치 선택지 필요)
 - [C44] GUI 스키마 붙이기 기본 켜짐인데 상태 줄은 초록 '동일성 검증 통과'만 — 요구사항 5 와 맞닿음(상태 줄 표시는 범위 안) · UX(높음) · 작음 · 후보
   - 근거: SqlFormatterGui 85행 `schemaCk` 기본 true, 1062행 process 에 전달. 붙였다는 사실은 로그에만(Main 225행). CLI 는 `-schema` 줘야 켜짐
@@ -243,7 +243,7 @@
   - 영향: SqlFormatterGui.java 만. 정렬·CLI·테스트 기대값 변화 없음. EngineTest 에 판정 함수(속성 변경 거르기)·되돌리기→다시 하기·붙여넣기 한 번 되돌리기 회귀. GUI 점검 도구로 현업 재현 절차 다시 확인
   - 확인 못 함: 실 Windows, 한 글자씩 타이핑(`key X` 입력 안 됨), 한글 IME 조합 중 Ctrl+Z. 추적 컬럼 칸·명세 편집기는 되돌리기 연결 없음(범위 밖)
 - [C40] 인라인 뷰 마지막 조건 뒤 `-- …` 주석이 값에 붙고(`'Y'-- and …`) `) T` 가 엉뚱한 열 — 요구사항 2-1·2-3 위반 의심 · 현업(중간) · 중간 · 후보. 토큰은 같음
-  - 재현: `select t.acct_no from (select a.acct_no from tb_acct a, tb_cust c where a.cust_no = c.cust_no(+) and a.use_yn='Y' -- and a.brnc_cd = '001'` ↵ `) t, tb_x s where t.acct_no = s.acct_no(+)` → `AND A.USE_YN  = 'Y'-- and …` ↵ `               ) T`
+  - 재현: `select t.item_no from (select a.item_no from tb_item a, tb_cust c where a.cust_no = c.cust_no(+) and a.use_yn='Y' -- and a.brnc_cd = '001'` ↵ `) t, tb_x s where t.item_no = s.item_no(+)` → `AND A.USE_YN  = 'Y'-- and …` ↵ `               ) T`
   - C23 "범위 밖(남음)"(메인 쿼리 끝 주석 0열)과 같은 갈래, 인라인 뷰 안 경우는 새 항목. 영향: SqlFormatter.java, FormatterTest. 해당 쿼리 정렬 결과가 바뀜 → 확인 ② 필수. C23 커밋 뒤 하는 게 안전
 - [H12] → C10 과 함께 다시 볼지 관찰자 판단(보류 그대로 두고 [지우기]도 되살리기 가능하게 할지). 하면 279행 `discardAllEdits` 대신 지우기를 한 묶음으로 기록 · 작음
 - [H27] 입력 칸 툴팁 `Ctrl+Enter 변환 · Ctrl+Z/Y 되돌리기/다시` — 요구사항 3 범위 안(문구) · UX(낮음) · 작음. C10 과 함께 가능
@@ -328,13 +328,13 @@
   - 재현: `decode(a.prod_tp_cd, '01', 'ABCD', … 'AB') as prod_type_code_display_name` → 약 144자 한 줄 (함수만은 120자 안)
   - 영향: SqlFormatter.java(한 줄 판정에 별칭 길이 포함). 120자 넘는 별칭 줄 결과가 바뀜 → 확인 ②
 - [C18] 긴 `+`·`-` 산술식이 마지막 함수 안에서 끊기고 여전히 120자 초과 — 요구사항 2-6 위반 · 현업(중간) · 중간~큼 · 후보
-  - 재현: `where a.sum_amt = nvl(a.bal_amt, 0) + nvl(a.int_amt, 0) + … + nvl(a.adj_amt, 0)` → `NVL(A.ADJ_AMT` ↵ `, 0)` 이 121열
+  - 재현: `where a.sum_amt = nvl(a.stk_amt, 0) + nvl(a.buy_amt, 0) + … + nvl(a.adj_amt, 0)` → `NVL(A.ADJ_AMT` ↵ `, 0)` 이 121열
   - C7(`||` 식)과 같은 원인(이항 연산자 단위 끊기 없음) 의심 → 함께 설계 가능. 영향: SqlFormatter.java, 확인 ② 필수
 - [C19] 다른 인라인 뷰·WITH 안에서 행을 거르는 WHERE·GROUP BY 가 영향 조건에서 빠짐 — 요구사항 6 위반 · 현업(중간) · 중간 · 후보
   - 재현: `-trace grd_nm` + 현업 보고 쿼리 → `A.DEL_YN = 'N'`, `T.TR_DT >= …`, `GROUP BY T.CUST_NO` 누락 (축약 쿼리에는 남아 있음)
   - 영향: SqlLineage.java, LineageTest. 정렬 결과 그대로, 추적 결과만 바뀜. C8·C9 와 같은 파일
 - [C20] CASE 앞에 주석이 있으면 END 가 CASE 열에 안 맞음 — 요구사항 2-5 위반 · 현업(낮음) · 작음 · 후보
-  - 재현: `select a.x, /* 상태 */ case a.st_cd when '1' then 'A' else 'C' end st from tb_acct a` → WHEN·ELSE 29열, END 7열
+  - 재현: `select a.x, /* 상태 */ case a.st_cd when '1' then 'A' else 'C' end st from tb_item a` → WHEN·ELSE 29열, END 7열
   - 영향: SqlFormatter.java. 확인 ②
 - [C21] 추적 결과 제목 문구 `(축약)` → `(축약 · 그대로 실행 가능)` — 출력 형식 위반 · 현업(낮음) · 작음 · 후보. C9(발췌 표시)와 묶는 게 자연스러움
 - [C22] → 사이클 6 후보로 옮김(현업 덧붙임 포함)
@@ -354,7 +354,7 @@
   - 영향: SqlFormatterGui.java(필요하면 SpecEditor.java). 정렬 결과 변화 없음
 
 - [C7] `||` 로 이은 식이 120자를 넘어도 줄바꿈 안 함 — 요구사항 2-6 위반 · 현업(중간) · 중간~큼 · 후보
-  - 재현: `select nvl(a.memo_txt_long_column_name_one, a.memo_txt_long_column_name_two) || a.another_quite_long_column_name || a.yet_another_long_column_name_here mm from tb_acct a` → 한 줄 그대로 (재현 확인). WHERE 의 `||` 비교식도 같음
+  - 재현: `select nvl(a.memo_txt_long_column_name_one, a.memo_txt_long_column_name_two) || a.another_quite_long_column_name || a.yet_another_long_column_name_here mm from tb_item a` → 한 줄 그대로 (재현 확인). WHERE 의 `||` 비교식도 같음
   - 영향: SqlFormatter.java. **기존 정렬 결과가 바뀜**(120자 넘는 `||` 식이 있는 sample·기대값) → 확인 ② 필수
 - [C8] UNION 블록 1 에 `T.*` 가 있으면 블록 2 위치 매칭을 짐작함 → 확인 불가로 — 요구사항 6 위반 · 현업(중간) · 중간 · 후보
   - 재현: `-trace nm` 으로 아래 쿼리 → 블록 2 를 `A.CUST_NM` 으로 단정 (재현 확인)

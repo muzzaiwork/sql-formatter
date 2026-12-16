@@ -25,12 +25,12 @@
 
 입력
 ```xml
-<select id="selAcctList" parameterClass="map" resultClass="hashmap">
-select a.acct_no, a.cust_no, c.cust_nm, a.bal_amt, a.open_dt from tb_acct a, tb_cust c
+<select id="selItemList" parameterClass="map" resultClass="hashmap">
+select a.item_no, a.cust_no, c.cust_nm, a.stk_amt, a.open_dt from tb_item a, tb_cust c
 <dynamic prepend="where">
-<isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty>
+<isNotEmpty prepend="and" property="shCd">a.sh_cd = #shCd#</isNotEmpty>
 <isNotEmpty prepend="and" property="custNm">c.cust_nm like '%' || #custNm# || '%'</isNotEmpty>
-<isNotEmpty prepend="and" property="statList">a.acct_stat in <iterate property="statList" open="(" close=")" conjunction=",">#statList[]#</iterate></isNotEmpty>
+<isNotEmpty prepend="and" property="statList">a.item_stat in <iterate property="statList" open="(" close=")" conjunction=",">#statList[]#</iterate></isNotEmpty>
 <isEqual prepend="and" property="onlyLive" compareValue="Y">a.close_dt is null</isEqual>
 </dynamic>
 and a.cust_no = c.cust_no
@@ -40,23 +40,23 @@ order by a.open_dt desc
 
 결과
 ```xml
-<select id="selAcctList" parameterClass="map" resultClass="hashmap">
-    SELECT A.ACCT_NO
+<select id="selItemList" parameterClass="map" resultClass="hashmap">
+    SELECT A.ITEM_NO
          , A.CUST_NO
          , C.CUST_NM
-         , A.BAL_AMT
+         , A.STK_AMT
          , A.OPEN_DT
-    FROM   TB_ACCT A
+    FROM   TB_ITEM A
          , TB_CUST C
     <dynamic prepend="where">
-        <isNotEmpty prepend="and" property="brCd">
-            A.BR_CD     = #brCd#
+        <isNotEmpty prepend="and" property="shCd">
+            A.SH_CD     = #shCd#
         </isNotEmpty>
         <isNotEmpty prepend="and" property="custNm">
             C.CUST_NM   LIKE '%' || #custNm# || '%'
         </isNotEmpty>
         <isNotEmpty prepend="and" property="statList">
-            A.ACCT_STAT IN
+            A.ITEM_STAT IN
                 <iterate property="statList" open="(" close=")" conjunction=",">
                     #statList[]#
                 </iterate>
@@ -78,34 +78,34 @@ order by a.open_dt desc
 
 입력
 ```xml
-<sql id="acctCols">a.acct_no, a.acct_nm, a.bal_amt, a.open_dt</sql>
-<select id="selAcctPage" parameterClass="map" resultClass="hashmap">
+<sql id="itemCols">a.item_no, a.item_nm, a.stk_amt, a.open_dt</sql>
+<select id="selItemPage" parameterClass="map" resultClass="hashmap">
 select * from (select rownum rnum, pg.* from (
-select <include refid="acctCols"/>, b.br_nm from tb_acct a join tb_branch b on b.br_cd = a.br_cd
+select <include refid="itemCols"/>, b.br_nm from tb_item a join tb_branch b on b.sh_cd = a.sh_cd
 where a.open_dt <![CDATA[>=]]> #fromDt# and a.open_dt <![CDATA[<]]> #toDt#
-<isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty>
+<isNotEmpty prepend="and" property="shCd">a.sh_cd = #shCd#</isNotEmpty>
 order by $sortCol$ $sortDir$) pg where rownum <![CDATA[<=]]> #endRow#) where rnum <![CDATA[>=]]> #startRow#
 </select>
 ```
 
 결과
 ```xml
-<sql id="acctCols">
-    A.ACCT_NO, A.ACCT_NM, A.BAL_AMT, A.OPEN_DT
+<sql id="itemCols">
+    A.ITEM_NO, A.ITEM_NM, A.STK_AMT, A.OPEN_DT
 </sql>
-<select id="selAcctPage" parameterClass="map" resultClass="hashmap">
+<select id="selItemPage" parameterClass="map" resultClass="hashmap">
     SELECT *
     FROM   (SELECT ROWNUM RNUM
                  , PG.*
-            FROM   (SELECT <include refid="acctCols"/>
+            FROM   (SELECT <include refid="itemCols"/>
                          , B.BR_NM
-                    FROM   TB_ACCT A
+                    FROM   TB_ITEM A
                     JOIN   TB_BRANCH B
-                        ON B.BR_CD = A.BR_CD
+                        ON B.SH_CD = A.SH_CD
                     WHERE  A.OPEN_DT <![CDATA[ >= ]]> #fromDt#
                        AND A.OPEN_DT <![CDATA[ < ]]> #toDt#
-                       <isNotEmpty prepend="and" property="brCd">
-                           A.BR_CD   = #brCd#
+                       <isNotEmpty prepend="and" property="shCd">
+                           A.SH_CD   = #shCd#
                        </isNotEmpty>
                     ORDER BY $sortCol$ $sortDir$) PG
             WHERE  ROWNUM <![CDATA[ <= ]]> #endRow#)
@@ -114,7 +114,7 @@ order by $sortCol$ $sortDir$) pg where rownum <![CDATA[<=]]> #endRow#) where rnu
 ```
 
 볼 점
-- `SELECT <include refid="acctCols"/>` 는 SELECT 줄에 그대로 붙고, 뒤의 `, B.BR_NM` 이 목록 열에 맞춰집니다.
+- `SELECT <include refid="itemCols"/>` 는 SELECT 줄에 그대로 붙고, 뒤의 `, B.BR_NM` 이 목록 열에 맞춰집니다.
 - 3단 페이징 인라인 뷰도 괄호마다 기준 열을 새로 잡아 들여씁니다.
 - `<![CDATA[ >= ]]>` 같은 비교식은 다른 조건의 연산자와 같은 열에 둡니다.
 - `$sortCol$ $sortDir$` 같은 치환 문자는 손대지 않습니다.
@@ -124,10 +124,10 @@ order by $sortCol$ $sortDir$) pg where rownum <![CDATA[<=]]> #endRow#) where rnu
 입력
 ```xml
 <select id="selGradeSum" parameterClass="map" resultClass="hashmap">
-with bal as (select b.cust_no, sum(b.bal_amt) bal_sum from tb_acct_bal b where b.base_dt = #baseDt# <isNotEmpty prepend="and" property="prodCd">b.prod_cd = #prodCd#</isNotEmpty> group by b.cust_no),
-tx as (select t.cust_no, count(*) tx_cnt from tb_tx_hist t where t.tx_dt between #fromDt# and #toDt# group by t.cust_no)
-select c.cust_no, c.cust_nm, case when bal.bal_sum &gt;= 100000000 and tx.tx_cnt &gt;= 10 then 'VVIP' when bal.bal_sum &gt;= 10000000 then 'VIP' else 'NORMAL' end grade, nvl(bal.bal_sum,0) bal_sum, nvl(tx.tx_cnt,0) tx_cnt
-from tb_cust c left join bal on bal.cust_no = c.cust_no left join tx on tx.cust_no = c.cust_no
+with stk as (select b.cust_no, sum(b.stk_amt) stk_sum from tb_item_stk b where b.base_dt = #baseDt# <isNotEmpty prepend="and" property="prodCd">b.prod_cd = #prodCd#</isNotEmpty> group by b.cust_no),
+od as (select t.cust_no, count(*) od_cnt from tb_od_hist t where t.od_dt between #fromDt# and #toDt# group by t.cust_no)
+select c.cust_no, c.cust_nm, case when stk.stk_sum &gt;= 100000000 and od.od_cnt &gt;= 10 then 'VVIP' when stk.stk_sum &gt;= 10000000 then 'VIP' else 'NORMAL' end grade, nvl(stk.stk_sum,0) stk_sum, nvl(od.od_cnt,0) od_cnt
+from tb_cust c left join stk on stk.cust_no = c.cust_no left join od on od.cust_no = c.cust_no
 where c.use_yn = 'Y'
 </select>
 ```
@@ -136,36 +136,36 @@ where c.use_yn = 'Y'
 ```xml
 <select id="selGradeSum" parameterClass="map" resultClass="hashmap">
     WITH
-    BAL AS (
+    STK AS (
         SELECT B.CUST_NO
-             , SUM(B.BAL_AMT) BAL_SUM
-        FROM   TB_ACCT_BAL B
+             , SUM(B.STK_AMT) STK_SUM
+        FROM   TB_ITEM_STK B
         WHERE  B.BASE_DT = #baseDt#
            <isNotEmpty prepend="and" property="prodCd">
                B.PROD_CD = #prodCd#
            </isNotEmpty>
         GROUP BY B.CUST_NO
     ),
-    TX AS (
+    OD AS (
         SELECT T.CUST_NO
-             , COUNT(*) TX_CNT
-        FROM   TB_TX_HIST T
-        WHERE  T.TX_DT BETWEEN #fromDt# AND #toDt#
+             , COUNT(*) OD_CNT
+        FROM   TB_OD_HIST T
+        WHERE  T.OD_DT BETWEEN #fromDt# AND #toDt#
         GROUP BY T.CUST_NO
     )
     SELECT C.CUST_NO
          , C.CUST_NM
-         , CASE WHEN BAL.BAL_SUM &gt;= 100000000 AND TX.TX_CNT &gt;= 10 THEN 'VVIP'
-                WHEN BAL.BAL_SUM &gt;= 10000000                         THEN 'VIP'
+         , CASE WHEN STK.STK_SUM &gt;= 100000000 AND OD.OD_CNT &gt;= 10 THEN 'VVIP'
+                WHEN STK.STK_SUM &gt;= 10000000                         THEN 'VIP'
                 ELSE 'NORMAL'
            END GRADE
-         , NVL(BAL.BAL_SUM, 0) BAL_SUM
-         , NVL(TX.TX_CNT, 0)   TX_CNT
+         , NVL(STK.STK_SUM, 0) STK_SUM
+         , NVL(OD.OD_CNT, 0)   OD_CNT
     FROM   TB_CUST C
-    LEFT JOIN BAL
-        ON BAL.CUST_NO = C.CUST_NO
-    LEFT JOIN TX
-        ON TX.CUST_NO = C.CUST_NO
+    LEFT JOIN STK
+        ON STK.CUST_NO = C.CUST_NO
+    LEFT JOIN OD
+        ON OD.CUST_NO = C.CUST_NO
     WHERE  C.USE_YN = 'Y'
 </select>
 ```
@@ -178,37 +178,37 @@ where c.use_yn = 'Y'
 
 입력
 ```xml
-<select id="selTxAll" parameterClass="map" resultClass="hashmap">
-select 'DEP' gb, d.acct_no, d.dep_amt amt, (select max(x.memo) from tb_memo x where x.acct_no = d.acct_no) memo from tb_deposit d where d.dep_dt = #baseDt# <isNotEmpty prepend="and" property="acctNo">d.acct_no = #acctNo#</isNotEmpty>
+<select id="selOdAll" parameterClass="map" resultClass="hashmap">
+select 'RCV' gb, d.item_no, d.rcv_amt amt, (select max(x.memo) from tb_memo x where x.item_no = d.item_no) memo from tb_receipt d where d.rcv_dt = #baseDt# <isNotEmpty prepend="and" property="itemNo">d.item_no = #itemNo#</isNotEmpty>
 union all
-select 'WDR', w.acct_no, -w.wdr_amt, null from tb_withdraw w where w.wdr_dt = #baseDt# <isNotEmpty prepend="and" property="acctNo">w.acct_no = #acctNo#</isNotEmpty>
+select 'SHP', w.item_no, -w.shp_amt, null from tb_shipment w where w.shp_dt = #baseDt# <isNotEmpty prepend="and" property="itemNo">w.item_no = #itemNo#</isNotEmpty>
 order by 2, 1
 </select>
 ```
 
 결과
 ```xml
-<select id="selTxAll" parameterClass="map" resultClass="hashmap">
-    SELECT 'DEP'     GB
-         , D.ACCT_NO
-         , D.DEP_AMT AMT
+<select id="selOdAll" parameterClass="map" resultClass="hashmap">
+    SELECT 'RCV'     GB
+         , D.ITEM_NO
+         , D.RCV_AMT AMT
          , (SELECT MAX(X.MEMO)
             FROM   TB_MEMO X
-            WHERE  X.ACCT_NO = D.ACCT_NO) MEMO
-    FROM   TB_DEPOSIT D
-    WHERE  D.DEP_DT  = #baseDt#
-       <isNotEmpty prepend="and" property="acctNo">
-           D.ACCT_NO = #acctNo#
+            WHERE  X.ITEM_NO = D.ITEM_NO) MEMO
+    FROM   TB_RECEIPT D
+    WHERE  D.RCV_DT  = #baseDt#
+       <isNotEmpty prepend="and" property="itemNo">
+           D.ITEM_NO = #itemNo#
        </isNotEmpty>
     UNION ALL
-    SELECT 'WDR'
-         , W.ACCT_NO
-         , -W.WDR_AMT
+    SELECT 'SHP'
+         , W.ITEM_NO
+         , -W.SHP_AMT
          , NULL
-    FROM   TB_WITHDRAW W
-    WHERE  W.WDR_DT  = #baseDt#
-       <isNotEmpty prepend="and" property="acctNo">
-           W.ACCT_NO = #acctNo#
+    FROM   TB_SHIPMENT W
+    WHERE  W.SHP_DT  = #baseDt#
+       <isNotEmpty prepend="and" property="itemNo">
+           W.ITEM_NO = #itemNo#
        </isNotEmpty>
     ORDER BY 2
          , 1
@@ -223,34 +223,34 @@ order by 2, 1
 
 입력
 ```xml
-<insert id="insAcct" parameterClass="map">
-<selectKey keyProperty="acctNo" resultClass="string">select 'A' || lpad(seq_acct.nextval, 9, '0') from dual</selectKey>
-insert into tb_acct (acct_no, cust_no, br_cd, acct_stat, open_dt <isNotEmpty prepend="," property="memo">memo</isNotEmpty>)
-values (#acctNo#, #custNo#, #brCd#, '01', sysdate <isNotEmpty prepend="," property="memo">#memo#</isNotEmpty>)
+<insert id="insItem" parameterClass="map">
+<selectKey keyProperty="itemNo" resultClass="string">select 'A' || lpad(seq_item.nextval, 9, '0') from dual</selectKey>
+insert into tb_item (item_no, cust_no, sh_cd, item_stat, open_dt <isNotEmpty prepend="," property="memo">memo</isNotEmpty>)
+values (#itemNo#, #custNo#, #shCd#, '01', sysdate <isNotEmpty prepend="," property="memo">#memo#</isNotEmpty>)
 </insert>
 ```
 
 결과
 ```xml
-<insert id="insAcct" parameterClass="map">
-    <selectKey keyProperty="acctNo" resultClass="string">
-        SELECT 'A' || LPAD(SEQ_ACCT.NEXTVAL, 9, '0')
+<insert id="insItem" parameterClass="map">
+    <selectKey keyProperty="itemNo" resultClass="string">
+        SELECT 'A' || LPAD(SEQ_ITEM.NEXTVAL, 9, '0')
         FROM   DUAL
     </selectKey>
-    INSERT INTO TB_ACCT
-         ( ACCT_NO
+    INSERT INTO TB_ITEM
+         ( ITEM_NO
          , CUST_NO
-         , BR_CD
-         , ACCT_STAT
+         , SH_CD
+         , ITEM_STAT
          , OPEN_DT
          <isNotEmpty prepend="," property="memo">
              MEMO
          </isNotEmpty>
          )
     VALUES
-         ( #acctNo#
+         ( #itemNo#
          , #custNo#
-         , #brCd#
+         , #shCd#
          , '01'
          , SYSDATE
          <isNotEmpty prepend="," property="memo">
@@ -267,28 +267,28 @@ values (#acctNo#, #custNo#, #brCd#, '01', sysdate <isNotEmpty prepend="," proper
 
 입력
 ```xml
-<update id="updAcct" parameterClass="map">
-update tb_acct set upd_dt = sysdate, upd_id = #userId#
-<isNotEmpty prepend="," property="acctNm">acct_nm = #acctNm#</isNotEmpty>
-<isNotEmpty prepend="," property="stat">acct_stat = #stat#</isNotEmpty>
-where acct_no = #acctNo# and acct_stat &lt;&gt; '99'
+<update id="updItem" parameterClass="map">
+update tb_item set upd_dt = sysdate, upd_id = #userId#
+<isNotEmpty prepend="," property="itemNm">item_nm = #itemNm#</isNotEmpty>
+<isNotEmpty prepend="," property="stat">item_stat = #stat#</isNotEmpty>
+where item_no = #itemNo# and item_stat &lt;&gt; '99'
 </update>
 ```
 
 결과
 ```xml
-<update id="updAcct" parameterClass="map">
-    UPDATE TB_ACCT
+<update id="updItem" parameterClass="map">
+    UPDATE TB_ITEM
     SET    UPD_DT    = SYSDATE
          , UPD_ID    = #userId#
-         <isNotEmpty prepend="," property="acctNm">
-             ACCT_NM   = #acctNm#
+         <isNotEmpty prepend="," property="itemNm">
+             ITEM_NM   = #itemNm#
          </isNotEmpty>
          <isNotEmpty prepend="," property="stat">
-             ACCT_STAT = #stat#
+             ITEM_STAT = #stat#
          </isNotEmpty>
-    WHERE  ACCT_NO   = #acctNo#
-       AND ACCT_STAT &lt;&gt; '99'
+    WHERE  ITEM_NO   = #itemNo#
+       AND ITEM_STAT &lt;&gt; '99'
 </update>
 ```
 
@@ -301,10 +301,10 @@ where acct_no = #acctNo# and acct_stat &lt;&gt; '99'
 입력
 ```xml
 <update id="mrgDailySum" parameterClass="map">
-merge into tb_daily_sum s using (select a.br_cd, count(*) cnt, sum(a.bal_amt) tot from tb_acct a where a.acct_stat = '01' <isNotEmpty prepend="and" property="brCd">a.br_cd = #brCd#</isNotEmpty> group by a.br_cd) v
-on (s.base_dt = #baseDt# and s.br_cd = v.br_cd)
+merge into tb_daily_sum s using (select a.sh_cd, count(*) cnt, sum(a.stk_amt) tot from tb_item a where a.item_stat = '01' <isNotEmpty prepend="and" property="shCd">a.sh_cd = #shCd#</isNotEmpty> group by a.sh_cd) v
+on (s.base_dt = #baseDt# and s.sh_cd = v.sh_cd)
 when matched then update set s.cnt = v.cnt, s.tot = v.tot, s.upd_dt = sysdate
-when not matched then insert (base_dt, br_cd, cnt, tot, reg_dt) values (#baseDt#, v.br_cd, v.cnt, v.tot, sysdate)
+when not matched then insert (base_dt, sh_cd, cnt, tot, reg_dt) values (#baseDt#, v.sh_cd, v.cnt, v.tot, sysdate)
 </update>
 ```
 
@@ -312,24 +312,24 @@ when not matched then insert (base_dt, br_cd, cnt, tot, reg_dt) values (#baseDt#
 ```xml
 <update id="mrgDailySum" parameterClass="map">
     MERGE INTO TB_DAILY_SUM S
-    USING (SELECT A.BR_CD
+    USING (SELECT A.SH_CD
                 , COUNT(*)       CNT
-                , SUM(A.BAL_AMT) TOT
-           FROM   TB_ACCT A
-           WHERE  A.ACCT_STAT = '01'
-              <isNotEmpty prepend="and" property="brCd">
-                  A.BR_CD     = #brCd#
+                , SUM(A.STK_AMT) TOT
+           FROM   TB_ITEM A
+           WHERE  A.ITEM_STAT = '01'
+              <isNotEmpty prepend="and" property="shCd">
+                  A.SH_CD     = #shCd#
               </isNotEmpty>
-           GROUP BY A.BR_CD) V
-       ON (S.BASE_DT = #baseDt# AND S.BR_CD = V.BR_CD)
+           GROUP BY A.SH_CD) V
+       ON (S.BASE_DT = #baseDt# AND S.SH_CD = V.SH_CD)
      WHEN MATCHED THEN
           UPDATE
           SET    S.CNT    = V.CNT
                , S.TOT    = V.TOT
                , S.UPD_DT = SYSDATE
      WHEN NOT MATCHED THEN
-          INSERT (BASE_DT, BR_CD, CNT, TOT, REG_DT)
-          VALUES (#baseDt#, V.BR_CD, V.CNT, V.TOT, SYSDATE)
+          INSERT (BASE_DT, SH_CD, CNT, TOT, REG_DT)
+          VALUES (#baseDt#, V.SH_CD, V.CNT, V.TOT, SYSDATE)
 </update>
 ```
 
@@ -341,32 +341,32 @@ when not matched then insert (base_dt, br_cd, cnt, tot, reg_dt) values (#baseDt#
 
 입력
 ```xml
-<select id="selLoanCust" parameterClass="map" resultClass="hashmap">
+<select id="selResvCust" parameterClass="map" resultClass="hashmap">
 select c.cust_no, c.cust_nm -- 고객명
   from tb_cust c
  where 1=1
- /* 대출 보유 고객만 */
- <isNotEmpty prepend="and" property="loanStat">exists (select 1 from tb_loan l where l.cust_no = c.cust_no and l.loan_stat = #loanStat# <isNotEmpty prepend="and" property="loanType">l.loan_type = #loanType#</isNotEmpty>)</isNotEmpty>
+ /* 예약 보유 고객만 */
+ <isNotEmpty prepend="and" property="resvStat">exists (select 1 from tb_resv l where l.cust_no = c.cust_no and l.resv_stat = #resvStat# <isNotEmpty prepend="and" property="resvType">l.resv_type = #resvType#</isNotEmpty>)</isNotEmpty>
  order by c.cust_nm
 </select>
 ```
 
 결과
 ```xml
-<select id="selLoanCust" parameterClass="map" resultClass="hashmap">
+<select id="selResvCust" parameterClass="map" resultClass="hashmap">
     SELECT C.CUST_NO
            -- 고객명
          , C.CUST_NM
     FROM   TB_CUST C
     WHERE  1 = 1
-       /* 대출 보유 고객만 */
-       <isNotEmpty prepend="and" property="loanStat">
+       /* 예약 보유 고객만 */
+       <isNotEmpty prepend="and" property="resvStat">
            EXISTS (SELECT 1
-                   FROM   TB_LOAN L
+                   FROM   TB_RESV L
                    WHERE  L.CUST_NO   = C.CUST_NO
-                      AND L.LOAN_STAT = #loanStat#
-                      <isNotEmpty prepend="and" property="loanType">
-                          L.LOAN_TYPE = #loanType#
+                      AND L.RESV_STAT = #resvStat#
+                      <isNotEmpty prepend="and" property="resvType">
+                          L.RESV_TYPE = #resvType#
                       </isNotEmpty>
                       )
        </isNotEmpty>
@@ -375,7 +375,7 @@ select c.cust_no, c.cust_nm -- 고객명
 ```
 
 볼 점
-- `-- 고객명`, `/* 대출 보유 고객만 */` 주석은 내용과 순서를 그대로 둡니다.
+- `-- 고객명`, `/* 예약 보유 고객만 */` 주석은 내용과 순서를 그대로 둡니다.
 - EXISTS 서브쿼리 안에 다시 들어간 `<isNotEmpty>` 도 서브쿼리의 WHERE 열에 맞춥니다.
 
 입력 원문은 `sample/format_cases.txt` 에 있습니다. 같은 형식(`@@@ 이름 설명` 다음 줄부터 본문)으로 늘려 갈 수 있습니다.

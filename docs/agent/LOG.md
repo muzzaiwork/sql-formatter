@@ -247,7 +247,7 @@
   A 👤: 이대로 진행
 - 🧑‍💻 개발: C46 을 고쳤습니다. 왼쪽 [여러 줄 붙여넣기…]에 넣은 컬럼 명세가 이제 컬럼 설명으로 들어가고, 완료 문구도 테이블과 컬럼으로 나눠 보입니다. `bash build.sh` 10종이 모두 통과했고 커밋은 하지 않았습니다.
 - ⚙️: 실행 화면 6장 게시
-- 🏢 현업: 검토: 이번에 고친 **위반 1번(한 줄짜리 컬럼 명세가 테이블 설명으로 들어감)과 2번(등록된 테이블의 `TB_ACCT.ACCT_NO 설명` 형식)은 요구사항 3을 충족**합니다. 빌드·테스트 10종도 모두 통과했습니다. 다만 고치면서 생긴 부작용 1건(낮음)과 남은 한계 1건이 있습니다.
+- 🏢 현업: 검토: 이번에 고친 **위반 1번(한 줄짜리 컬럼 명세가 테이블 설명으로 들어감)과 2번(등록된 테이블의 `TB_ITEM.ITEM_NO 설명` 형식)은 요구사항 3을 충족**합니다. 빌드·테스트 10종도 모두 통과했습니다. 다만 고치면서 생긴 부작용 1건(낮음)과 남은 한계 1건이 있습니다.
 - 🎨 UX: 검토: C46은 요구사항 3을 충족하고 빌드 10종이 모두 통과합니다(SpecEditorTest 39/0). 다만 왼쪽 표와 같은 순서(테이블·스키마·설명)로 붙여넣으면 컬럼 명세로 잘못 판정될 것으로 보여, 확인 ③ 전에 한 번 확인이 필요합니다.
 - Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요? (푸시까지 하면 🧑‍💻 개발 담당이 origin 에 올려요)
   A 👤: 커밋 + 푸시
@@ -290,3 +290,13 @@
 - 👤: "cli는 안쓰고 gui만 쓸거야 제거해줘"
 - 🧑‍💻 개발: `SqlMateMain.main()`·`usage()`·`readAll()`(명령줄 옵션·표준 입력·`-o` 파일 저장)과 CLI 에서만 쓰던 `TableSpec.fromFile()` 삭제. `SqlMateMain.process()`·`Report` 는 화면이 부르는 공용 처리 로직이라 그대로 두었고, 이를 검사하는 `MainTest` 도 유지(명령줄을 부르는 테스트는 원래 없음). README 6장(콘솔 실행)·1장 콘솔 안내·5장 이클립스 ②(현재 파일 점검) 삭제, docs 의 `-left -hoist`·`-skeleton`·`-spec`·`-schema` 안내 삭제, build.sh/build.bat 실행 예·Release 노트 콘솔 줄을 SqlMateGui 로, README.pdf 재생성. 에이전트 문서·CLAUDE.md 의 출력 확인 방법은 /tmp 실행기(`SqlMateMain.process(...).text`)로 바꿈. 정렬 결과 변화 없음. `bash build.sh` 10종 통과(테스트 수 변화 없음).
 - 👤: "엔진으로바꾸자" → 🧑‍💻 개발: main 메서드가 없어진 `SqlMateMain` 을 `SqlMateEngine` 으로, `MainTest` 를 `EngineTest` 로 이름 변경(코드·build.sh/bat·CLAUDE.md·에이전트 문서·REFERENCE·BACKLOG 참조). README 는 바뀐 곳이 없어 PDF 그대로. `bash build.sh` 10종 통과.
+
+## 2026-12-17 오류 검출 검증 — 후보 1~7 수정
+- 🧑‍💻 개발: 잘못된 입력 100건·정상 72건으로 검증(보고서 reviews/error-detection-check-2026-12-16.md). 78건 검출(그중 원인·위치 엉뚱 12건), 미검출 22건, 오탐 0건.
+- A 👤: "1-7 고쳐줘 8은 어떻게 고칠건지 확인받자"
+- 🧑‍💻 개발: ① FROM 에 없는 별칭·인라인 뷰/WITH 에 없는 컬럼(SqlParser 정적 의미 검사) ② 끝이 잘린 식(`+ FROM`, `AS FROM`, `IS NOT`, `IN ()`, `LEFT JOIN ON`) ③ 원인 문구: WHERE 누락은 왼쪽 값 앞, `GROUP a`·`ORDER a` 는 BY 누락, `EXISTS SELECT`·`IN SELECT`·`OVER PARTITION` 괄호, INSERT VALUES 누락 ④ 닫히지 않은 바깥 괄호에 늦게 닫힌 안쪽 IN/함수 괄호 위치 덧붙임, 한 줄 안 따옴표 누락은 SQL 조건처럼 보이는 문자열 시작을 경고 ⑤ iBatis: 닫는 태그 이름 오타·속성 닫는 따옴표 누락·태그 `>` 누락·CDATA 미닫힘을 오류 하나로, CDATA 하이라이트 ⑥ 태그를 걷어 낸 문장 검사(태그를 모두 넣으면 깨지고, 그 태그만 넣어도 깨질 때만) + prepend 값 오타 ⑦ GROUP BY 없는 집계, FROM 별칭 중복, INSERT 컬럼 수/SELECT 항목 수, DISTINCT 중복, `|` 하나, SELECT·FROM 오타. 정상 입력의 정렬 결과 변화 없음(정상 쿼리·샘플·stress 케이스 전후 비교). 잘못된 쿼리였던 테스트·샘플 4곳 수정: ParserTest `a.x(+)`→`t.x(+)`, FormatterTest `select x`→`select v.a`, EngineTest WITH 에 `y` 추가, stress `ib_ok_optional_property` 에 `where 1 = 1`, sample/complex.sql top_emp 에 `hire_dt` 추가(새 검사로 드러난 실제 오류). `bash build.sh` 10종 통과 (Tokenizer 12→14, Parser 67→104, Ibatis 41→51). FuzzTest 정렬 건수 794→480 은 무작위 조합 중 새로 오류로 잡힌 것(GROUP/ORDER BY 누락 등).
+- A 👤: "8번도 고쳐줘, 테스트나 문서에서 금융 관련된 쿼리는 다 바꿔줘 보안문제가있어서 다른도메인사용하게끔, bizsb 스키마관련내용도있음 지워줘"
+- 🧑‍💻 개발: ⑧ iBatis 문장 id·`<sql>` id 중복은 오류(먼저 쓴 곳 위치), 붙여넣은 범위에 없는 include refid 는 경고, 같은 문장에 오류가 있으면 해석 실패 경고는 빼서 오류·경고 중복 없앰, 바인드 하이라이트는 `#name`/`$name`/`#{name}` 이름 끝까지. 금융 도메인 예시를 쇼핑 도메인으로 교체(계좌→상품, 거래→주문, 잔액→재고, 대출→예약, 지점코드→매장코드 등, 식별자 acct→item·tx→od·bal→stk·loan→resv·br_cd→sh_cd): 테스트·샘플·docs·README·에이전트 문서·GUI 안내 문구. 스키마 이름 BIZSB→MYAPP, `sample/spec_bizsb.csv`→`sample/spec_myapp.csv`. 문서 캡처 20장(docs/images)을 새 예시로 다시 찍고(01·03 은 금융 내용이 없어 그대로) README.pdf 재생성. 지금 화면에 맞춰 SPEC_EXAMPLES 2단계의 '여러 줄 붙여넣기' 위치를 오른쪽(컬럼 쪽)으로 정정. 정렬 결과 변화 없음. `bash build.sh` 10종 통과 (Parser 105, Ibatis 53).
+- 참고: git 이력(이전 커밋)에는 예전 예시가 그대로 남아 있음(강제 푸시 금지라 이력은 손대지 않음).
+- 결과: 커밋 + 푸시 (👤: "푸쉬해줘 전부다")
+

@@ -611,7 +611,7 @@ select id from t <isPropertyAvailable prepend="and">a = #a#</isPropertyAvailable
 </select>
 @@@ ib_ok_optional_property ok
 <select id="x" resultClass="hashmap">
-select id from t <isNotEmpty prepend="and">a = #a#</isNotEmpty>
+select id from t where 1 = 1 <isNotEmpty prepend="and">a = #a#</isNotEmpty>
 </select>
 @@@ ib_err_unclosed_bind err
 <select id="x" resultClass="hashmap">

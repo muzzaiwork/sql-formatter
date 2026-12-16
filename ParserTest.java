@@ -119,8 +119,60 @@ public class ParserTest {
         expectNoError("select a from t where a is not null and b like 'x\\_%' escape '\\' and c between 1 and 2");
         expectNoError("select a from t where exists (select 1 from u) and regexp_like(a, '^x') and not (a = 1 or b = 2)");
         expectNoError("select a from t where a = date '2020-01-01' and b > sysdate - interval '1' day and c = any (1, 2)");
-        expectNoError("select a from t where (a, b) in ((1, 2)) and case when a = 1 then 1 else 0 end = 1 and a.x(+) = 1");
+        expectNoError("select a from t where (a, b) in ((1, 2)) and case when a = 1 then 1 else 0 end = 1 and t.x(+) = 1");
         expectNoError("select a from t where a not in (1) and b not like 'x' and c is null and d = - 1 and e = $f$");
+
+        // 오류 검출 검증 1: 없는 별칭·인라인 뷰/WITH 에 없는 컬럼
+        expectError("select x.emp_xx from (select emp_nm from emp) x", 1, 10, "EMP_XX 컬럼이 없습니다");
+        expectError("with c as (select id, nm from cust) select c.tel from c", 1, 46, "TEL 컬럼이 없습니다");
+        expectError("select x.nm from (select cust_nm as name from cust) x", 1, 10, "NM 컬럼이 없습니다");
+        expectError("select z.id from cust a", 1, 8, "FROM 절에 없는 이름");
+        expectError("select a.id from cust a where b.id = 1", 1, 31, "FROM 절에 없는 이름");
+        expectError("select cust.id from cust a", 1, 8, "FROM 절에 없는 이름");
+        expectNoError("select a.id, (select max(b.amt) from ord b where b.id = a.id) m from cust a");
+        expectNoError("select x.* from (select a.*, rownum rn from cust a) x where x.id = 1");
+        expectNoError("with r (id, lv) as (select id, 1 from t union all select t.id, r.lv + 1 from t, r where t.up = r.id) select r.id, r.lv from r");
+        expectNoError("with r (id, pid) as (select id, pid from t union all select t.id, t.pid from t, r where t.pid = r.id) search depth first by id set ord select r.ord from r");
+        expectNoError("select p.m01 from (select dept, mm, amt from sal) pivot (sum(amt) for mm in ('01' as m01)) p");
+        expectNoError("select dbms_random.value, s.nextval, hr.emp.id from hr.emp, seq_x s");
+        expectNoError("select a.id from cust a where exists (select 1 from ord b where b.id = a.id and exists (select 1 from pay c where c.id = b.id and c.cust = a.id))");
+        // 2: 끝이 잘린 식
+        expectError("select a.amt + from ord a", 1, 14, "연산자 '+' 뒤에 값이 없습니다");
+        expectError("select a.id as from cust a", 1, 13, "AS 뒤에 별칭이 없습니다");
+        expectError("select a.id from cust a where a.nm is not", 1, 39, "IS NOT 뒤에 NULL");
+        expectError("select a.id from cust a where a.id in ()", 1, 39, "IN 목록이 비어");
+        expectError("select a.id from cust a left join on a.id = b.id", 1, 35, "LEFT JOIN 뒤에 테이블이 없습니다");
+        expectNoError("select a * b, t.* from t");
+        // 3: 원인 메시지
+        expectError("select a.id from cust a a.id = 1", 1, 25, "WHERE(조인 조건이면 ON)가 빠진");
+        expectError("select a.id, count(*) from cust a group a.id", 1, 35, "GROUP 뒤에 BY 가 없습니다");
+        expectError("select a from t where exists select 1 from u", 1, 23, "괄호로 감싸야 합니다");
+        expectError("select a from t where a in select b from u", 1, 25, "괄호로 감싸야 합니다");
+        expectError("select row_number() over partition by a.id order by a.dt rn from ord a", 1, 21, "OVER 뒤에는 괄호");
+        expectError("insert into cust (id, nm) ('1', 'a')", 1, 27, "VALUES 가 빠졌습니다");
+        expectNoError("select listagg(a, ',') within group (order by a) from t");
+        // 4: 안쪽 괄호가 원인일 때 그 위치를 함께 알림
+        expectError("select x.id\n  from (select b.id\n          from ord b\n         where b.amt in (1, 2\n           and b.x = 1) x",
+                2, 8, "안쪽 괄호 (Line 4, Column 25)");
+        // 8: 오류가 난 문장에는 '원문 그대로 둡니다' 경고를 겹쳐 내지 않는다
+        SqlParser dup = new SqlParser(SqlTokenizer.tokenize("update cust a a.nm = 'x' where a.id = 1"));
+        dup.parseStatements();
+        boolean dupWarn = false;
+        for (SqlTokenizer.Issue i : dup.getIssues()) {
+            dupWarn |= i.warning;
+        }
+        check("오류와 같은 내용의 경고 없음", dup.hasErrors() && !dupWarn);
+        // 7: 그 밖
+        expectError("select a.id, count(*) from cust a", 1, 8, "GROUP BY 없이 집계 함수(COUNT)");
+        expectNoError("select count(*), max(a.dt), 1 from cust a");
+        expectNoError("select a.id, count(*) over (partition by a.tp) c from cust a");
+        expectNoError("select max(a.sal) keep (dense_rank last order by a.dt) from emp a");
+        expectError("select a.id from cust a, ord a", 1, 30, "별칭 'A' 가 두 번");
+        expectError("insert into cust (id, nm) select id from tmp", 1, 27, "INSERT 컬럼 수(2)와 SELECT 항목 수(1)");
+        expectError("select distinct distinct a.id from cust a", 1, 17, "하나만 쓰세요");
+        expectError("select a.nm | a.id from cust a", 1, 13, "'||' 를 쓰세요");
+        expectError("selec a.id from cust a", 1, 1, "SELECT 의 오타");
+        expectError("select a.id form cust a", 1, 13, "FROM 의 오타");
 
         System.out.println("ParserTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {

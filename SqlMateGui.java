@@ -1442,6 +1442,27 @@ public class SqlMateGui extends JFrame {
             }
             return e;
         }
+        // 닫히지 않은 바인드 변수(#userId, $col, #{id)는 이름까지
+        if ((c == '#' || c == '$') && off + 1 < sql.length()) {
+            int e = off + 1;
+            if (sql.charAt(e) == '{') {
+                e++;
+            }
+            int ns = e;
+            while (e < sql.length() && (Character.isLetterOrDigit(sql.charAt(e)) || sql.charAt(e) == '_' || sql.charAt(e) == '.')) {
+                e++;
+            }
+            if (e > ns) {
+                return e;
+            }
+        }
+        // CDATA·XML 주석 시작 표시는 통째로
+        if (sql.startsWith("<![CDATA[", off)) {
+            return off + 9;
+        }
+        if (sql.startsWith("<!--", off)) {
+            return off + 4;
+        }
         // iBatis 태그(<isNotEmpty, </select)는 태그 이름까지
         if (c == '<' && off + 1 < sql.length()) {
             int e = off + 1;

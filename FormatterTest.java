@@ -205,20 +205,20 @@ public class FormatterTest {
 
         // 원문에 명세 설명과 같은 글자의 주석이 이미 있어도 검증이 통과한다(설명 중복 주석을 원문 것으로 착각하지 않음)
         SqlFormatter.Options dup = new SqlFormatter.Options();
-        dup.spec = TableSpec.fromString("TB_A,,\uacc4\uc88c\nTB_B,,\uacc4\uc88c_\uc0c1\uc138\n");
-        String dupSql = "select a.x from tb_a a -- \uacc4\uc88c\n left join tb_b b -- \uacc4\uc88c_\uc0c1\uc138\n on a.k = b.k";
+        dup.spec = TableSpec.fromString("TB_A,,\uc0c1\ud488\nTB_B,,\uc0c1\ud488_\uc0c1\uc138\n");
+        String dupSql = "select a.x from tb_a a -- \uc0c1\ud488\n left join tb_b b -- \uc0c1\ud488_\uc0c1\uc138\n on a.k = b.k";
         SqlFormatter.Result d1 = new SqlFormatter(dup).format(dupSql);
         dup.hoistComments = true;
         dup.leftKeywords = true;
         SqlFormatter.Result d2 = new SqlFormatter(dup).format(dupSql);
-        check("\uc6d0\ubb38 \uc8fc\uc11d = \uba85\uc138 \uc124\uba85", d1.verified && d2.verified && d2.output.indexOf("-- \uacc4\uc88c_\uc0c1\uc138") == d2.output.lastIndexOf("-- \uacc4\uc88c_\uc0c1\uc138"));
-        if (!d2.verified || d2.output.indexOf("-- \uacc4\uc88c_\uc0c1\uc138") != d2.output.lastIndexOf("-- \uacc4\uc88c_\uc0c1\uc138")) {
+        check("\uc6d0\ubb38 \uc8fc\uc11d = \uba85\uc138 \uc124\uba85", d1.verified && d2.verified && d2.output.indexOf("-- \uc0c1\ud488_\uc0c1\uc138") == d2.output.lastIndexOf("-- \uc0c1\ud488_\uc0c1\uc138"));
+        if (!d2.verified || d2.output.indexOf("-- \uc0c1\ud488_\uc0c1\uc138") != d2.output.lastIndexOf("-- \uc0c1\ud488_\uc0c1\uc138")) {
             System.out.println(d1.output + "\n" + d2.output + d2.warnings);
         }
 
         // 괄호 뒤 주석 다음 SELECT: 쿼리를 다음 줄 괄호 다음 열에서 시작해 SELECT·FROM 열을 맞춘다
-        expect("\uad04\ud638 \ub4a4 \uc8fc\uc11d \ud558\uc704 \ucffc\ub9ac", "select x from ( /* memo */select a, b from t) v",
-                "SELECT X\n  FROM ( /* memo */\n        SELECT A\n             , B\n          FROM T) V");
+        expect("\uad04\ud638 \ub4a4 \uc8fc\uc11d \ud558\uc704 \ucffc\ub9ac", "select v.a from ( /* memo */select a, b from t) v",
+                "SELECT V.A\n  FROM ( /* memo */\n        SELECT A\n             , B\n          FROM T) V");
 
         // 긴 식 읽기 쉽게: 짧은 서브쿼리 한 줄, 길어진 CASE 는 THEN 을 WHEN 아래 줄로
         SqlFormatter.Options co = new SqlFormatter.Options();
@@ -240,8 +240,8 @@ public class FormatterTest {
         }
 
         // C11: \uB2EB\uB294 \uAD04\uD638 \uBC14\uB85C \uB4A4 \uC8FC\uC11D\uC740 \uD55C \uC904 \uD310\uC815\uC5D0\uC11C \uBE7C\uACE0 \uADF8\uB300\uB85C \uBD99\uC778\uB2E4 (\uC694\uAD6C\uC0AC\uD56D 2-6)
-        expect("C11 ) \uB4A4 -- SELECT\u00B7WHERE", "select a.acct_no, nvl(a.bal_amt,0) -- c1\nfrom tb_acct a where a.nm = nvl(:nm,'X') -- c2",
-                "SELECT A.ACCT_NO\n     , NVL(A.BAL_AMT, 0) -- c1\n  FROM TB_ACCT A\n WHERE A.NM = NVL(:nm, 'X') -- c2");
+        expect("C11 ) \uB4A4 -- SELECT\u00B7WHERE", "select a.item_no, nvl(a.stk_amt,0) -- c1\nfrom tb_item a where a.nm = nvl(:nm,'X') -- c2",
+                "SELECT A.ITEM_NO\n     , NVL(A.STK_AMT, 0) -- c1\n  FROM TB_ITEM A\n WHERE A.NM = NVL(:nm, 'X') -- c2");
         expect("C11 ) \uB4A4 -- GROUP BY\u00B7ORDER BY", "select a.k from t a group by substr(a.d,1,4) -- c1\norder by nvl(a.e,0) -- c2",
                 "SELECT A.K\n  FROM T A\n GROUP BY SUBSTR(A.D, 1, 4) -- c1\n ORDER BY NVL(A.E, 0) -- c2");
         expect("C11 ) \uB4A4 \uC5EC\uB7EC \uC904 /* */", "select decode(a.t,'1',nvl(a.b,0),0) /* c3\n c4 */\nfrom t a",
@@ -257,8 +257,8 @@ public class FormatterTest {
                 "SELECT NVL(NVL(NVL(A.B, 0), 0)\n         , 0) -- c\n  FROM T A");
 
         // C16: AND/OR 앞 주석 줄(막아 둔 조건) 다음에도 AND 는 키워드 열, 비교 연산자 세로 맞춤 (요구사항 2-1·2-8)
-        String c16 = "select a.acct_no from tb_acct a\nwhere a.brnc_cd = :brnc\n-- and a.del_yn = 'N'\nand a.amt >= 100\nand a.st_cd = '01'";
-        String c16Out = "SELECT A.ACCT_NO\n  FROM TB_ACCT A\n WHERE A.BRNC_CD = :brnc\n   -- and a.del_yn = 'N'\n   AND A.AMT     >= 100\n   AND A.ST_CD   = '01'";
+        String c16 = "select a.item_no from tb_item a\nwhere a.brnc_cd = :brnc\n-- and a.del_yn = 'N'\nand a.amt >= 100\nand a.st_cd = '01'";
+        String c16Out = "SELECT A.ITEM_NO\n  FROM TB_ITEM A\n WHERE A.BRNC_CD = :brnc\n   -- and a.del_yn = 'N'\n   AND A.AMT     >= 100\n   AND A.ST_CD   = '01'";
         expect("C16 WHERE -- 1줄", c16, c16Out);
         expect("C16 다시 정렬해도 같은 모양", c16Out, c16Out);
         expect("C16 WHERE -- 2줄 연속", "select a.x from t a\nwhere a.k = 1\n-- and a.d = 'N'\n-- and a.e = 2\nand a.amt >= 100",
@@ -272,11 +272,11 @@ public class FormatterTest {
                 "SELECT A.X\n  FROM T A\n WHERE A.K   = 1 -- c\n   AND A.AMT >= 100");
 
         // C24: 한글은 화면 2칸으로 세어 별칭·= ·명세 주석 열을 맞춘다 (요구사항 2-8)
-        String c24 = "select decode(a.st_cd, '01', '\uC815\uC0C1', '02', '\uD574\uC9C0', '\uAE30\uD0C0') st_nm, a.acct_no acct_no, nvl(a.memo, '\uC5C6\uC74C') memo from tb_acct a";
+        String c24 = "select decode(a.st_cd, '01', '\uC815\uC0C1', '02', '\uD574\uC9C0', '\uAE30\uD0C0') st_nm, a.item_no item_no, nvl(a.memo, '\uC5C6\uC74C') memo from tb_item a";
         String c24Out = "SELECT DECODE(A.ST_CD, '01', '\uC815\uC0C1', '02', '\uD574\uC9C0', '\uAE30\uD0C0') ST_NM\n"
-                + "     , A.ACCT_NO" + pad(43) + "ACCT_NO\n"
+                + "     , A.ITEM_NO" + pad(43) + "ITEM_NO\n"
                 + "     , NVL(A.MEMO, '\uC5C6\uC74C')" + pad(33) + "MEMO\n"
-                + "  FROM TB_ACCT A";
+                + "  FROM TB_ITEM A";
         expect("C24 \uD55C\uAE00 \uB9AC\uD130\uB7F4 \uBCC4\uCE6D \uC5F4", c24, c24Out);
         expect("C24 \uB2E4\uC2DC \uC815\uB82C\uD574\uB3C4 \uAC19\uC740 \uBAA8\uC591", c24Out, c24Out);
         expect("C24 = \uC67C\uCABD \uD55C\uAE00", "select a.x from t a where nvl(a.nm, '\uC5C6\uC74C') = :nm and a.brnc_cd = :brnc",
@@ -288,12 +288,12 @@ public class FormatterTest {
             System.out.println("---- \uAE30\uB300:\n" + c24Spec + "\n---- \uC2E4\uC81C:\n" + r.output);
         }
         // 바뀌지 않아야 하는 것: 한글이 없으면 글자 수 = 칸 수
-        expect("C24 \uD55C\uAE00 \uC5C6\uC73C\uBA74 \uADF8\uB300\uB85C", "select decode(a.st_cd, '01', 'OK') st_nm, a.acct_no acct_no from tb_acct a",
-                "SELECT DECODE(A.ST_CD, '01', 'OK') ST_NM\n     , A.ACCT_NO" + pad(19) + "ACCT_NO\n  FROM TB_ACCT A");
+        expect("C24 \uD55C\uAE00 \uC5C6\uC73C\uBA74 \uADF8\uB300\uB85C", "select decode(a.st_cd, '01', 'OK') st_nm, a.item_no item_no from tb_item a",
+                "SELECT DECODE(A.ST_CD, '01', 'OK') ST_NM\n     , A.ITEM_NO" + pad(19) + "ITEM_NO\n  FROM TB_ITEM A");
 
         // C23: \uC808 \uD0A4\uC6CC\uB4DC \uC55E \uC8FC\uC11D \uC904 \uB2E4\uC74C\uC5D0\uB3C4 \uC808 \uD0A4\uC6CC\uB4DC\uB294 \uAE30\uC900\uC120 \uC5F4 (\uC694\uAD6C\uC0AC\uD56D 2-1). \uC8FC\uC11D\uC740 \uD0A4\uC6CC\uB4DC \uC5F4\uC5D0 \uC81C \uC904\uB85C
-        String c23 = "select a.x from tb_acct a, tb_cust c\n--     , tb_old o\n where a.k = c.k and a.use_yn = 'Y'\n/* and a.del_yn = 'N' */\n order by a.x";
-        String c23Out = "SELECT A.X\n  FROM TB_ACCT A\n     , TB_CUST C\n --     , tb_old o\n WHERE A.K      = C.K\n   AND A.USE_YN = 'Y'\n"
+        String c23 = "select a.x from tb_item a, tb_cust c\n--     , tb_old o\n where a.k = c.k and a.use_yn = 'Y'\n/* and a.del_yn = 'N' */\n order by a.x";
+        String c23Out = "SELECT A.X\n  FROM TB_ITEM A\n     , TB_CUST C\n --     , tb_old o\n WHERE A.K      = C.K\n   AND A.USE_YN = 'Y'\n"
                 + " /* and a.del_yn = 'N' */\n ORDER BY A.X";
         expect("C23 WHERE -- \u00B7 ORDER BY /* */", c23, c23Out);
         expect("C23 \uB2E4\uC2DC \uC815\uB82C\uD574\uB3C4 \uAC19\uC740 \uBAA8\uC591", c23Out, c23Out);

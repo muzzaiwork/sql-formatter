@@ -234,7 +234,7 @@ public class SqlMateEngine {
         return nl < 0 ? s + "\n" + line : s.substring(0, nl + 1) + line + s.substring(nl + 1);
     }
 
-    /** "TB_ACCT \u2192 BIZSB.TB_ACCT (2\uacf3), ..." */
+    /** "TB_ITEM \u2192 MYAPP.TB_ITEM (2\uacf3), ..." */
     private static String summarize(List<String> changes) {
         java.util.Map<String, Integer> cnt = new java.util.LinkedHashMap<String, Integer>();
         for (String c : changes) {

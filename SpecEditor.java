@@ -1314,9 +1314,9 @@ public class SpecEditor {
         find.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
         find.add(new JLabel("\uac80\uc0c9(Ctrl+F):"), BorderLayout.WEST);
         searchField = new javax.swing.JTextField();
-        searchField.setToolTipText("\ud14c\uc774\ube14\uba85\u00b7\uc2a4\ud0a4\ub9c8\u00b7\ud14c\uc774\ube14 \uc124\uba85\u00b7\uceec\ub7fc\uba85\u00b7\uceec\ub7fc \uc124\uba85\uc5d0\uc11c \ucc3e\uc2b5\ub2c8\ub2e4. \ub0b1\ub9d0\uc744 \ub744\uc5b4 \uc4f0\uba74 \ubaa8\ub450 \ud3ec\ud568\ud55c \uac83\ub9cc (\uc608: CTMT \uacc4\uc88c\ubc88\ud638)");
+        searchField.setToolTipText("\ud14c\uc774\ube14\uba85\u00b7\uc2a4\ud0a4\ub9c8\u00b7\ud14c\uc774\ube14 \uc124\uba85\u00b7\uceec\ub7fc\uba85\u00b7\uceec\ub7fc \uc124\uba85\uc5d0\uc11c \ucc3e\uc2b5\ub2c8\ub2e4. \ub0b1\ub9d0\uc744 \ub744\uc5b4 \uc4f0\uba74 \ubaa8\ub450 \ud3ec\ud568\ud55c \uac83\ub9cc (\uc608: CTMT \uc0c1\ud488\ubc88\ud638)");
         find.add(searchField, BorderLayout.CENTER);
-        JLabel findHint = new JLabel("\ud14c\uc774\ube14\u00b7\uceec\ub7fc\u00b7\uc124\uba85 \uc5b4\ub514\ub4e0 \ucc3e\uae30, \ub744\uc5b4 \uc4f0\uba74 AND (\uc608: CTMT \uacc4\uc88c\ubc88\ud638)");
+        JLabel findHint = new JLabel("\ud14c\uc774\ube14\u00b7\uceec\ub7fc\u00b7\uc124\uba85 \uc5b4\ub514\ub4e0 \ucc3e\uae30, \ub744\uc5b4 \uc4f0\uba74 AND (\uc608: CTMT \uc0c1\ud488\ubc88\ud638)");
         findHint.setForeground(java.awt.Color.GRAY);
         find.add(findHint, BorderLayout.EAST);
         north.add(find, BorderLayout.SOUTH);

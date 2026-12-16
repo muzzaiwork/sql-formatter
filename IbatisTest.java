@@ -50,9 +50,9 @@ public class IbatisTest {
         check("iBatis \uBA71\uB4F1\uC131", r2.output.equals(r.output));
 
         // C23: 태그 뒤 절 키워드 앞 주석 줄 — 주석은 제 줄, WHERE·ORDER BY 는 기준선 열 (요구사항 2-1)
-        r = new IbatisFormatter().format("<select id=\"q1\">\nselect a.x\n  from tb_acct a\n-- , tb_old o\n where a.k = #k#\n"
+        r = new IbatisFormatter().format("<select id=\"q1\">\nselect a.x\n  from tb_item a\n-- , tb_old o\n where a.k = #k#\n"
                 + "<isNotEmpty property=\"st\">\n   and a.st_cd = #st#\n</isNotEmpty>\n/* group by a.y */\n order by a.x\n</select>");
-        String c23 = "<select id=\"q1\">\n    SELECT A.X\n      FROM TB_ACCT A\n     -- , tb_old o\n     WHERE A.K     = #k#\n"
+        String c23 = "<select id=\"q1\">\n    SELECT A.X\n      FROM TB_ITEM A\n     -- , tb_old o\n     WHERE A.K     = #k#\n"
                 + "       <isNotEmpty property=\"st\">\n           AND A.ST_CD = #st#\n       </isNotEmpty>\n     /* group by a.y */\n     ORDER BY A.X\n</select>";
         check("C23 iBatis \uC808 \uC55E \uC8FC\uC11D", r.verified && r.output.equals(c23)
                 && new IbatisFormatter().format(r.output).output.equals(c23));
@@ -78,6 +78,33 @@ public class IbatisTest {
         tagMismatchAtOpenTag();
         expectError("<select id=\"a\">select 1 from dual<isNotEmpty propertyy=\"x\"> and 1=1 </isNotEmpty></select>", "\uC798\uBABB\uB41C \uC18D\uC131");
         expectError("<select id=\"a\">select 1 from dual<isEqual property=\"x\"> and 1=1 </isEqual></select>", "compareValue");
+        // 오류 검출 검증 5: iBatis 문구 (원인 하나를 한 번에)
+        expectOnly("<select id=\"a\">select a.id from cust a\n<dynamic prepend=\"where\">\n<isNotEmpty property=\"nm\" prepend=\"and\">a.nm = #nm#</isNotNull>\n</dynamic>\n</select>",
+                "</isNotNull> 은 <isNotEmpty> (Line 3, Column 1)와 짝이 맞지 않습니다");
+        expectOnly("<select id=\"a\">select a.id from cust a where 1=1 <isNotEmpty property=\"nm prepend=\"and\">a.nm = #nm#</isNotEmpty></select>",
+                "닫는 따옴표(\")가 빠졌습니다");
+        expectOnly("<select id=\"a\">select a.id from cust a where 1=1 <isNotEmpty property=\"nm\" prepend=\"and\" a.nm = #nm#</isNotEmpty></select>",
+                "'>' 가 빠진 것 같습니다");
+        expectOnly("<select id=\"a\">select a.id from cust a where 1=1\n<isNotEmpty property=\"dt\" prepend=\"and\"><![CDATA[ a.reg_dt <= #dt# </isNotEmpty>\n</select>",
+                "CDATA");
+        expectError("<select id=\"a\">select a.id from cust a <dynamic prepend=\"wher\"><isNotEmpty property=\"x\" prepend=\"and\">a.x = 1</isNotEmpty></dynamic></select>",
+                "WHERE 의 오타");
+        // 8: 같은 id 두 번은 오류, 이 입력에 없는 include 는 경고
+        expectError("<sqlMap namespace=\"c\">\n<select id=\"dup\">select a from t</select>\n<select id=\"dup\">select b from t</select>\n</sqlMap>",
+                "id 'dup' 가 두 번 있습니다 (먼저 쓴 곳: <select> Line 2, Column 1)");
+        IbatisFormatter.Result incl = new IbatisFormatter().format("<select id=\"a\">select a.id from cust a <include refid=\"nowhere\"/></select>");
+        boolean inclWarn = false;
+        for (SqlTokenizer.Issue i : incl.issues) {
+            inclWarn |= i.warning && i.message.contains("<sql id=\"nowhere\"> 가 이 입력 안에 없습니다");
+        }
+        check("없는 include 는 경고", inclWarn && !incl.hasErrors);
+        // 6: 태그를 걷어내면 깨지는 문장
+        expectError("<select id=\"a\">select a.id from cust a <isNotEmpty property=\"nm\" prepend=\"and\">a.nm = #nm#</isNotEmpty></select>",
+                "<isNotEmpty> 내용이 들어갈 때의 오류");
+        expectError("<select id=\"a\">select x.tel from (select id, nm from cust) x</select>", "TEL 컬럼이 없습니다");
+        expectNoErr("<select id=\"a\">select a.id from cust a where 1=1\n<isNotEmpty property=\"s1\">order by a.nm</isNotEmpty>\n<isNotEmpty property=\"s2\">order by a.id</isNotEmpty></select>");
+        expectNoErr("<select id=\"a\">select a.id from cust a <dynamic prepend=\"where\"><isNotEmpty property=\"ids\" prepend=\"and\">a.id in <iterate property=\"ids\" open=\"(\" close=\")\" conjunction=\",\">#ids[]#</iterate></isNotEmpty></dynamic></select>");
+        expectNoErr("<update id=\"u\">update cust <dynamic prepend=\"set\"><isNotNull property=\"nm\" prepend=\",\">nm = #nm#</isNotNull><isNotNull property=\"tel\" prepend=\",\">tel = #tel#</isNotNull></dynamic> where id = #id#</update>");
         expectError("<select>select 1 from dual</select>", "id \uC18D\uC131");
         expectError("<select id=\"a\">select 1 from dual where a = 'x</select>", "\uC791\uC740\uB530\uC634\uD45C");
         expectError("<select id=\"a\">select 1 from dual where a in (1, 2</select>", "\uAD04\uD638 \uBD88\uC77C\uCE58");
@@ -107,7 +134,7 @@ public class IbatisTest {
 
         // ---- 문장 단위 정렬: WITH 안·UNION 갈래 중간의 동적 태그, include(페이징), SET 의 prepend
         String big = "<sqlMap><sql id=\"head\">select * from (</sql><sql id=\"tail\">) where rownum &lt;= 10</sql>"
-                + "<select id=\"q\">\n<include refid=\"head\"/>\nwith b as (select x.a, x.b from tx x where x.d = #d#"
+                + "<select id=\"q\">\n<include refid=\"head\"/>\nwith b as (select x.a, x.b from od x where x.d = #d#"
                 + " <isNotEmpty prepend=\"AND\" property=\"c\">x.c = #c#</isNotEmpty>) select b.a from b where b.b > 0"
                 + " <isNotEmpty prepend=\"AND\" property=\"e\">b.a = #e#</isNotEmpty> union all select 1 from dual"
                 + "\n<include refid=\"tail\"/>\n</select>"
@@ -154,30 +181,30 @@ public class IbatisTest {
 
         // 명세 설명 주석: 태그 안 마지막 조건의 설명이 닫는 태그 밖 빈 줄로 밀려나지 않는다
         SqlFormatter.Options so = new SqlFormatter.Options();
-        so.spec = TableSpec.fromString("TB_ACCT,BR_CD,\uc9c0\uc810\ucf54\ub4dc\nTB_ACCT,CUST_NO,\uace0\uac1d\ubc88\ud638\n");
-        r = new IbatisFormatter(new SqlFormatter(so)).format("<select id=\"s\">select a.acct_no from tb_acct a where a.cust_no = #c#"
-                + " <isNotEmpty prepend=\"AND\" property=\"brCd\"> a.br_cd = #brCd# </isNotEmpty></select>");
-        check("\uba85\uc138 \uc124\uba85\uc740 \ud0dc\uadf8 \uc548 \uc870\uac74 \uc904 \ub05d\uc5d0", r.verified && r.output.contains("#brCd#  -- \uc9c0\uc810\ucf54\ub4dc\n       </isNotEmpty>"));
-        if (!r.output.contains("#brCd#  -- \uc9c0\uc810\ucf54\ub4dc\n")) {
+        so.spec = TableSpec.fromString("TB_ITEM,SH_CD,\ub9e4\uc7a5\ucf54\ub4dc\nTB_ITEM,CUST_NO,\uace0\uac1d\ubc88\ud638\n");
+        r = new IbatisFormatter(new SqlFormatter(so)).format("<select id=\"s\">select a.item_no from tb_item a where a.cust_no = #c#"
+                + " <isNotEmpty prepend=\"AND\" property=\"shCd\"> a.sh_cd = #shCd# </isNotEmpty></select>");
+        check("\uba85\uc138 \uc124\uba85\uc740 \ud0dc\uadf8 \uc548 \uc870\uac74 \uc904 \ub05d\uc5d0", r.verified && r.output.contains("#shCd#  -- \ub9e4\uc7a5\ucf54\ub4dc\n       </isNotEmpty>"));
+        if (!r.output.contains("#shCd#  -- \ub9e4\uc7a5\ucf54\ub4dc\n")) {
             System.out.println(r.output);
         }
 
         // SELECT 목록 중간의 XML 주석(<!-- -->)에서 문장이 나뉘지 않는다: 한 문장으로 정렬하고 명세 설명도 단다
         r = new IbatisFormatter(new SqlFormatter(so)).format("<select id=\"s\">select a.cust_no\n"
-                + "<!-- , a.old_col -->\n , a.br_cd from tb_acct a where a.acct_no = #n#</select>");
+                + "<!-- , a.old_col -->\n , a.sh_cd from tb_item a where a.item_no = #n#</select>");
         check("XML \uc8fc\uc11d \ub080 SELECT \ud1b5\uc9f8 \uc815\ub82c", r.verified && r.output.contains("SELECT A.CUST_NO  -- \uace0\uac1d\ubc88\ud638\n")
-                && r.output.contains("     , A.BR_CD    -- \uc9c0\uc810\ucf54\ub4dc\n") && r.output.contains("  FROM TB_ACCT A"));
-        if (!r.verified || !r.output.contains("     , A.BR_CD    -- ")) {
+                && r.output.contains("     , A.SH_CD    -- \ub9e4\uc7a5\ucf54\ub4dc\n") && r.output.contains("  FROM TB_ITEM A"));
+        if (!r.verified || !r.output.contains("     , A.SH_CD    -- ")) {
             System.out.println(r.output);
         }
 
         // C42: iBatis 2 \uB294 isNull\u00B7isEmpty\u00B7isEqual \uB4F1\uC758 property \uB97C \uC0DD\uB7B5\uD560 \uC218 \uC788\uB2E4 (\uD30C\uB77C\uBBF8\uD130 \uAC1D\uCCB4 \uC790\uCCB4 \uAC80\uC0AC, \uC694\uAD6C\uC0AC\uD56D 4)
         r = new IbatisFormatter().format("<select id=\"selByNo\" parameterClass=\"string\" resultClass=\"hashmap\">\n"
-                + "select a.acct_no from tb_acct a where a.use_yn = 'Y'\n"
-                + "<isNotEmpty prepend=\"and\"> a.acct_no = #value# </isNotEmpty>\n</select>");
+                + "select a.item_no from tb_item a where a.use_yn = 'Y'\n"
+                + "<isNotEmpty prepend=\"and\"> a.item_no = #value# </isNotEmpty>\n</select>");
         String c42 = "<select id=\"selByNo\" parameterClass=\"string\" resultClass=\"hashmap\">\n"
-                + "    SELECT A.ACCT_NO\n      FROM TB_ACCT A\n     WHERE A.USE_YN  = 'Y'\n"
-                + "       <isNotEmpty prepend=\"and\">\n           A.ACCT_NO = #value#\n       </isNotEmpty>\n</select>";
+                + "    SELECT A.ITEM_NO\n      FROM TB_ITEM A\n     WHERE A.USE_YN  = 'Y'\n"
+                + "       <isNotEmpty prepend=\"and\">\n           A.ITEM_NO = #value#\n       </isNotEmpty>\n</select>";
         check("C42 property \uC5C6\uB294 isNotEmpty \uC815\uB82C", !r.hasErrors && r.verified && c42.equals(r.output));
         if (!c42.equals(r.output)) {
             System.out.println("---- \uC2E4\uC81C:\n" + r.output + "\n" + r.issues);
@@ -193,8 +220,8 @@ public class IbatisTest {
                 "<isPropertyAvailable> \uC5D0 property \uC18D\uC131\uC774 \uD544\uC694");
         expectError("<select id=\"s\">select a.x from t a where 1=1 <isEqual prepend=\"and\"> a.y = 1 </isEqual></select>",
                 "compareValue \uB610\uB294 compareProperty");
-        r = new IbatisFormatter().format("<select id=\"s\" parameterClass=\"map\">select a.acct_no from tb_acct a\n<dynamic prepend=\"where\">\n"
-                + "<iterate property=\"list\" open=\"a.acct_no in (\" close=\")\" conjunction=\",\" removeFirstPrepend=\"iterate\">#list[]#</iterate>\n"
+        r = new IbatisFormatter().format("<select id=\"s\" parameterClass=\"map\">select a.item_no from tb_item a\n<dynamic prepend=\"where\">\n"
+                + "<iterate property=\"list\" open=\"a.item_no in (\" close=\")\" conjunction=\",\" removeFirstPrepend=\"iterate\">#list[]#</iterate>\n"
                 + "</dynamic>\n</select>");
         check("C42 removeFirstPrepend=\"iterate\" \uD5C8\uC6A9", !r.hasErrors && r.verified && r.output.contains("removeFirstPrepend=\"iterate\""));
         if (r.hasErrors) {
@@ -203,34 +230,34 @@ public class IbatisTest {
 
         // C57: \uB3D9\uC2DC\uC5D0 \uCC38\uC77C \uC218 \uC5C6\uB294 \uC9DD(isEqual/isNotEqual \uB4F1)\uC5D0 \uAC19\uC740 \uC808\uC774 \uB450 \uBC88 \uC788\uC73C\uBA74 \uC55E \uAC08\uB798\uB9CC \uB123\uC5B4 \uBB38\uC7A5 \uC804\uCCB4\uB97C \uC815\uB82C\uD558\uACE0,
         // \uB4A4 \uAC08\uB798\uB294 \uC55E \uAC08\uB798\uC640 \uAC19\uC740 \uC5F4\uC5D0 \uB454\uB2E4. \uADF8\uB798\uB3C4 \uD574\uC11D\uD558\uC9C0 \uBABB\uD55C \uAD6C\uAC04\uC740 \uC6D0\uBB38 \uADF8\uB300\uB85C + \uACBD\uACE0 (\uC694\uAD6C\uC0AC\uD56D 1-3\u00B7\uC124\uACC4 \uBC29\uCE68)
-        String c57in = "<select id=\"selAcctSum\" parameterClass=\"map\" resultClass=\"map\">\n"
-                + "select t.acct_no, t.tot_amt from (select a.acct_no, sum(b.tr_amt) tot_amt\n"
-                + "  from tb_acct a, tb_tr b where a.acct_no = b.acct_no\n"
+        String c57in = "<select id=\"selItemSum\" parameterClass=\"map\" resultClass=\"map\">\n"
+                + "select t.item_no, t.tot_amt from (select a.item_no, sum(b.tr_amt) tot_amt\n"
+                + "  from tb_item a, tb_tr b where a.item_no = b.item_no\n"
                 + "<isNotEmpty prepend=\"and\" property=\"frDt\"> b.tr_dt &gt;= #frDt# </isNotEmpty>\n"
-                + "group by a.acct_no) t where t.tot_amt > 0\n";
-        String c57 = "<select id=\"selAcctSum\" parameterClass=\"map\" resultClass=\"map\">\n"
-                + "    SELECT T.ACCT_NO\n"
+                + "group by a.item_no) t where t.tot_amt > 0\n";
+        String c57 = "<select id=\"selItemSum\" parameterClass=\"map\" resultClass=\"map\">\n"
+                + "    SELECT T.ITEM_NO\n"
                 + "         , T.TOT_AMT\n"
-                + "      FROM (SELECT A.ACCT_NO\n"
+                + "      FROM (SELECT A.ITEM_NO\n"
                 + "                 , SUM(B.TR_AMT) TOT_AMT\n"
-                + "              FROM TB_ACCT A\n"
+                + "              FROM TB_ITEM A\n"
                 + "                 , TB_TR B\n"
-                + "             WHERE A.ACCT_NO = B.ACCT_NO\n"
+                + "             WHERE A.ITEM_NO = B.ITEM_NO\n"
                 + "               <isNotEmpty prepend=\"and\" property=\"frDt\">\n"
                 + "                   B.TR_DT   &gt;= #frDt#\n"
                 + "               </isNotEmpty>\n"
-                + "             GROUP BY A.ACCT_NO) T\n"
+                + "             GROUP BY A.ITEM_NO) T\n"
                 + "     WHERE T.TOT_AMT > 0\n"
                 + "     <isEqual property=\"sortTp\" compareValue=\"1\">\n"
                 + "         ORDER BY T.TOT_AMT DESC\n"
                 + "     </isEqual>\n"
                 + "     <isNotEqual property=\"sortTp\" compareValue=\"1\">\n"
-                + "         ORDER BY T.ACCT_NO\n"
+                + "         ORDER BY T.ITEM_NO\n"
                 + "     </isNotEqual>\n"
                 + "</select>";
         r = new IbatisFormatter().format(c57in
                 + "<isEqual property=\"sortTp\" compareValue=\"1\"> order by t.tot_amt desc </isEqual>\n"
-                + "<isNotEqual property=\"sortTp\" compareValue=\"1\"> order by t.acct_no </isNotEqual>\n</select>");
+                + "<isNotEqual property=\"sortTp\" compareValue=\"1\"> order by t.item_no </isNotEqual>\n</select>");
         check("C57 \uC11C\uBE0C\uCFFC\uB9AC + \uC591\uC790\uD0DD\uC77C ORDER BY \uC815\uB82C", r.verified && c57.equals(r.output)
                 && IbatisFormatter.rawKeptCount(r.issues) == 0);
         if (!c57.equals(r.output)) {
@@ -238,28 +265,28 @@ public class IbatisTest {
         }
         check("C57 \uB2E4\uC2DC \uC815\uB82C\uD574\uB3C4 \uAC19\uC74C", c57.equals(new IbatisFormatter().format(c57).output));
         // \uC11C\uBE0C\uCFFC\uB9AC \uC5C6\uB294 FROM\u00B7ORDER BY \uC591\uC790\uD0DD\uC77C: \uB0B4\uC6A9 \uC5F4\uC740 \uADF8\uB300\uB85C, \uD0DC\uADF8 \uC904\uC774 \uBB38\uC7A5 \uC815\uB82C \uC5F4\uB85C
-        String c57b = "<select id=\"selAcct\" parameterClass=\"map\" resultClass=\"map\">\n"
-                + "    SELECT A.ACCT_NO\n"
-                + "         , A.BAL_AMT\n"
+        String c57b = "<select id=\"selItem\" parameterClass=\"map\" resultClass=\"map\">\n"
+                + "    SELECT A.ITEM_NO\n"
+                + "         , A.STK_AMT\n"
                 + "      <isEqual property=\"histYn\" compareValue=\"Y\">\n"
-                + "          FROM TB_ACCT_HIST A\n"
+                + "          FROM TB_ITEM_HIST A\n"
                 + "      </isEqual>\n"
                 + "      <isNotEqual property=\"histYn\" compareValue=\"Y\">\n"
-                + "          FROM TB_ACCT A\n"
+                + "          FROM TB_ITEM A\n"
                 + "      </isNotEqual>\n"
                 + "     WHERE A.USE_YN = 'Y'\n"
                 + "     <isEqual property=\"sortTp\" compareValue=\"1\">\n"
-                + "         ORDER BY A.BAL_AMT DESC\n"
+                + "         ORDER BY A.STK_AMT DESC\n"
                 + "     </isEqual>\n"
                 + "     <isNotEqual property=\"sortTp\" compareValue=\"1\">\n"
-                + "         ORDER BY A.ACCT_NO\n"
+                + "         ORDER BY A.ITEM_NO\n"
                 + "     </isNotEqual>\n"
                 + "</select>";
-        r = new IbatisFormatter().format("<select id=\"selAcct\" parameterClass=\"map\" resultClass=\"map\">\nselect a.acct_no, a.bal_amt\n"
-                + "<isEqual property=\"histYn\" compareValue=\"Y\"> from tb_acct_hist a </isEqual>\n"
-                + "<isNotEqual property=\"histYn\" compareValue=\"Y\"> from tb_acct a </isNotEqual>\nwhere a.use_yn = 'Y'\n"
-                + "<isEqual property=\"sortTp\" compareValue=\"1\"> order by a.bal_amt desc </isEqual>\n"
-                + "<isNotEqual property=\"sortTp\" compareValue=\"1\"> order by a.acct_no </isNotEqual>\n</select>");
+        r = new IbatisFormatter().format("<select id=\"selItem\" parameterClass=\"map\" resultClass=\"map\">\nselect a.item_no, a.stk_amt\n"
+                + "<isEqual property=\"histYn\" compareValue=\"Y\"> from tb_item_hist a </isEqual>\n"
+                + "<isNotEqual property=\"histYn\" compareValue=\"Y\"> from tb_item a </isNotEqual>\nwhere a.use_yn = 'Y'\n"
+                + "<isEqual property=\"sortTp\" compareValue=\"1\"> order by a.stk_amt desc </isEqual>\n"
+                + "<isNotEqual property=\"sortTp\" compareValue=\"1\"> order by a.item_no </isNotEqual>\n</select>");
         check("C57 FROM\u00B7ORDER BY \uC591\uC790\uD0DD\uC77C \uD0DC\uADF8 \uC5F4", r.verified && c57b.equals(r.output));
         if (!c57b.equals(r.output)) {
             System.out.println("---- \uC2E4\uC81C:\n" + r.output);
@@ -272,9 +299,9 @@ public class IbatisTest {
         // \uC9DD\uC774 \uC544\uB2CC \uB450 \uD0DC\uADF8\uC5D0 ORDER BY \uAC00 \uD558\uB098\uC529: \uC5EC\uC804\uD788 \uC6D0\uBB38 \uADF8\uB300\uB85C\uC9C0\uB9CC \uACBD\uACE0\uB85C \uC54C\uB9B0\uB2E4
         r = new IbatisFormatter().format(c57in
                 + "<isNotEmpty property=\"sortAmt\"> order by t.tot_amt desc </isNotEmpty>\n"
-                + "<isNotEmpty property=\"sortNo\"> order by t.acct_no </isNotEmpty>\n</select>");
+                + "<isNotEmpty property=\"sortNo\"> order by t.item_no </isNotEmpty>\n</select>");
         check("C57 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB454 \uAD6C\uAC04 \uACBD\uACE0", !r.hasErrors && r.verified
-                && r.output.contains("    select t.acct_no, t.tot_amt from (") && IbatisFormatter.rawKeptCount(r.issues) == 2
+                && r.output.contains("    select t.item_no, t.tot_amt from (") && IbatisFormatter.rawKeptCount(r.issues) == 2
                 && r.issues.get(0).line == 2);
         if (IbatisFormatter.rawKeptCount(r.issues) != 2) {
             System.out.println("   \uC2E4\uC81C: " + r.issues);
@@ -299,6 +326,31 @@ public class IbatisTest {
         }
         check("태그 짝 불일치: 여는 태그 위치·닫는 태그 위치", ok);
         if (!ok) {
+            System.out.println("   실제: " + r.issues);
+        }
+    }
+
+    /** 오류가 정확히 하나이고 그 문구에 part 가 들어 있는지 */
+    static void expectOnly(String xml, String part) {
+        IbatisFormatter.Result r = new IbatisFormatter().format(xml);
+        int n = 0;
+        boolean ok = false;
+        for (SqlTokenizer.Issue i : r.issues) {
+            if (!i.warning) {
+                n++;
+                ok |= i.message.contains(part);
+            }
+        }
+        check("오류 하나만: " + part, ok && n == 1);
+        if (!(ok && n == 1)) {
+            System.out.println("   실제: " + r.issues);
+        }
+    }
+
+    static void expectNoErr(String xml) {
+        IbatisFormatter.Result r = new IbatisFormatter().format(xml);
+        check("오류 아님: " + xml, !r.hasErrors);
+        if (r.hasErrors) {
             System.out.println("   실제: " + r.issues);
         }
     }
