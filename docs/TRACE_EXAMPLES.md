@@ -6,7 +6,9 @@
 
 공통 규칙
 - 남기는 것: 추적 컬럼을 만드는 식, 그 식이 거쳐 가는 WITH·인라인 뷰의 컬럼, 행을 정하는 FROM/JOIN/WHERE/GROUP BY/HAVING/CONNECT BY, 페이징용 ORDER BY
-- 빼는 것: 추적 컬럼과 상관없는 SELECT 컬럼, 어디에서도 안 쓰이는 WITH 항목, 최종 ORDER BY
+- 빼는 것: 추적 컬럼과 상관없는 SELECT 컬럼, 어디에서도 안 쓰이는 WITH 항목, 최종 ORDER BY, **행 수를 바꾸지 않는 게 확실한 LEFT JOIN**
+  - LEFT JOIN 은 그 별칭이 다른 곳에 전혀 안 쓰이고, 오른쪽이 조인 키로 많아야 한 건만 붙는 인라인 뷰·WITH 일 때만 뺍니다. 예: `LEFT JOIN (SELECT K, SUM(X) S FROM T GROUP BY K) V ON V.K = A.K`(GROUP BY 키가 모두 ON 에 `V.키 = 바깥 식` 으로 묶임), DISTINCT 의 모든 컬럼이 ON 에 묶인 경우, GROUP BY 없이 집계만 하는 한 건짜리.
+  - 일반 테이블 LEFT JOIN, INNER JOIN, 콤마 조인은 행을 늘리거나 거를 수 있어 남깁니다.
 - iBatis 동적 태그는 모두 참으로 펼칩니다. 단 동시에 참일 수 없는 태그(`isEmpty`/`isNotEmpty`, 같은 property 의 다른 값 `isEqual`)는 한쪽만 넣습니다.
 - 바인드(`#이름#`, `$이름$`)와 `&gt;` 같은 표기는 입력 그대로 둡니다.
 - 컬럼을 줄이면 결과가 바뀔 수 있는 곳(DISTINCT, UNION 중복 제거, `IN (SELECT * ...)` 처럼 위치로 쓰이는 `*`, `$치환$` 이 컬럼 자리에 있을 때)은 줄이지 않고 주석으로 알립니다.
@@ -61,8 +63,9 @@ select a.acct_no, cu.cust_nm, cu.tel_no, cu.email, nvl(fee.tot_fee, 0) tot_fee, 
 ```sql
 -- 추적 컬럼: TOT_FEE
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
--- 결과 컬럼 TOT_FEE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
+-- 결과 컬럼 TOT_FEE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다(아래 LEFT JOIN 은 예외).
 -- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
+-- 결과에 쓰이지 않고 행 수도 바꾸지 않는 LEFT JOIN 은 뺐습니다: LEFT JOIN TX (조인 키로 한 건만 나오는 인라인 뷰·WITH: GROUP BY 키 또는 DISTINCT 가 ON 조건과 같거나, 집계로 한 건).
 WITH
 FEE AS (
     SELECT F.ACCT_NO
@@ -71,13 +74,6 @@ FEE AS (
     WHERE  F.FEE_DT BETWEEN #fromDt# AND #toDt#
        AND F.FEE_CD = #feeCd#
     GROUP BY F.ACCT_NO
-),
-
-TX AS (
-    SELECT T.ACCT_NO
-    FROM   TB_TX_HIST T
-    WHERE  T.TX_DT = #baseDt#
-    GROUP BY T.ACCT_NO
 ),
 
 CUST AS (
@@ -93,8 +89,6 @@ JOIN   CUST CU
     ON CU.CUST_NO = A.CUST_NO
 LEFT JOIN FEE
     ON FEE.ACCT_NO = A.ACCT_NO
-LEFT JOIN TX
-    ON TX.ACCT_NO = A.ACCT_NO
 WHERE  A.BR_CD     = #brCd#
    AND CU.CUST_NM  LIKE #custNm# || '%'
    AND FEE.TOT_FEE &gt; 0
@@ -102,7 +96,8 @@ WHERE  A.BR_CD     = #brCd#
 
 볼 점
 - `FEE` 는 `TOT_FEE` 를 만드는 `SUM(F.FEE_AMT)` 와 조인 키 `ACCT_NO` 만 남습니다. 쓰지 않는 `LAST_FEE_DT`·`FEE_CNT` 는 빠집니다.
-- `TX`·`CUST` 의 값 컬럼은 빠지지만, LEFT JOIN·JOIN 자체와 WHERE 에 쓰인 `CUST_NM` 은 행(건수)에 영향을 줄 수 있어 남습니다.
+- `TX` 는 `ACCT_NO` 로 GROUP BY 한 WITH 라 계좌마다 많아야 한 건만 붙고 `TOT_FEE` 에도 안 쓰여서, LEFT JOIN 과 WITH 항목째 빠집니다.
+- `CUST` 는 INNER JOIN 이라 행을 거를 수 있어 남고, WHERE 에 쓰인 `CUST_NM` 도 남습니다.
 - `<isNotEmpty>`·`<isEqual>` 안의 조건은 모두 들어간 것으로 펼칩니다. 최종 ORDER BY 는 값과 무관해서 빠집니다.
 
 ## 2. ROWNUM 페이징 + `SELECT *` + `ORDER BY $sortCol$`
@@ -609,6 +604,15 @@ WHERE  A.ST = '1'
 볼 점
 - 같은 property 를 서로 다른 값과 비교하는 `isEqual` 은 동시에 참일 수 없어 하나만 펼치고, 짝이 되는 `isNotEqual` 쪽은 넣지 않습니다.
 - 최종 ORDER BY 는 값과 무관해서 결국 빠지고, 깨진 `ORDER BY ... ORDER BY ...` 가 나오지 않습니다.
+
+## 실제 실행으로 확인한 결과
+
+축약 쿼리가 원래 쿼리와 **같은 값·같은 건수**를 내는지 실제 DB 엔진으로 돌려 비교했습니다(개발 PC 에서만 쓴 검증 도구라 프로그램에는 들어 있지 않습니다).
+
+- 방법: H2 데이터베이스(오라클 호환 모드)에 NULL·중복이 섞인 무작위 데이터 4개 테이블을 만들고, 원래 쿼리의 추적 컬럼 값과 축약 쿼리의 값을 정렬해 건수까지 그대로 비교했습니다.
+- 대상: 무작위로 만든 쿼리 약 1만 건(WITH, 인라인 뷰 2단, INNER/LEFT/콤마 조인, 한 건짜리 LEFT JOIN, 스칼라 서브쿼리, EXISTS·IN, GROUP BY·HAVING, DISTINCT, UNION ALL, ROW_NUMBER·SUM OVER, DECODE·NVL·CASE)과, 틀리기 쉬운 경우를 골라 쓴 42건(DISTINCT·UNION·MINUS 인라인 뷰, NATURAL JOIN·USING, ROWNUM·FETCH FIRST, 인라인 뷰 ORDER BY 별칭, 행 비교 `(a, b) IN`, `v.*` 를 거치는 뷰, 같은 WITH 를 두 번 조인 등).
+- 결과: 값이나 건수가 다른 경우 **0건**. LEFT JOIN 을 뺀 축약 약 1,900건도 모두 같았습니다.
+- 확인하지 못한 것: 오라클 전용 `(+)` 조인과 계층 쿼리(CONNECT BY)는 H2 가 지원하지 않아 실행 비교는 못 했고, 규칙 테스트로만 확인했습니다.
 
 ## 그 밖에 확인한 경계 케이스
 

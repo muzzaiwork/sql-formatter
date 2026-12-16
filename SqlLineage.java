@@ -369,6 +369,7 @@ public class SqlLineage {
         }
         pruneTop(q, idx, notes);
         dollarBlocked = false;
+        List<String> droppedJoins = new ArrayList<String>();
         for (int round = 0; round < 100; round++) {
             List<Rel> rels = new ArrayList<Rel>();
             collectRels(q, rels);
@@ -379,9 +380,18 @@ public class SqlLineage {
                     break;
                 }
             }
+            if (!changed && dropUnusedLeftJoin(q, q, droppedJoins)) {
+                changed = true;
+            }
             if (!changed) {
                 break;
             }
+        }
+        if (!droppedJoins.isEmpty()) {
+            notes.set(0, notes.get(0).replace("\uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.", "\uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4(\uc544\ub798 LEFT JOIN \uc740 \uc608\uc678)."));
+            notes.add("\uacb0\uacfc\uc5d0 \uc4f0\uc774\uc9c0 \uc54a\uace0 \ud589 \uc218\ub3c4 \ubc14\uafb8\uc9c0 \uc54a\ub294 LEFT JOIN \uc740 \ube90\uc2b5\ub2c8\ub2e4: "
+                    + join(droppedJoins, ", ")
+                    + " (\uc870\uc778 \ud0a4\ub85c \ud55c \uac74\ub9cc \ub098\uc624\ub294 \uc778\ub77c\uc778 \ubdf0\u00b7WITH: GROUP BY \ud0a4 \ub610\ub294 DISTINCT \uac00 ON \uc870\uac74\uacfc \uac19\uac70\ub098, \uc9d1\uacc4\ub85c \ud55c \uac74).");
         }
         if (dollarBlocked) {
             notes.add("$\uce58\ud658$ \uc774 \uc788\uc5b4 \uc778\ub77c\uc778 \ubdf0\u00b7WITH \uc758 \uceec\ub7fc\uc740 \uc904\uc774\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4($\uce58\ud658$ \uc774 \uc5b4\ub290 \uceec\ub7fc\uc744 \uac00\ub9ac\ud0ac\uc9c0 \uc54c \uc218 \uc5c6\uc74c).");
@@ -402,6 +412,215 @@ public class SqlLineage {
             return null;
         }
         return text; // iBatis 바인드(#이름#)·엔티티(&amp;lt;)는 입력 그대로 둔다
+    }
+
+    // --- 안 쓰이는 LEFT JOIN 빼기 ---
+
+    /**
+     * 복사본(owned) 블록에서, 다른 곳에서 전혀 쓰이지 않고 조인 키로 많아야 한 건만 붙는 LEFT JOIN 하나를 뺀다.
+     * 한 건 이하가 보장되는 경우만 뺀다(행 수가 바뀌지 않음): 오른쪽이 인라인 뷰·WITH 이고
+     *  - GROUP BY 키(결과 컬럼)가 모두 ON 의 "별칭.키 = (별칭을 안 쓰는 식)" 으로 묶이거나
+     *  - DISTINCT 의 모든 결과 컬럼이 그렇게 묶이거나
+     *  - GROUP BY 없이 집계만 하는 한 건짜리일 때.
+     * 테이블은 키를 알 수 없어 빼지 않는다.
+     */
+    private boolean dropUnusedLeftJoin(SqlParser.QueryNode root, SqlParser.QueryNode q, List<String> dropped) {
+        if (q == null || !owned.contains(q)) {
+            return false;
+        }
+        if (q.with != null) {
+            for (SqlParser.Cte c : q.with.ctes) {
+                if (c.body != null && dropUnusedLeftJoin(root, c.body.query, dropped)) {
+                    return true;
+                }
+            }
+        }
+        for (Object b : q.branches) {
+            if (b instanceof SqlParser.GroupNode) {
+                if (dropUnusedLeftJoin(root, ((SqlParser.GroupNode) b).query, dropped)) {
+                    return true;
+                }
+                continue;
+            }
+            SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
+            SqlParser.Clause from = blk.get(SqlParser.ClauseKind.FROM);
+            if (from == null) {
+                continue;
+            }
+            for (SqlParser.FromItem fi : from.from) {
+                if (fi.kind == SqlParser.FromKind.SUBQUERY && dropUnusedLeftJoin(root, fi.subquery, dropped)) {
+                    return true;
+                }
+            }
+            for (int i = from.from.size() - 1; i >= 1; i--) {
+                SqlParser.FromItem fi = from.from.get(i);
+                if (fi.comma != null || fi.joinWords.isEmpty() || !fi.joinWords.get(0).is("LEFT") || fi.on == null || fi.usingTok != null) {
+                    continue;
+                }
+                String alias = fi.refName();
+                SqlParser.QueryNode view = fi.kind == SqlParser.FromKind.SUBQUERY ? fi.subquery
+                        : fi.kind == SqlParser.FromKind.TABLE ? cteBody(root, fi.tableName) : null;
+                if (alias == null || view == null) {
+                    continue;
+                }
+                List<String> outs = new ArrayList<String>();
+                if (!atMostOneRow(view, fi.on, alias, outs)) {
+                    continue;
+                }
+                // 빼 보고, 남은 문장 어디에도 별칭·뷰 컬럼 이름이 없을 때만 확정한다
+                from.from.remove(i);
+                // WITH 항목이면 그 정의는 빼고 센다 (다른 곳에서 안 쓰이면 나중에 WITH 정리에서 빠진다)
+                SqlParser.Cte def = null;
+                if (fi.kind == SqlParser.FromKind.TABLE) {
+                    for (SqlParser.Cte c : root.with.ctes) {
+                        if (c.body != null && c.body.query == view) {
+                            def = c;
+                        }
+                    }
+                }
+                int defAt = def == null ? -1 : root.with.ctes.indexOf(def);
+                SqlParser.WithClause savedWith = root.with;
+                if (def != null) {
+                    root.with.ctes.remove(defAt);
+                    if (root.with.ctes.isEmpty()) {
+                        root.with = null;
+                    }
+                }
+                Set<String> words;
+                try {
+                    words = statementWords(root);
+                } finally {
+                    if (def != null) {
+                        root.with = savedWith;
+                        root.with.ctes.add(defAt, def);
+                    }
+                }
+                boolean used = words.contains(alias) || words.contains("$");
+                for (String o : outs) {
+                    used |= words.contains(o);
+                }
+                if (used) {
+                    from.from.add(i, fi);
+                    continue;
+                }
+                dropped.add(fi.joinText().toUpperCase(Locale.ROOT) + " " + alias);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 맨 위 WITH 에서 이름이 같은 항목의 본문 */
+    private static SqlParser.QueryNode cteBody(SqlParser.QueryNode root, String name) {
+        if (root.with == null || name == null || name.indexOf('.') >= 0) {
+            return null;
+        }
+        for (SqlParser.Cte c : root.with.ctes) {
+            if (SqlParser.identName(c.name).equals(name) && c.columns == null && c.body != null) {
+                return c.body.query;
+            }
+        }
+        return null;
+    }
+
+    /** 문장 전체를 그려 낱말(식별자)을 모은다 (대문자, 따옴표 식별자는 원문). 점 뒤의 컬럼 이름은 빼고 별칭(점 앞)은 넣는다 */
+    private Set<String> statementWords(SqlParser.QueryNode root) {
+        SqlParser.Statement s2 = new SqlParser.Statement();
+        s2.kind = SqlParser.StmtKind.QUERY;
+        s2.query = root;
+        Set<String> out = new HashSet<String>();
+        SqlTokenizer.Token prev = null;
+        for (SqlTokenizer.Token t : SqlTokenizer.tokenize(execFmt.renderStatementText(s2, 0, null, null))) {
+            boolean qualified = prev != null && prev.type == SqlTokenizer.Type.DOT;
+            prev = t;
+            if (qualified && t.text.indexOf('$') < 0) {
+                continue; // X.COL 의 COL 은 별칭 X 로 가리키므로 별칭 검사로 충분하다
+            }
+            if (t.type == SqlTokenizer.Type.WORD) {
+                out.add(t.upper());
+            } else if (t.type == SqlTokenizer.Type.QUOTED_IDENT || t.text.indexOf('$') >= 0) {
+                out.add(t.text.indexOf('$') >= 0 ? "$" : SqlParser.identName(t));
+            }
+        }
+        return out;
+    }
+
+    /** view 가 on 조건으로 바깥 한 행에 많아야 한 건만 붙는지. outs 에 view 의 결과 컬럼 이름을 담는다 */
+    private boolean atMostOneRow(SqlParser.QueryNode view, SqlParser.Expr on, String alias, List<String> outs) {
+        if (view.with != null || view.branches.size() != 1 || !(view.branches.get(0) instanceof SqlParser.SelectBlock)) {
+            return false;
+        }
+        SqlParser.SelectBlock vb = (SqlParser.SelectBlock) view.branches.get(0);
+        if (hasStar(vb)) {
+            return false;
+        }
+        Map<String, String> exprToName = new java.util.HashMap<String, String>();
+        for (SqlParser.Item it : vb.items) {
+            String n = it.outputName();
+            if (n == null) {
+                return false;
+            }
+            outs.add(n);
+            exprToName.put(exprFmt.renderExprText(it.expr).trim(), n);
+        }
+        // ON 의 "별칭.컬럼 = 별칭을 안 쓰는 식" 으로 묶인 뷰 컬럼들
+        Set<String> bound = new HashSet<String>();
+        java.util.regex.Pattern self = java.util.regex.Pattern.compile("(^|[^A-Z0-9_$#\"])" + java.util.regex.Pattern.quote(alias) + "\\s*\\.");
+        for (SqlParser.Expr c : topLevelAnd(stripParens(on))) {
+            String t = exprFmt.renderExprText(c).trim();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^" + java.util.regex.Pattern.quote(alias)
+                    + "\\.([A-Z0-9_$#]+) = (.+)$").matcher(t);
+            java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("^(.+) = " + java.util.regex.Pattern.quote(alias)
+                    + "\\.([A-Z0-9_$#]+)$").matcher(t);
+            if (m.matches() && !self.matcher(m.group(2)).find()) {
+                bound.add(m.group(1));
+            } else if (m2.matches() && !self.matcher(m2.group(1)).find()) {
+                bound.add(m2.group(2));
+            }
+        }
+        for (SqlParser.Clause c : vb.clauses) {
+            if (c.kind == SqlParser.ClauseKind.OTHER || c.kind == SqlParser.ClauseKind.CONNECT_BY) {
+                return false; // MODEL·PIVOT 등은 판단하지 않는다
+            }
+        }
+        SqlParser.Clause gb = vb.get(SqlParser.ClauseKind.GROUP_BY);
+        if (gb != null) {
+            for (SqlParser.Item g : gb.items) {
+                String gt = exprFmt.renderExprText(g.expr).trim();
+                if (gt.matches("(?i).*\\b(ROLLUP|CUBE|GROUPING)\\b.*")) {
+                    return false;
+                }
+                String n = exprToName.get(gt);
+                if (n == null || !bound.contains(n)) {
+                    return false;
+                }
+            }
+            return !gb.items.isEmpty();
+        }
+        if (hasDistinct(vb)) {
+            return bound.containsAll(outs);
+        }
+        // GROUP BY 없이 집계만: 언제나 한 건 (분석 함수·집계 아닌 컬럼이 섞이면 판단하지 않음)
+        if (!anyAgg(vb.items)) {
+            return false;
+        }
+        for (SqlParser.Item it : vb.items) {
+            if (!containsAgg(it.expr)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 식 전체를 감싼 괄호 하나를 벗긴다: (A = B AND C = D) */
+    private static SqlParser.Expr stripParens(SqlParser.Expr e) {
+        if (e != null && e.parts.size() == 1 && e.parts.get(0) instanceof SqlParser.GroupNode) {
+            SqlParser.GroupNode g = (SqlParser.GroupNode) e.parts.get(0);
+            if (g.query == null && !g.functionCall && g.args.size() == 1) {
+                return stripParens(g.args.get(0));
+            }
+        }
+        return e;
     }
 
     /** iBatis XML 에서 온 &lt; &gt; &amp; 연산자를 실행할 수 있게 < > & 로 바꾼다 (문자열·주석 안은 그대로) */

@@ -117,6 +117,19 @@ public class LineageTest {
                 && !ex.contains("ORDER BY") && ex.contains("SELECT RP.TOT\n") && ex.contains("GROUP BY P.EMP_ID"));
         check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: \ub2e4\uc2dc \ud574\uc11d\ud574\ub3c4 \uc624\ub958 \uc5c6\uc74c", ex != null && reparseOk(ex));
 
+        // ---- 안 쓰이고 한 건만 붙는 LEFT JOIN 은 뺀다 (GROUP BY 키 = ON, WITH 도), 아니면 남긴다
+        r = trace("with rp as (select p.emp_id, max(p.pay_dt) last_dt from pay p group by p.emp_id)"
+                + " select e.emp_nm, rp.last_dt, s.cnt from emp e left join rp on rp.emp_id = e.emp_id"
+                + " left join (select dept_id, count(*) cnt from emp group by dept_id) s on s.dept_id = e.dept_id"
+                + " left join bonus b on b.emp_id = e.emp_id", "emp_nm", null);
+        ex = r.executable;
+        check("\uc548 \uc4f0\ub294 \ud55c \uac74 LEFT JOIN \ube7c\uae30", ex != null && !ex.contains("RP") && !ex.contains("CNT") && !ex.contains("WITH")
+                && ex.contains("LEFT JOIN BONUS B") && reparseOk(ex));
+        r = trace("select e.emp_nm from emp e left join (select dept_id, loc, count(*) c from emp group by dept_id, loc) s on s.dept_id = e.dept_id", "emp_nm", null);
+        check("\ud0a4\uac00 \ubaa8\uc790\ub77c\uba74 LEFT JOIN \uc720\uc9c0", r.executable != null && r.executable.contains("LEFT JOIN"));
+        r = trace("select e.emp_nm from emp e left join (select dept_id, count(*) c from emp group by dept_id) s on s.dept_id = e.dept_id where s.c > 1", "emp_nm", null);
+        check("WHERE \uc5d0\uc11c \uc4f0\uba74 LEFT JOIN \uc720\uc9c0", r.executable != null && r.executable.contains("LEFT JOIN"));
+
         // ---- 실행 가능한 축약: UNION(중복 제거)·DISTINCT 는 결과 컬럼을 줄이지 않는다
         r = trace("select a, b from t union select a, b from u", "a", null);
         check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: UNION \ubcf4\uc874", r.executable != null && r.executable.contains("SELECT A\n     , B\n  FROM T"));
