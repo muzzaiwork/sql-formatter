@@ -96,7 +96,116 @@ public class SqlFormatterGui extends JFrame {
     private String runStatusText;
     private Color runStatusColor;
     private boolean staleShown;
-    private final UndoManager undo = new UndoManager();
+    private final InputUndo undo = new InputUndo();
+
+    /**
+     * 입력 칸 되돌리기 기록. 구문 색칠(속성 변경)은 기록하지 않고 글자 넣기·지우기만 남긴다.
+     * 문서가 남긴 기록(DefaultDocumentEvent)을 그대로 되풀이하면 그사이 색칠로 나뉜 글자 구조와 어긋나
+     * 화면 예외가 나므로, '어느 위치에서 어떤 글을 빼고 넣었나'만 기억했다가 새로 지우고 넣는다.
+     * group() 안에서 생긴 기록은 한 묶음으로 남겨 Ctrl+Z 한 번에 되돌린다([붙여넣기] 전체 교체).
+     */
+    static final class InputUndo extends UndoManager {
+        private javax.swing.undo.CompoundEdit grp;
+        /** 바로 앞 문서 내용 (지운 글을 알아내는 데 씀) */
+        private String shadow = "";
+        /** 되돌리기·다시 하기로 문서를 고치는 중이면 기록하지 않음 */
+        private boolean replaying;
+
+        void attach(javax.swing.text.Document d) {
+            shadow = textOf(d);
+            d.addUndoableEditListener(this);
+        }
+
+        public void undoableEditHappened(javax.swing.event.UndoableEditEvent e) {
+            if (!(e.getEdit() instanceof javax.swing.event.DocumentEvent)) {
+                return;
+            }
+            javax.swing.event.DocumentEvent de = (javax.swing.event.DocumentEvent) e.getEdit();
+            javax.swing.event.DocumentEvent.EventType t = de.getType();
+            if (t == javax.swing.event.DocumentEvent.EventType.CHANGE) {
+                return; // 색칠
+            }
+            String before = shadow;
+            String now = textOf(de.getDocument());
+            shadow = now;
+            if (replaying) {
+                return;
+            }
+            int off = de.getOffset();
+            int len = de.getLength();
+            TextEdit te = t == javax.swing.event.DocumentEvent.EventType.INSERT
+                    ? new TextEdit(de.getDocument(), off, "", now.substring(off, off + len))
+                    : new TextEdit(de.getDocument(), off, before.substring(off, off + len), "");
+            if (grp != null) {
+                grp.addEdit(te);
+            } else {
+                addEdit(te);
+            }
+        }
+
+        private static String textOf(javax.swing.text.Document d) {
+            try {
+                return d.getText(0, d.getLength());
+            } catch (javax.swing.text.BadLocationException x) {
+                return "";
+            }
+        }
+
+        /** off 위치에서 removed 를 지우고 inserted 를 넣은 기록 */
+        private final class TextEdit extends javax.swing.undo.AbstractUndoableEdit {
+            private final javax.swing.text.Document doc;
+            private final int off;
+            private final String removed;
+            private final String inserted;
+
+            TextEdit(javax.swing.text.Document doc, int off, String removed, String inserted) {
+                this.doc = doc;
+                this.off = off;
+                this.removed = removed;
+                this.inserted = inserted;
+            }
+
+            public void undo() {
+                super.undo();
+                replay(inserted, removed);
+            }
+
+            public void redo() {
+                super.redo();
+                replay(removed, inserted);
+            }
+
+            private void replay(String out, String in) {
+                replaying = true;
+                try {
+                    if (out.length() > 0) {
+                        doc.remove(off, out.length());
+                    }
+                    if (in.length() > 0) {
+                        doc.insertString(off, in, null);
+                    }
+                } catch (javax.swing.text.BadLocationException x) {
+                    throw new CannotUndoException();
+                } finally {
+                    replaying = false;
+                }
+            }
+        }
+
+        void group(Runnable r) {
+            javax.swing.undo.CompoundEdit g = new javax.swing.undo.CompoundEdit();
+            grp = g;
+            try {
+                r.run();
+            } finally {
+                grp = null;
+                g.end();
+                if (g.canUndo()) {
+                    addEdit(g);
+                }
+            }
+        }
+    }
     // 테이블 명세 편집기: 테이블을 먼저 등록하고 그 테이블의 컬럼 명세를 적는 2단 구조
     private final SpecEditor specEditor;
 
@@ -178,7 +287,7 @@ public class SqlFormatterGui extends JFrame {
         });
 
         // 입력칸 실행 취소/다시 실행 (Ctrl+Z / Ctrl+Y)
-        input.getDocument().addUndoableEditListener(undo);
+        undo.attach(input.getDocument());
         input.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("control Z"), "undo");
         input.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("control Y"), "redo");
         input.getActionMap().put("undo", new javax.swing.AbstractAction() {
@@ -224,6 +333,7 @@ public class SqlFormatterGui extends JFrame {
         input.setText("select a.emp_id,a.emp_nm,b.dept_nm from emp a,dept b "
                 + "where a.dept_id=b.dept_id and a.use_yn='Y'");
         SqlSyntax.recolor(input);
+        undo.discardAllEdits(); // 처음 창에서 Ctrl+Z 로 예시 쿼리가 지워지지 않게
         // 화면이 허락하는 만큼 크게(기본 1600x1000, 작업 표시줄을 뺀 화면의 92% 이내)
         java.awt.Rectangle scr = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         int w = Math.min(1600, (int) (scr.width * 0.92));
@@ -905,7 +1015,12 @@ public class SqlFormatterGui extends JFrame {
         try {
             Transferable t = getToolkit().getSystemClipboard().getContents(null);
             if (t != null && t.isDataFlavorSupported(DataFlavor.stringFlavor)) {
-                input.setText((String) t.getTransferData(DataFlavor.stringFlavor));
+                final String s = (String) t.getTransferData(DataFlavor.stringFlavor);
+                undo.group(new Runnable() {
+                    public void run() {
+                        input.setText(s); // 지우기+넣기를 한 묶음으로 (Ctrl+Z 한 번에 이전 쿼리)
+                    }
+                });
                 if (!staleShown) {
                     // \uC9C0\uB09C \uACB0\uACFC\uAC00 \uB0A8\uC544 \uC788\uC73C\uBA74 '\uC785\uB825\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4' \uC548\uB0B4\uB97C \uADF8\uB300\uB85C \uB454\uB2E4
                     setStatus("\uD074\uB9BD\uBCF4\uB4DC \uB0B4\uC6A9\uC744 \uBD99\uC5EC\uB123\uC5C8\uC2B5\uB2C8\uB2E4.");

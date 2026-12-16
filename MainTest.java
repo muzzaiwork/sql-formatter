@@ -141,10 +141,66 @@ public class MainTest {
         check("\ubcf5\uc0ac \ud310\uc815: \ubcc0\ud658 \uc804", SqlFormatterGui.copyState("", null, runY) == SqlFormatterGui.COPY_EMPTY
                 && SqlFormatterGui.copyState(outY, null, runY) == SqlFormatterGui.COPY_OK);
 
+        // C10 \uC785\uB825 \uCE78 \uB418\uB3CC\uB9AC\uAE30: \uC0C9\uCE60\uC740 \uAE30\uB85D\uD558\uC9C0 \uC54A\uACE0 \uAE00\uC790\uB9CC, [\uBD99\uC5EC\uB123\uAE30] \uC804\uCCB4 \uAD50\uCCB4\uB294 \uD55C \uBB36\uC74C
+        try {
+            final javax.swing.JTextPane up = new javax.swing.JTextPane();
+            final SqlFormatterGui.InputUndo ud = new SqlFormatterGui.InputUndo();
+            String base = "select a.emp_id from emp a where a.use_yn = 'Y'";
+            up.setText(base);
+            SqlFormatterGui.SqlSyntax.recolor(up);
+            ud.attach(up.getDocument());
+            SqlFormatterGui.SqlSyntax.recolor(up);
+            check("\uB418\uB3CC\uB9AC\uAE30: \uC0C9\uCE60\uB9CC \uD558\uBA74 \uAE30\uB85D \uC5C6\uC74C", !ud.canUndo());
+            up.getDocument().insertString(base.length(), " and a.del_yn = 'N'", null);
+            SqlFormatterGui.SqlSyntax.recolor(up);
+            ud.undo();
+            SqlFormatterGui.SqlSyntax.recolor(up);
+            check("\uB418\uB3CC\uB9AC\uAE30: \uC0C9\uCE60 \uB4A4 \uD55C \uBC88\uC5D0 \uB123\uC740 \uAE00 \uBE60\uC9D0", base.equals(up.getText()) && !ud.canUndo());
+            boolean redoOk = ud.canRedo();
+            if (redoOk) {
+                ud.redo();
+                SqlFormatterGui.SqlSyntax.recolor(up);
+            }
+            check("\uB418\uB3CC\uB9AC\uAE30: \uB2E4\uC2DC \uC0C9\uCE60\uD574\uB3C4 \uB2E4\uC2DC \uD558\uAE30\uB85C \uAE00 \uB3CC\uC544\uC634",
+                    redoOk && (base + " and a.del_yn = 'N'").equals(up.getText()));
+            final String before = up.getText();
+            ud.group(new Runnable() {
+                public void run() {
+                    up.setText("select b.dept_cd from dept b");
+                }
+            });
+            SqlFormatterGui.SqlSyntax.recolor(up);
+            ud.undo();
+            check("\uB418\uB3CC\uB9AC\uAE30: \uD1B5\uC9F8 \uAD50\uCCB4\uB294 \uD55C \uBC88\uC5D0 \uC774\uC804 \uCFFC\uB9AC", before.equals(up.getText()));
+            // \uB418\uB3CC\uB9AC\uAE30\u00B7\uB2E4\uC2DC \uD558\uAE30\uB97C \uC624\uAC00\uB3C4 \uAE00\uC790 \uAD6C\uC870(\uC0C9 \uAD6C\uAC04)\uAC00 \uBB38\uC11C\uC640 \uB9DE\uC544\uC57C \uD654\uBA74 \uC608\uC678\uAC00 \uC548 \uB0A8
+            SqlFormatterGui.SqlSyntax.recolor(up);
+            ud.redo();
+            SqlFormatterGui.SqlSyntax.recolor(up);
+            ud.undo();
+            SqlFormatterGui.SqlSyntax.recolor(up);
+            check("\uB418\uB3CC\uB9AC\uAE30: \uC624\uAC00\uB3C4 \uAE00\uC790 \uAD6C\uC870 \uC628\uC804", before.equals(up.getText()) && leavesOk(up.getDocument()));
+        } catch (Exception ue) {
+            check("\uB418\uB3CC\uB9AC\uAE30 \uC608\uC678: " + ue, false);
+        }
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
         }
+    }
+
+    /** 문서의 글자 조각(leaf)이 빈틈·겹침 없이 0 부터 끝까지 이어지는지 */
+    static boolean leavesOk(javax.swing.text.Document d) {
+        int pos = 0;
+        for (int i = 0; i <= d.getLength(); ) {
+            javax.swing.text.Element e = ((javax.swing.text.StyledDocument) d).getCharacterElement(i);
+            if (e.getStartOffset() != pos || e.getEndOffset() <= pos) {
+                return false;
+            }
+            pos = e.getEndOffset();
+            i = pos;
+        }
+        return pos == d.getLength() + 1;
     }
 
     static void check(String name, boolean ok) {

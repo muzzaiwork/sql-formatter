@@ -422,7 +422,7 @@ SELECT TABLE_NAME, COLUMN_NAME, COMMENTS             -- 컬럼 설명
 | 키 | 위치 | 동작 |
 |---|---|---|
 | Ctrl+Enter | 입력 칸 | 변환 |
-| Ctrl+Z / Ctrl+Y | 입력 칸 | 되돌리기 / 다시 하기 |
+| Ctrl+Z / Ctrl+Y | 입력 칸 | 되돌리기 / 다시 하기 (글자 단위. [붙여넣기] 버튼으로 바꾼 것은 한 번에 되돌림) |
 | Ctrl+V | 명세 편집 창의 표 | 여러 줄 붙여넣기 창 열기 |
 | Enter | 붙여넣기 창 | 적용 |
 | Delete | 명세 편집 창의 표 | 선택한 행 삭제 |

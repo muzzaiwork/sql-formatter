@@ -4,6 +4,15 @@
 > 형식: `[ID] 제목 — 관련 요구사항 · 보고자 · 난이도 · 상태`
 
 ## 진행 중
+- [C10] 입력 칸 Ctrl+Z/Y 가 색칠만 되돌림(붙여넣기 묶음·예시 기록 비우기 포함) — 요구사항 3 범위 안(문서 기능 불량) · 현업(높음)+UX(높음) · 작음 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C10 선택, 확인 ②: 승인 — 추천안 1, GUI_GUIDE 한 줄 포함)
+  - 재현(바뀌기 전): `bash build.sh` 10종 통과 뒤 GUI 점검 도구 `.qa/20261216-220650/b02_pastebtn_z1.png` — [붙여넣기]로 바꾼 뒤 Ctrl+Z 해도 바꾼 쿼리 그대로
+  - 구현: SqlFormatterGui.java — 중첩 클래스 `InputUndo extends UndoManager`(패키지 범위): 색칠(CHANGE) 버림, 글자 넣기·지우기는 '위치·뺀 글·넣은 글'(`TextEdit`)로 기억해 되돌릴 때 새로 지우고 넣음(앞 내용 `shadow` 로 지운 글 확보, 되풀이 중엔 기록 안 함), `group(Runnable)` 은 `CompoundEdit` 한 묶음. `undo.attach(input.getDocument())`, paste() 를 `undo.group` 으로, 예시 색칠 뒤 `discardAllEdits()`. [지우기]는 그대로. docs/GUI_GUIDE.md 425행 한 줄
+  - 설계와 달라진 점: 처음엔 문서 기록(DefaultDocumentEvent)에서 색칠만 거르려 했으나, GUI 도구에서 Ctrl+Y 때 `StateInvariantError: GlyphView: Stale view` 예외(`.qa/20261216-220843`) — 그사이 색칠로 나뉜 글자 구조와 옛 기록이 어긋남. 글 기준 기록으로 바꿔 해결
+  - 테스트: MainTest +5 (색칠만 하면 기록 없음 / 색칠 뒤 한 번에 넣은 글 빠짐 / 재색칠해도 다시 하기 / 통째 교체 한 번에 이전 쿼리 / 오가도 글자 구조 온전)
+  - 검증: `bash build.sh` 10종 통과 (MainTest 28/0 ← +5, 나머지 기대값 변경 없음, Fuzz·Stress 실패 0). GUI 도구 `.qa/20261216-220949/`(붙여넣기→Ctrl+Z 이전 쿼리·색 유지→Ctrl+Y, 예외 없음), `.qa/20261216-221002/`(처음 창 Ctrl+Z 2번 → 예시 쿼리 그대로)
+  - 바뀐 기존 결과: 정렬·CLI·테스트 기대값 없음
+  - 한계: 타이핑은 한 글자씩 되돌림, 기록 한도 100건, 매 입력마다 전체 글을 한 번 복사(큰 파일에서 체감은 미측정), 한글 IME 조합 중·실 Windows·키보드 Ctrl+V 경로(도구에서 입력 안 됨, 같은 기록 경로) 화면 미확인
+  - 커밋: 아직 안 함
 - [C23] (사이클 3 후보, 사이클 7 확대·심각도 높음) 주석 처리한 줄 다음 절 키워드 위치가 무너짐 — 요구사항 2-1 위반 · 현업(높음)+개발 · 중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C23 선택, 확인 ②: 승인 — 추천안 ① 주석은 그 절 키워드 열)
   - 원인: SqlFormatter.java `renderClauses0` 가 `o.nl(kc)` 뒤 `writeTokens(c.keywords)` → `writeToken` 이 키워드 앞 주석을 kc 에 쓰고 `--` 면 `needNl` → 키워드가 `o.cont`(b+7)로, `/* */` 면 같은 줄
   - 구현: SqlFormatter.java 만 — `writeClauseComments(o, c, kc)` 추가: 절 첫 키워드 앞 주석을 kc 열에 한 줄씩 쓰고 떼어 냄(`hoistUndo`), iBatis 표식은 `o.mark` 로 제자리, 힌트가 섞이면 기존 경로. `renderClauses0` 에서 절 줄바꿈 직후 호출, `renderClauses` finally 에서 `restoreHoisted`
@@ -69,6 +78,22 @@
   - 진행기(단계 지시·빌드 재확인·커밋·LOG 기록 자동화)가 깨끗한 출력도 '실패'로 판정하던 문제 → 관찰자가 진행기 수정. 잔여물 `BACKLOG.md.tmp` 삭제됨
 
 ## 후보
+> 사이클 8 후보 정리 (2026-12-16). 관찰자 요청 "ctrl z 안되던거 수정필요해보여" 에 답하는 C10 을 맨 앞에 둠. 현업: C10 GUI 도구로 실화면 재현(`.qa/20261216-220320/07_z1.png`·`08_z10.png`·`09_z30.png`, `.qa/20261216-220334/11_redo_x3.png`·`12_pastebtn_z1.png`) + 인라인 뷰 주석 1건(C40). UX: C10 원인 코드 확인 + 딸린 문제 4건. 개발 담당 CLI 실행은 권한 거부 → C40 재현은 현업 보고 기준, 설계 전에 다시 확인.
+> 사이클 8 추천: **C10(묶음)**. 후보 순서: C10 > C40 > H12 > H27. 참고: 우선순위 원칙상 위반 의심 C40 이 앞서지만 관찰자 요청과 심각도(높음)로 C10 추천.
+> 참고: C22·C23 은 구현 완료·커밋 전(5단계 대기) 상태 그대로.
+
+- [C10] → 진행 중(사이클 8 선택). 아래는 후보 때 내용
+- (C10) (사이클 3 후보, 이번에 확대·실화면 재현) 입력 칸 Ctrl+Z 가 글자 대신 색칠을 되돌리고 Ctrl+Y 도 안 됨 — 문서 기능 불량(README 41행·GUI_GUIDE 425행), 요구사항 3 범위 안 · 현업(높음)+UX(높음) · 작음
+  - 원인(코드 확인): SqlFormatterGui.java 181행 `addUndoableEditListener(undo)` 가 거르지 않음 → 210·215행 입력마다 `scheduleRecolor` → `SqlSyntax.recolor` 858·870행 `setCharacterAttributes` 가 전체 1건 + 토큰 수만큼 기록. UndoManager 기본 한도 100건이라 긴 쿼리는 글자 기록이 밀려 사라짐. 되돌린 뒤 재색칠이 새 기록이 되어 redo 기록도 지워짐
+  - 묶음: ① 속성 변경(`DefaultDocumentEvent.getType() == CHANGE`)은 기록하지 않음 — 표시 이름 `"style change"` 비교는 언어 설정에 따라 바뀔 수 있어 쓰지 않음 ② [붙여넣기](908행 `setText`)의 지우기+넣기를 한 묶음(`CompoundEdit`)으로 → Ctrl+Z 한 번에 이전 쿼리 ③ 224행 예시 쿼리 넣은 뒤 `undo.discardAllEdits()` (UX-낮음)
+  - 영향: SqlFormatterGui.java 만. 정렬·CLI·테스트 기대값 변화 없음. MainTest 에 판정 함수(속성 변경 거르기)·되돌리기→다시 하기·붙여넣기 한 번 되돌리기 회귀. GUI 점검 도구로 현업 재현 절차 다시 확인
+  - 확인 못 함: 실 Windows, 한 글자씩 타이핑(`key X` 입력 안 됨), 한글 IME 조합 중 Ctrl+Z. 추적 컬럼 칸·명세 편집기는 되돌리기 연결 없음(범위 밖)
+- [C40] 인라인 뷰 마지막 조건 뒤 `-- …` 주석이 값에 붙고(`'Y'-- and …`) `) T` 가 엉뚱한 열 — 요구사항 2-1·2-3 위반 의심 · 현업(중간) · 중간 · 후보. 토큰은 같음
+  - 재현: `select t.acct_no from (select a.acct_no from tb_acct a, tb_cust c where a.cust_no = c.cust_no(+) and a.use_yn='Y' -- and a.brnc_cd = '001'` ↵ `) t, tb_x s where t.acct_no = s.acct_no(+)` → `AND A.USE_YN  = 'Y'-- and …` ↵ `               ) T`
+  - C23 "범위 밖(남음)"(메인 쿼리 끝 주석 0열)과 같은 갈래, 인라인 뷰 안 경우는 새 항목. 영향: SqlFormatter.java, FormatterTest. 해당 쿼리 정렬 결과가 바뀜 → 확인 ② 필수. C23 커밋 뒤 하는 게 안전
+- [H12] → C10 과 함께 다시 볼지 관찰자 판단(보류 그대로 두고 [지우기]도 되살리기 가능하게 할지). 하면 279행 `discardAllEdits` 대신 지우기를 한 묶음으로 기록 · 작음
+- [H27] 입력 칸 툴팁 `Ctrl+Enter 변환 · Ctrl+Z/Y 되돌리기/다시` — 요구사항 3 범위 안(문구) · UX(낮음) · 작음. C10 과 함께 가능
+
 > 사이클 7 후보 정리 (2026-12-16). 관찰자 요청 "c~ h~ 고치지 않은 것들 중 우선순위" 에 답함. 현업: C23 확대(높음으로 상향)·C12·C14·C7 재현 확인. UX: C1+C32·C10+H12 GUI 도구로 재현(`.qa/20261216-215252`, `.qa/20261216-215245`). 개발 담당 CLI 실행은 권한 거부 → 재현은 보고 기준, 3단계 설계 전에 다시 확인.
 > 사이클 7 추천: **C23(확대)**. 후보 순서: C23 > C12 > C14 > C7+C18(+C17·C13) > C1+C32(GUI 1순위).
 > 전체 우선순위(남은 C·H):
@@ -184,9 +209,7 @@
 - [C9] 블록별 발췌로 대신했을 때 "발췌" 표시 — 요구사항 6·출력 형식 위반 · 현업(낮음) · 작음 · 후보
   - 재현: 위 쿼리에 `-trace cust_nm` → 실행 불가한 `FROM (...) T` 가 "축약" 제목 아래 그대로
   - 영향: SqlLineage.java. C8 과 같은 파일이라 묶을 수도 있음
-- [C10] 입력 칸 Ctrl+Z 가 색칠만 되돌림(되돌리기 기록에서 속성 변경 제외) — 범위 안(GUI) · UX(높음) · 작음 · 후보
-  - 근거: SqlFormatterGui.java 173행 `addUndoableEditListener(undo)` 가 거르지 않음, 199행 이후 매 입력마다 재색칠 (코드 확인, 실화면 미확인)
-  - 영향: SqlFormatterGui.java 만. 정렬 결과 변화 없음
+- [C10] → 사이클 8 후보로 옮김(실화면 재현·묶음 확대)
 
 ## 완료
 - [C4] build.sh 실행 권한(+x) — 관찰자 지시로 사이클 밖에서 처리 (2026-12-16)
