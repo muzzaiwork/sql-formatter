@@ -134,6 +134,37 @@ public class SpecEditorTest {
         int[] nc = en.apply(nrows, ng, false, null);
         check("\uc81c\ubaa9\uc904 \uc5c6\uc774 \ubd99\uc5ec\ub123\uae30", !ng.header && ng.table == 0 && ng.col == 1 && nc[0] == 1 && nc[1] == 1
                 && "\uacc4\uc88c \uc6d0\uc7a5".equals(en.findTable("TB_ACCT").desc) && "BIZSB".equals(en.findTable("TB_ACCT").schema));
+        // ---- C46: 왼쪽(테이블) 붙여넣기에 들어온 컬럼 명세
+        SpecEditor el = new SpecEditor(null, null);
+        el.getOrAddTable("TB_ACCT").cols.add(new String[]{"ACCT_NO", ""});
+        el.getOrAddTable("TB_CUST");
+        List<String[]> lr = SpecEditor.splitCells("TB_ACCT\tACCT_NO\t계좌번호\n");
+        int[] lc = el.apply(lr, el.pasteGuess(lr, false, true), false, null);
+        check("C46 왼쪽 1줄 → 컬럼 설명", el.columnPaste(lr) && "계좌번호".equals(el.findTable("TB_ACCT").findCol("ACCT_NO")[1])
+                && el.findTable("TB_ACCT").desc.isEmpty() && lc[2] == 1 && lc[3] == 0
+                && SpecEditor.pasteDoneText(lc).endsWith("설명 갱신 1개(테이블 0 · 컬럼 1)."));
+        lr = SpecEditor.splitCells("TB_A\tC1\t설명1\nTB_B\tC2\t설명2\n");
+        lc = el.apply(lr, el.pasteGuess(lr, false, true), false, null);
+        check("C46 왼쪽 테이블마다 1줄", el.columnPaste(lr) && lc[0] == 2 && lc[1] == 2
+                && "설명2".equals(el.findTable("TB_B").findCol("C2")[1]) && el.findTable("TB_B").desc.isEmpty());
+        lr = SpecEditor.splitCells("TB_ACCT.BAL 잔액\n");
+        int before = el.tableCount();
+        lc = el.apply(lr, el.pasteGuess(lr, false, true), false, null);
+        check("C46 점 형식(등록된 테이블) → 컬럼", el.columnPaste(lr) && el.tableCount() == before && el.findTable("BAL") == null
+                && "잔액".equals(el.findTable("TB_ACCT").findCol("BAL")[1]) && el.findTable("TB_ACCT").schema.isEmpty());
+        lr = SpecEditor.splitCells("TB_CUST\tCUST_NM\t고객명\n");
+        SpecEditor.Guess rg = el.pasteGuess(lr, false, false);
+        check("C46 오른쪽 1줄(등록된 테이블) → 테이블명 열", rg.table == 0 && rg.col == 1 && rg.desc == 2);
+        // 그대로: 등록 안 된 점 형식은 스키마.테이블, 테이블 목록, 타입 열, 이름 열 셋, 오른쪽 미등록 1줄
+        lr = SpecEditor.splitCells("BIZSB.TB_X 업무 원장\n");
+        el.apply(lr, SpecEditor.guess(lr, true), true, null);
+        check("C46 그대로: 미등록 점 형식 = 스키마.테이블", !el.columnPaste(lr) && "BIZSB".equals(el.findTable("TB_X").schema)
+                && "업무 원장".equals(el.findTable("TB_X").desc));
+        check("C46 그대로: 테이블 목록·타입 열·이름 열 셋", !el.columnPaste(SpecEditor.splitCells("TB_ACCT\t계좌 원장\nTB_CUST\t고객\n"))
+                && !el.columnPaste(SpecEditor.splitCells("ACCT_NO\tNUMBER\t계좌번호\n"))
+                && !el.columnPaste(SpecEditor.splitCells("BIZSB\tTB_Q\tTABLE\t큐\n")));
+        lr = SpecEditor.splitCells("EMP_ID\tEMPNO\t사원ID\n");
+        check("C46 그대로: 오른쪽 미등록 1줄은 선택한 테이블에", el.pasteGuess(lr, false, false).table == -1);
         // CSV 파일 불러오기: MS949, 따옴표 안 쉼표·줄바꿈, 컬럼명 빈 줄=테이블 설명, 겹치면 덮어쓰기(빈 값은 유지)
         File cf = File.createTempFile("spec", ".csv");
         java.io.OutputStream co = new java.io.FileOutputStream(cf);

@@ -736,6 +736,92 @@ public class SpecEditor {
         return g;
     }
 
+    /** 명세서의 데이터 타입 열 값(컬럼ID·타입·설명 3칸을 테이블·컬럼·설명으로 오판하지 않게) */
+    private static final Set<String> TYPE_WORDS = new HashSet<String>(Arrays.asList(
+            "NUMBER", "VARCHAR2", "VARCHAR", "NVARCHAR2", "CHAR", "NCHAR", "DATE", "TIMESTAMP", "CLOB", "NCLOB", "BLOB",
+            "LONG", "RAW", "INTEGER", "INT", "FLOAT", "DECIMAL", "NUMERIC", "SMALLINT", "BINARY_FLOAT", "BINARY_DOUBLE", "ROWID"));
+
+    /** 모든 줄이 '이름 · 이름 · 설명(이름 아님)' 3칸 이상인지 (테이블·컬럼·설명). 둘째 칸이 빈 줄(테이블 설명 줄)도 허용 */
+    static boolean nameNameDesc(List<String[]> rows) {
+        boolean any = false;
+        for (String[] r : rows) {
+            if (r.length < 3 || !isIdent(r[0])) { // 첫 칸은 테이블 또는 스키마.테이블
+                return false;
+            }
+            String c = nullToEmpty(r[1]);
+            if (!c.isEmpty()) {
+                if (!isIdent(c) || c.indexOf('.') > 0 || TYPE_WORDS.contains(c.toUpperCase(Locale.ROOT))) {
+                    return false;
+                }
+                any = true;
+            }
+            String d = nullToEmpty(r[2]);
+            if (d.isEmpty() || isIdent(d)) {
+                return false;
+            }
+            for (int j = 3; j < r.length; j++) {
+                if (isIdent(nullToEmpty(r[j]))) {
+                    return false; // 이름 열이 셋 이상(OWNER·TABLE_NAME·TABLE_TYPE …)이면 판정 안 함
+                }
+            }
+        }
+        return any;
+    }
+
+    /** 모든 줄이 'TABLE.COLUMN 설명' 이고 점 앞 이름이 이미 등록된 테이블인지 (스키마.테이블 과 구분) */
+    boolean dotColumns(List<String[]> rows) {
+        if (rows.isEmpty()) {
+            return false;
+        }
+        for (String[] r : rows) {
+            String n = r.length > 0 ? r[0] : "";
+            int dot = n.indexOf('.');
+            if (n.startsWith("\"") || !isIdent(n) || dot <= 0 || findTable(n.substring(0, dot)) == null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 왼쪽(테이블) 붙여넣기 내용이 실은 컬럼 명세인지 */
+    boolean columnPaste(List<String[]> rows) {
+        return !rows.isEmpty() && (guess(rows, false).table >= 0 || nameNameDesc(rows) || dotColumns(rows));
+    }
+
+    /**
+     * 붙여넣기 창의 열 추측: guess 에 더해, 제목줄이 없고 테이블명 열을 못 찾았어도
+     * '이름·이름·설명' 줄이면 첫 열을 테이블명으로 본다 — 왼쪽에서 넘어왔거나(force) 첫 열 값이 모두 등록된 테이블일 때.
+     */
+    Guess pasteGuess(List<String[]> rows, boolean tableMode, boolean force) {
+        Guess g = guess(rows, tableMode);
+        if (tableMode || g.table >= 0 || g.header || !nameNameDesc(rows)) {
+            return g;
+        }
+        boolean ok = force;
+        if (!ok) {
+            ok = true;
+            for (String[] r : rows) {
+                if (findTable(r[0]) == null) {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        if (ok) {
+            g.table = 0;
+            g.col = 1;
+            g.desc = 2;
+        }
+        return g;
+    }
+
+    /** 붙여넣기 완료 문구: 설명 갱신을 테이블·컬럼으로 나눠 보인다 (apply 결과) */
+    static String pasteDoneText(int[] c) {
+        int tdesc = c.length > 3 ? c[3] : 0;
+        return "붙여넣기 완료: 테이블 " + c[0] + "개 추가, 컬럼 " + c[1] + "개 추가, "
+                + "설명 갱신 " + c[2] + "개(테이블 " + tdesc + " · 컬럼 " + (c[2] - tdesc) + ").";
+    }
+
     /** DB 도구가 NULL 을 글자로 복사한 경우: (null), {null}, NULL → 빈 값 */
     static String nullToEmpty(String v) {
         String t = v == null ? "" : v.trim();
@@ -743,9 +829,9 @@ public class SpecEditor {
         return u.equals("NULL") || u.equals("(NULL)") || u.equals("{NULL}") || u.equals("<NULL>") || u.equals("[NULL]") ? "" : t;
     }
 
-    /** 붙여넣기 반영 결과: [추가된 테이블, 추가된 컬럼, 갱신된 항목] */
+    /** 붙여넣기 반영 결과: [추가된 테이블, 추가된 컬럼, 갱신된 항목, 그중 테이블 설명 갱신] */
     int[] apply(List<String[]> rows, Guess g, boolean tableMode, Tbl target) {
-        int[] cnt = new int[3];
+        int[] cnt = new int[4];
         for (int i = g.header ? 1 : 0; i < rows.size(); i++) {
             String[] r = rows.get(i);
             String name = g.col >= 0 && g.col < r.length ? nullToEmpty(r[g.col]) : "";
@@ -760,6 +846,7 @@ public class SpecEditor {
                         cnt[0]++;
                     } else if (!desc.equals(t.desc)) {
                         cnt[2]++;
+                        cnt[3]++;
                     }
                     t.desc = desc;
                 }
@@ -774,6 +861,7 @@ public class SpecEditor {
                 if (!desc.isEmpty() && !desc.equals(t.desc)) {
                     if (had) {
                         cnt[2]++;
+                        cnt[3]++;
                     }
                     t.desc = desc;
                 }
@@ -1815,14 +1903,15 @@ public class SpecEditor {
     private void openPaste(boolean tableMode0, String initial) {
         stopEdits();
         // 테이블 목록에 TABLE_NAME / COLUMN_NAME / COMMENTS 결과를 붙여넣으면 컬럼 명세 붙여넣기로 바꿔 받는다
+        // 한 줄짜리·테이블마다 한 줄인 '테이블·컬럼·설명', 등록된 테이블의 'TABLE.COLUMN 설명' 도 컬럼 명세로 받는다
         boolean tm = tableMode0;
-        if (tm && initial != null) {
-            List<String[]> pre = splitCells(initial);
-            if (!pre.isEmpty() && guess(pre, false).table >= 0) {
-                tm = false;
-            }
+        boolean fromLeft = false;
+        if (tm && initial != null && columnPaste(splitCells(initial))) {
+            tm = false;
+            fromLeft = true;
         }
         final boolean tableMode = tm;
+        final boolean forceTableCol = fromLeft;
         final Tbl target = selectedTable();
         final JDialog pd = new JDialog(dlg, tableMode ? "\ud14c\uc774\ube14 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30" : "\uceec\ub7fc \uba85\uc138 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30",
                 java.awt.Dialog.ModalityType.APPLICATION_MODAL);
@@ -1851,12 +1940,18 @@ public class SpecEditor {
                 int start = headerCk.isSelected() ? 1 : 0;
                 int n = 0;
                 int tdesc = 0;
+                int dotted = 0; // 테이블명 열 없이 TABLE.COLUMN 으로 적힌 줄
                 Set<String> newTables = new HashSet<String>();
                 for (int i = start; i < rows.size(); i++) {
                     String[] r = rows.get(i);
                     String tv = ti >= 0 && ti < r.length ? nullToEmpty(r[ti]) : "";
                     if (ci >= 0 && ci < r.length && !nullToEmpty(r[ci]).isEmpty()) {
                         n++;
+                        String cv = nullToEmpty(r[ci]);
+                        if (!tableMode && tv.isEmpty() && cv.indexOf('.') > 0 && !cv.startsWith("\"")) {
+                            dotted++;
+                            tv = cv.substring(0, cv.lastIndexOf('.'));
+                        }
                     } else if (!tv.isEmpty() && di >= 0 && di < r.length && !nullToEmpty(r[di]).isEmpty()) {
                         tdesc++;  // 컬럼명이 빈 줄 = 테이블 설명
                     } else {
@@ -1869,7 +1964,7 @@ public class SpecEditor {
                 String where;
                 if (tableMode) {
                     where = "\ud14c\uc774\ube14 " + n + "\uac1c \ub4f1\ub85d/\uac31\uc2e0";
-                } else if (ti >= 0) {
+                } else if (ti >= 0 || (n > 0 && dotted == n)) {
                     where = "\uceec\ub7fc " + n + "\uac1c"
                             + (tdesc > 0 ? " \u00b7 \ud14c\uc774\ube14 \uc124\uba85 " + tdesc + "\uac1c" : "")
                             + " (\uc0c8 \ud14c\uc774\ube14 " + newTables.size() + "\uac1c \uc790\ub3d9 \ub4f1\ub85d)";
@@ -1879,7 +1974,7 @@ public class SpecEditor {
                     where = "\uc67c\ucabd\uc5d0\uc11c \ud14c\uc774\ube14\uc744 \uba3c\uc800 \uc120\ud0dd\ud558\uac70\ub098 \u2018\ud14c\uc774\ube14\uba85 \uc5f4\u2019\uc744 \uc9c0\uc815\ud558\uc138\uc694";
                 }
                 info.setText(where + (di < 0 ? " \u00b7 \uc124\uba85 \uc5c6\uc774" : ""));
-                ok.setEnabled((n > 0 || tdesc > 0) && (tableMode || ti >= 0 || target != null));
+                ok.setEnabled((n > 0 || tdesc > 0) && (tableMode || ti >= 0 || target != null || dotted == n));
             }
         };
         final Runnable reparse = new Runnable() {
@@ -1910,7 +2005,7 @@ public class SpecEditor {
                     colCb.addItem(heads[j]);
                     descCb.addItem(heads[j]);
                 }
-                Guess g = guess(rows, tableMode);
+                Guess g = pasteGuess(rows, tableMode, forceTableCol);
                 if (width > 0) {
                     tableCb.setSelectedIndex(g.table + 1);
                     colCb.setSelectedIndex(Math.min(g.col, width - 1));
@@ -1994,7 +2089,7 @@ public class SpecEditor {
                     sel = tables.get(0);
                 }
                 refreshAll(sel);
-                status.setText("\ubd99\uc5ec\ub123\uae30 \uc644\ub8cc: \ud14c\uc774\ube14 " + c[0] + "\uac1c \ucd94\uac00, \uceec\ub7fc " + c[1] + "\uac1c \ucd94\uac00, " + c[2] + "\uac1c \uc124\uba85 \uac31\uc2e0.");
+                status.setText(pasteDoneText(c));
             }
         });
         bb.add(ok);
