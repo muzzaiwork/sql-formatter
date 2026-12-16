@@ -2,3 +2,4 @@ classes/
 out/
 *.class
 .sqlformatter-spec.tsv
+.sqlformatter-spec.tsv.tmp

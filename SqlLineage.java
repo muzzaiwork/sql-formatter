@@ -296,14 +296,28 @@ public class SqlLineage {
         }
         if (!matches.isEmpty()) {
             r.executable = executableSlice(st, matches.get(0), want, r.executableNotes);
-        } else if (branches.size() == 1 && r.traces.size() == 1 && first.items.size() == 1 && isBareStar(first.items.get(0))
+        } else if (branches.size() == 1 && r.traces.size() == 1 && first.items.size() == 1
+                && (isBareStar(first.items.get(0)) || starQualifier(first.items.get(0)) != null)
                 && want.matches("[A-Z_][A-Z0-9_$#]*") && !unresolved(r.traces.get(0))) {
-            // 최종 SELECT * (페이징 바깥 쿼리 등): * 대신 추적 컬럼 이름만 꺼내 실행 가능한 축약을 만든다
-            r.executable = executableSlice(st, -1, want, r.executableNotes);
+            // 최종 SELECT * / SELECT X.* (페이징 바깥 쿼리 등): * 대신 추적 컬럼 이름만 꺼내 실행 가능한 축약을 만든다
+            starQual = starQualifier(first.items.get(0));
+            try {
+                r.executable = executableSlice(st, -1, want, r.executableNotes);
+            } finally {
+                starQual = null;
+            }
         }
         if (r.executable == null) {
             r.executableNotes.clear();
-        } else if (r.insertNote != null) {
+            if (!r.traces.isEmpty()) {
+                // 컬럼을 줄일 수 없을 때(SELECT X.* 로 전달 등)는 '(...)' 발췌 대신 문장 전체를 실행 가능한 모양으로 둔다
+                r.executable = executableWhole(st, want, r.executableNotes);
+                if (r.executable == null) {
+                    r.executableNotes.clear();
+                }
+            }
+        }
+        if (r.executable != null && r.insertNote != null) {
             r.executableNotes.add(0, r.insertNote);
         }
         return r;
@@ -361,6 +375,11 @@ public class SqlLineage {
             }
             SqlParser.Item it = new SqlParser.Item();
             it.expr = new SqlParser.Expr();
+            if (starQual != null) {
+                // SELECT X.* → SELECT X.컬럼
+                it.expr.parts.add(new SqlParser.TokNode(new SqlTokenizer.Token(SqlTokenizer.Type.WORD, starQual, 0, 0)));
+                it.expr.parts.add(new SqlParser.TokNode(new SqlTokenizer.Token(SqlTokenizer.Type.DOT, ".", 0, 0)));
+            }
             it.expr.parts.add(new SqlParser.TokNode(new SqlTokenizer.Token(SqlTokenizer.Type.WORD, col, 0, 0)));
             top.items.clear();
             top.items.add(it);
@@ -412,6 +431,60 @@ public class SqlLineage {
             return null;
         }
         return text; // iBatis 바인드(#이름#)·엔티티(&amp;lt;)는 입력 그대로 둔다
+    }
+
+    /**
+     * 컬럼을 하나도 빼지 않은 실행 가능한 문장. 축약을 만들 수 없을 때 쓴다(요구사항 6: 영향 여부를 판단할 수 없으면 축약하지 않고 이유를 한 줄로).
+     * 값에 영향이 없는 실행 걸림돌만 정리한다: INSERT 대상 부분, SELECT ... INTO, FOR UPDATE.
+     */
+    private String executableWhole(SqlParser.Statement st, String col, List<String> notes) {
+        try {
+            if (st == null || st.query == null) {
+                return null;
+            }
+            owned.clear();
+            SqlParser.QueryNode q = copyQuery(st.query);
+            notes.add("SELECT * \ub85c \uceec\ub7fc\uc774 \uc804\ub2ec\ub418\ub294 \ub4f1 \uc5b4\ub5a4 \uceec\ub7fc\uc744 \ube7c\ub3c4 \ub418\ub294\uc9c0 \ud655\uc2e0\ud560 \uc218 \uc5c6\uc5b4 \ucd95\uc57d\ud558\uc9c0 \uc54a\uace0 \ubb38\uc7a5 \uc804\uccb4\ub97c \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4(\uacb0\uacfc \uceec\ub7fc " + col + " \uc758 \uac12\u00b7\ud589\uc740 \uc6d0\ubcf8\uacfc \uac19\uc2b5\ub2c8\ub2e4).");
+            if (st.kind != SqlParser.StmtKind.QUERY) {
+                notes.add("INSERT \ubb38\uc740 SELECT \ubd80\ubd84\ub9cc \ub0a8\uacbc\uc2b5\ub2c8\ub2e4(\uc2e4\ud589\ud574\ub3c4 \ub370\uc774\ud130\uac00 \ubc14\ub00c\uc9c0 \uc54a\uc2b5\ub2c8\ub2e4).");
+            }
+            boolean droppedInto = false;
+            boolean droppedLock = false;
+            for (Object b : q.branches) {
+                if (!(b instanceof SqlParser.SelectBlock)) {
+                    continue;
+                }
+                SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
+                for (int i = blk.clauses.size() - 1; i >= 0; i--) {
+                    SqlParser.Clause c = blk.clauses.get(i);
+                    if (c.kind == SqlParser.ClauseKind.INTO) {
+                        blk.clauses.remove(i);
+                        droppedInto = true;
+                    } else if (c.kind == SqlParser.ClauseKind.OTHER && !c.keywords.isEmpty() && c.keywords.get(0).is("FOR")) {
+                        blk.clauses.remove(i);
+                        droppedLock = true;
+                    }
+                }
+            }
+            if (droppedInto) {
+                notes.add("INTO \uc808\uc740 \ub2e8\ub3c5 \uc2e4\ud589\uc744 \uc704\ud574 \ube90\uc2b5\ub2c8\ub2e4.");
+            }
+            if (droppedLock) {
+                notes.add("FOR UPDATE \ub294 \uc2e4\ud589 \uc2dc \uc7a0\uae08\uc774 \uac78\ub9ac\uc9c0 \uc54a\ub3c4\ub85d \ube90\uc2b5\ub2c8\ub2e4.");
+            }
+            SqlParser.Statement s2 = new SqlParser.Statement();
+            s2.kind = SqlParser.StmtKind.QUERY;
+            s2.query = q;
+            String text = execFmt.renderStatementText(s2, 0, null, null);
+            SqlParser p = new SqlParser(SqlTokenizer.tokenize(text));
+            List<SqlParser.Statement> sts = p.parseStatements();
+            if (p.hasErrors() || sts.size() != 1 || sts.get(0).query == null) {
+                return null;
+            }
+            return text;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     // --- 안 쓰이는 LEFT JOIN 빼기 ---
@@ -641,6 +714,25 @@ public class SqlLineage {
         return sb.toString();
     }
 
+
+    /** SELECT X.* 의 축약 때 X (executableSlice 호출 동안만) */
+    private String starQual;
+
+    /** X.* 형태 항목이면 X, 아니면 null */
+    private static String starQualifier(SqlParser.Item it) {
+        if (it.alias != null || it.expr.parts.size() != 3) {
+            return null;
+        }
+        for (Object o : it.expr.parts) {
+            if (!(o instanceof SqlParser.TokNode)) {
+                return null;
+            }
+        }
+        SqlTokenizer.Token a = ((SqlParser.TokNode) it.expr.parts.get(0)).tok;
+        SqlTokenizer.Token d = ((SqlParser.TokNode) it.expr.parts.get(1)).tok;
+        SqlTokenizer.Token c = ((SqlParser.TokNode) it.expr.parts.get(2)).tok;
+        return a.type == SqlTokenizer.Type.WORD && d.text.equals(".") && c.text.equals("*") ? a.text : null;
+    }
 
     private static boolean isBareStar(SqlParser.Item it) {
         return it.alias == null && it.expr.parts.size() == 1 && it.expr.parts.get(0) instanceof SqlParser.TokNode
@@ -1533,7 +1625,8 @@ public class SqlLineage {
             locs.add(c[0]);
         }
         for (String[] c : conds) {
-            String prefix = locs.size() > 1 ? c[0] + " " : "";
+            // 위치가 한 곳뿐이면 붙이지 않는다(요구사항 예시 2). 단 스칼라 서브쿼리 안 조건은 바깥 조건으로 오해하지 않게 붙인다
+            String prefix = locs.size() > 1 || c[0].indexOf(" / \uC11C\uBE0C\uCFFC\uB9AC ") >= 0 ? c[0] + " " : "";
             t.conditions.add("- " + prefix + c[1] + c[2]);
         }
         // 발췌: 값이 가공되거나 조건이 있는 블록
@@ -1611,6 +1704,26 @@ public class SqlLineage {
 
     /** [위치, 조건 텍스트, 설명] 목록에 이 블록의 조건을 추가 */
     private void collectConditions(Visit v, List<String[]> out) {
+        int from = out.size();
+        collectConditions0(v, out);
+        if (v.location != null && v.location.indexOf(" / \uC11C\uBE0C\uCFFC\uB9AC ") >= 0) {
+            // 스칼라 서브쿼리 안의 조인·WHERE 조건은 바깥 행을 거르지 않는다. 맞는 행이 없으면 값이 NULL 이 될 뿐이다.
+            for (int i = from; i < out.size(); i++) {
+                String[] c = out.get(i);
+                boolean join = c[2].startsWith("\n");
+                boolean where = c[1].startsWith("WHERE ");
+                if (where && c[1].toUpperCase(Locale.ROOT).indexOf("ROWNUM") >= 0) {
+                    c[2] = " \u2192 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uD589 \uC911 \uD55C \uAC74\uB9CC \uAC12\uC73C\uB85C \uC501\uB2C8\uB2E4(\uBC14\uAE65 \uCFFC\uB9AC\uC758 \uD589 \uC218\uB294 \uADF8\uB300\uB85C).";
+                } else if (join || where) {
+                    c[2] = (join ? "\n  \u2192 " : " \u2192 ")
+                            + "\uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC \uC548 \uC870\uAC74\uC774\uB77C \uBC14\uAE65 \uCFFC\uB9AC\uC758 \uD589 \uC218\uB294 \uBC14\uB00C\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. "
+                            + "\uB9DE\uB294 \uD589\uC774 \uC5C6\uC73C\uBA74 \uC774 \uAC12\uC740 NULL \uC774 \uB429\uB2C8\uB2E4.";
+                }
+            }
+        }
+    }
+
+    private void collectConditions0(Visit v, List<String[]> out) {
         SqlParser.SelectBlock b = v.block;
         SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
         Map<String, String> innerBy = new LinkedHashMap<String, String>();

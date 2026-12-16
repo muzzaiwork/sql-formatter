@@ -140,6 +140,14 @@ public class MainTest {
         check("\ubcf5\uc0ac \ud310\uc815: \ub418\ub3cc\ub824 \uac19\uc544\uc9d0", SqlFormatterGui.copyState(outY, runY, new String(runY.toCharArray())) == SqlFormatterGui.COPY_OK);
         check("\ubcf5\uc0ac \ud310\uc815: \ubcc0\ud658 \uc804", SqlFormatterGui.copyState("", null, runY) == SqlFormatterGui.COPY_EMPTY
                 && SqlFormatterGui.copyState(outY, null, runY) == SqlFormatterGui.COPY_OK);
+        // UX: 오류가 있어 결과 칸이 원문이면 복사하지 않고, 칸 제목도 '원문' 으로
+        check("\uBCF5\uC0AC \uD310\uC815: \uC624\uB958 \uC788\uC74C", SqlFormatterGui.copyState(runY, runY, runY, true) == SqlFormatterGui.COPY_ERROR);
+        check("\uBCF5\uC0AC \uD310\uC815: \uC624\uB958\uC5EC\uB3C4 \uC785\uB825 \uBC14\uB00C\uBA74 \uBE48 \uACB0\uACFC \uC6B0\uC120", SqlFormatterGui.copyState("", runY, runY, true) == SqlFormatterGui.COPY_EMPTY);
+        check("\uBCF5\uC0AC \uD310\uC815: \uAC80\uC99D \uC2E4\uD328(\uC6D0\uBCF8 \uC720\uC9C0)\uB294 \uBCF5\uC0AC", SqlFormatterGui.copyState(outY, runY, runY, false) == SqlFormatterGui.COPY_OK);
+        check("\uACB0\uACFC \uCE78 \uC81C\uBAA9: \uC815\uC0C1", SqlFormatterGui.resultTitle(false, true).equals(SqlFormatterGui.RES_TITLE));
+        check("\uACB0\uACFC \uCE78 \uC81C\uBAA9: \uC624\uB958", SqlFormatterGui.resultTitle(true, false).equals(SqlFormatterGui.RES_TITLE_ERROR)
+                && SqlFormatterGui.resultTitle(true, true).equals(SqlFormatterGui.RES_TITLE_ERROR));
+        check("\uACB0\uACFC \uCE78 \uC81C\uBAA9: \uAC80\uC99D \uC2E4\uD328", SqlFormatterGui.resultTitle(false, false).equals(SqlFormatterGui.RES_TITLE_ORIGINAL));
 
         // C10 \uC785\uB825 \uCE78 \uB418\uB3CC\uB9AC\uAE30: \uC0C9\uCE60\uC740 \uAE30\uB85D\uD558\uC9C0 \uC54A\uACE0 \uAE00\uC790\uB9CC, [\uBD99\uC5EC\uB123\uAE30] \uC804\uCCB4 \uAD50\uCCB4\uB294 \uD55C \uBB36\uC74C
         try {
@@ -182,6 +190,66 @@ public class MainTest {
         } catch (Exception ue) {
             check("\uB418\uB3CC\uB9AC\uAE30 \uC608\uC678: " + ue, false);
         }
+
+        // [점검 1] 식별자에 붙은 $param$ 은 대소문자 원문 유지, 뒤에 붙은 글자와 사이에 공백이 끼지 않음
+        rep = SqlFormatterMain.process("<select id=\"d1\">select a.amt_$mm$ amt from tb_$yyyy$_hist a, $t2$_hist b where a.k = b.k and v = $v$</select>",
+                null, null, false);
+        check("$param$ 원문 유지", rep.verified && rep.formatted.contains("A.AMT_$mm$ AMT") && rep.formatted.contains("TB_$yyyy$_HIST A")
+                && rep.formatted.contains("$t2$_HIST B") && rep.formatted.contains("V   = $v$"));
+        check("V$SESSION 은 그대로 대문자", SqlFormatterMain.process("select sid from v$session", null, null, false).formatted.contains("FROM V$SESSION"));
+
+        // [점검 2] MyBatis 형 #{x}·${x} 는 바인드 변수로 원문 유지, 닫는 } 가 없으면 오류
+        rep = SqlFormatterMain.process("select a from tb_${yy}_hist where x = #{userId} and y = #{b, jdbcType=VARCHAR} and z = ${col}", null, null, false);
+        check("#{x} 원문 유지", rep.verified && rep.formatted.contains("FROM TB_${yy}_HIST") && rep.formatted.contains("WHERE X = #{userId}")
+                && rep.formatted.contains("#{b, jdbcType=VARCHAR}") && rep.formatted.contains("Z = ${col}"));
+        rep = SqlFormatterMain.process("select a from t where x = #{userId", null, null, false);
+        check("#{ 닫힘 없음 오류", rep.formatted == null || rep.log.contains("#{...") );
+
+        // [점검 3] SELECT X.* 로 전달되는 추적은 (...) 대신 실행 가능한 문장 전체
+        java.util.List<String> tc = new ArrayList<String>();
+        tc.add("nm");
+        rep = SqlFormatterMain.process("select x.* from (select id, nm from cust) x for update", null, tc, false);
+        String exq2 = rep.traceExtracts.isEmpty() ? "" : rep.traceExtracts.get(0);
+        check("X.* 추적 축약: X.NM 만 꺼냄", exq2.contains("SELECT X.NM\n  FROM (SELECT NM\n          FROM CUST) X\n")
+                && !exq2.contains("(...)") && exq2.contains("-- FOR UPDATE") && !exq2.contains("FOR UPDATE\n"));
+        rep = SqlFormatterMain.process("select x.*, y.amt from (select id, nm from cust) x, ord y where x.id = y.id", null, tc, false);
+        exq2 = rep.traceExtracts.isEmpty() ? "" : rep.traceExtracts.get(0);
+        check("X.* 와 다른 항목: 문장 전체 그대로", exq2.contains("SELECT X.*\n     , Y.AMT\n  FROM (SELECT ID\n             , NM\n          FROM CUST) X\n")
+                && !exq2.contains("(...)") && exq2.contains("-- SELECT * "));
+
+        // [점검 4] iBatis CDATA + 명세: 문장 전체 정렬 유지, 설명은 CDATA 밖 줄 끝
+        TableSpec cspec = TableSpec.fromString("CUST,,고객\nCUST,ID,아이디\nCUST,NM,이름\nCUST,REG_DT,등록일\n");
+        rep = SqlFormatterMain.process("<select id=\"q6\">\n  select a.id\n  <isNotNull property=\"w\" prepend=\",\">a.nm</isNotNull>\n  from cust a\n  where 1=1\n"
+                + "  <isNotNull property=\"dt\" prepend=\"and\"><![CDATA[ a.reg_dt <= #dt# ]]></isNotNull>\n</select>", cspec, null, false);
+        check("CDATA+명세 문맥 정렬", rep.verified && rep.formatted.contains("    SELECT A.ID  -- 아이디\n         <isNotNull property=\"w\" prepend=\",\">\n             A.NM  -- 이름\n")
+                && rep.formatted.contains("           <![CDATA[ A.REG_DT <= #dt# ]]>  -- 등록일\n"));
+        rep = SqlFormatterMain.process("<select id=\"o1\">\n  select a.id from cust a where a.st = 'Y' and <![CDATA[ a.reg_dt <= #dt# ]]> and a.nm = #nm#\n</select>", cspec, null, false);
+        check("한 줄 CDATA+명세 문맥 정렬", rep.verified && rep.formatted.contains("       AND <![CDATA[ A.REG_DT <= #dt# ]]>  -- 등록일\n       AND A.NM     = #nm#   -- 이름\n"));
+
+        // [우선순위 1] 문장 끝 include 는 따로 줄, 줄 중간 include 는 그대로
+        rep = SqlFormatterMain.process("<select id=\"p\">\nselect acct_no from tb_acct where st = 'Y'\norder by acct_no\n<include refid=\"pagingTail\"/>\n</select>", null, null, false);
+        check("문장 끝 include 따로 줄", rep.verified && rep.formatted.contains("     ORDER BY ACCT_NO\n     <include refid=\"pagingTail\"/>\n"));
+
+        // [우선순위 2] 스칼라 서브쿼리 안 조건은 행을 거르지 않는다고 설명
+        java.util.List<String> tm = new ArrayList<String>();
+        tm.add("max_amt");
+        rep = SqlFormatterMain.process("select a.id, (select max(b.amt) from ord b where b.id = a.id) max_amt from cust a", null, tm, false);
+        String tr = rep.traces.isEmpty() ? "" : rep.traces.get(0);
+        check("스칼라 서브쿼리 조건 설명", tr.contains("- [메인 쿼리 / 서브쿼리 1] WHERE B.ID = A.ID → 스칼라 서브쿼리 안 조건이라 바깥 쿼리의 행 수는 바뀌지 않습니다.")
+                && !tr.contains("짝이 맞는 행만"));
+
+        // [우선순위 3] iBatis 에서 명세 설명의 & < > 는 엔티티로, 일반 SQL 은 그대로
+        TableSpec aspec = TableSpec.fromString("CUST,,고객<VIP>\nCUST,NM,R&D 이름\n");
+        rep = SqlFormatterMain.process("<select id=\"o\">select a.nm from cust a where a.st = 'Y'</select>", aspec, null, false);
+        check("iBatis 명세 & < 엔티티", rep.verified && rep.formatted.contains("A.NM  -- R&amp;D 이름") && rep.formatted.contains("-- 고객&lt;VIP&gt;"));
+        rep = SqlFormatterMain.process("select a.nm from cust a", aspec, null, false);
+        check("일반 SQL 명세 & 그대로", rep.verified && rep.formatted.contains("A.NM  -- R&D 이름") && rep.formatted.contains("-- 고객<VIP>"));
+
+        // [우선순위 4, C12] iBatis 태그가 있어도 WITH 블록 사이·UNION 앞뒤 빈 줄 유지, 닫는 태그는 빈 줄 위
+        rep = SqlFormatterMain.process("<select id=\"u\">\nwith t as (select id from cust where 1=1 <isNotEmpty property=\"x\" prepend=\"and\">x = #x#</isNotEmpty>), u as (select id from ord)\n"
+                + "select t.id from t, u where t.id = u.id <isNotEmpty property=\"y\" prepend=\"and\">t.y = #y#</isNotEmpty>\nunion all\nselect id from z\n</select>", null, null, false);
+        check("C12 WITH·UNION 빈 줄", rep.verified && rep.formatted.contains("    ),\n\n    U AS (") && rep.formatted.contains("    )\n\n    SELECT T.ID")
+                && rep.formatted.contains("       </isNotEmpty>\n\n    UNION ALL\n\n    SELECT ID\n"));
 
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {

@@ -94,6 +94,28 @@ public class ParserTest {
         expectNoError("select nvl(a.dt, date '2020-01-01'), a.dt + interval '1' day, nvl(a.nm, n'x') from t a");
         expectNoError("select nvl($col$ 'x') from t");
 
+        // [점검 7] 집합 연산 블록끼리 SELECT 항목 수가 다르면 오류 (ORA-01789), * 가 있으면 비교 안 함
+        expectError("select a from t union select a, b from u", 1, 17, "항목 수가 다릅니다(1개 / 2개)");
+        expectError("select a, b from t union all select 1, 2 from dual minus select x from v", 1, 52, "MINUS");
+        expectError("select a from t union (select b from u union select c, d from w)", 1, 40, "UNION");
+        expectNoError("select a, b from t union select c, d from u");
+        expectNoError("select * from t union select a, b from u");
+        expectNoError("select a, b from t union all select x.*, 1 from x");
+        expectNoError("select a * b, c from t union select 1, 2 from dual");
+
+        // [C14] 조건 사이 AND/OR 누락, 비교 연산자 누락 감지 (오탐 방지 포함)
+        expectError("select a from t where a = 1 b = 2", 1, 29, "AND/OR \uAC00 \uBE60\uC9C4");
+        expectError("select a from t a, u b where a.k = b.k(+) and a.use_yn = 'Y' a.del_yn = 'N'", 1, 62, "'A' \uC55E\uC5D0 AND");
+        expectError("select a from t1 join t2 on t1.a = t2.a t1.b = t2.b", 1, 41, "AND/OR");
+        expectError("select a from t where a is not null b = 1", 1, 37, "AND/OR");
+        expectError("select a from t where a = 1 and b 2", 1, 35, "\uBE44\uAD50 \uC5F0\uC0B0\uC790\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4");
+        expectError("select a from t group by a having count(*) > 1 sum(x) > 2", 1, 48, "AND/OR");
+        expectNoError("select a from t where a is not null and b like 'x\\_%' escape '\\' and c between 1 and 2");
+        expectNoError("select a from t where exists (select 1 from u) and regexp_like(a, '^x') and not (a = 1 or b = 2)");
+        expectNoError("select a from t where a = date '2020-01-01' and b > sysdate - interval '1' day and c = any (1, 2)");
+        expectNoError("select a from t where (a, b) in ((1, 2)) and case when a = 1 then 1 else 0 end = 1 and a.x(+) = 1");
+        expectNoError("select a from t where a not in (1) and b not like 'x' and c is null and d = - 1 and e = $f$");
+
         System.out.println("ParserTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

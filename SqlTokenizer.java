@@ -71,7 +71,10 @@ public class SqlTokenizer {
 
         /** 출력용 텍스트: WORD/NUMBER 는 대문자, 나머지는 원문 그대로 */
         public String display() {
-            if (type == Type.WORD || type == Type.NUMBER) {
+            if (type == Type.WORD) {
+                return upperKeepBinds(text);
+            }
+            if (type == Type.NUMBER) {
                 return text.toUpperCase(Locale.ROOT);
             }
             return text;
@@ -101,6 +104,34 @@ public class SqlTokenizer {
         public String toString() {
             return type + "[" + text + "]@" + line + ":" + col;
         }
+    }
+
+    /**
+     * 식별자를 대문자로 바꾸되, 식별자에 붙은 iBatis 바인드 구간($param$, #param#)은 원문 그대로 둔다.
+     * 예: amt_$mm$ → AMT_$mm$, tb_$yyyy$_hist → TB_$yyyy$_HIST (iBatis 프로퍼티 이름은 대소문자를 구분)
+     * V$SESSION 처럼 짝이 없는 $ 는 일반 글자로 보고 대문자화한다.
+     */
+    static String upperKeepBinds(String text) {
+        if (text.indexOf('$') < 0 && text.indexOf('#') < 0) {
+            return text.toUpperCase(Locale.ROOT);
+        }
+        StringBuilder sb = new StringBuilder(text.length());
+        int i = 0;
+        while (i < text.length()) {
+            char ch = text.charAt(i);
+            if (ch == '$' || ch == '#') {
+                boolean brace = i + 1 < text.length() && text.charAt(i + 1) == '{';
+                int close = brace ? text.indexOf('}', i + 2) : text.indexOf(ch, i + 1);
+                if (close > i + 1) {
+                    sb.append(text, i, close + 1); // 바인드 구간은 원문 그대로
+                    i = close + 1;
+                    continue;
+                }
+            }
+            sb.append(Character.toUpperCase(ch));
+            i++;
+        }
+        return sb.toString();
     }
 
     /** 오류/경고 정보 (위치 + 원인) */
@@ -181,6 +212,8 @@ public class SqlTokenizer {
                 readNumber(sl, sc, start);
             } else if (isIdentStart(c)) {
                 readWord(sl, sc, start);
+            } else if ((c == '#' || c == '$') && peek(1) == '{') {
+                readBraceBind(sl, sc, start, c);
             } else if (c == '#' || c == '$') {
                 readIbatisBind(sl, sc, start, c);
             } else if (c == ':' && (Character.isLetterOrDigit(peek(1)) || peek(1) == '_')) {
@@ -338,10 +371,63 @@ public class SqlTokenizer {
 
     private void readWord(int sl, int sc, int start) {
         advance(1);
+        readWordTail();
+        add(Type.WORD, start, sl, sc);
+    }
+
+    /** 식별자 나머지 글자를 읽는다. 식별자에 붙은 ${...}·#{...} 구간도 포함한다. */
+    private void readWordTail() {
         while (pos < src.length() && isIdentPart(src.charAt(pos))) {
+            char ch = src.charAt(pos);
+            if ((ch == '$' || ch == '#') && peek(1) == '{') {
+                // tb_${yyyy}_hist 처럼 식별자에 붙은 MyBatis 치환 구간은 } 까지 식별자에 포함한다.
+                int close = braceClose(pos + 2);
+                if (close < 0) {
+                    break;
+                }
+                advance(close + 1 - pos);
+                continue;
+            }
             advance(1);
         }
-        add(Type.WORD, start, sl, sc);
+    }
+
+    /**
+     * $tbl$_hist, ${tbl}_hist 처럼 $ 치환 바로 뒤에 식별자 글자가 붙어 있으면 전체를 식별자 하나로 읽는다.
+     * (따로 나누면 정렬할 때 사이에 공백이 들어가 이름이 달라진다)
+     */
+    private void addBindOrWord(char mark, int start, int sl, int sc) {
+        if (mark == '$' && pos < src.length() && isIdentPart(src.charAt(pos))) {
+            readWordTail();
+            add(Type.WORD, start, sl, sc);
+        } else {
+            add(Type.BIND, start, sl, sc);
+        }
+    }
+
+    /**
+     * #{param}, ${param}, #{param, jdbcType=VARCHAR} (MyBatis 형식). 닫는 } 까지 하나의 바인드 변수로 원문 그대로 둔다.
+     * 닫는 } 가 없으면(같은 줄 안) 오류로 알리고 { 앞 기호만 토큰으로 만든다.
+     */
+    private void readBraceBind(int sl, int sc, int start, char mark) {
+        int p = braceClose(pos + 2);
+        if (p > 0) {
+            advance(p + 1 - pos);
+            addBindOrWord(mark, start, sl, sc);
+        } else {
+            issues.add(new Issue(sl, sc, "\uBC14\uC778\uB4DC \uBCC0\uC218 '" + mark + "{...' \uC758 \uB2EB\uB294 } \uAC00 \uC5C6\uC2B5\uB2C8\uB2E4. (\uC608: " + mark + "{name})", false));
+            advance(1);
+            add(Type.OTHER, start, sl, sc);
+        }
+    }
+
+    /** from 위치부터 같은 줄 안의 닫는 } 위치. 없거나 내용이 비면 -1 */
+    private int braceClose(int from) {
+        int p = from;
+        while (p < src.length() && src.charAt(p) != '}' && src.charAt(p) != '\n' && src.charAt(p) != '\r') {
+            p++;
+        }
+        return p < src.length() && src.charAt(p) == '}' && p > from ? p : -1;
     }
 
     /** #param#, #param:VARCHAR#, #list[]#, $param$ (iBatis). 짝이 없으면 일반 기호로 처리 */
@@ -368,7 +454,7 @@ public class SqlTokenizer {
         }
         if (p > pos + 1 && p < src.length() && src.charAt(p) == mark) {
             advance(p + 1 - pos);
-            add(Type.BIND, start, sl, sc);
+            addBindOrWord(mark, start, sl, sc);
         } else {
             char nx = pos + 1 < src.length() ? src.charAt(pos + 1) : ' ';
             if (Character.isLetter(nx) || nx == '_') {

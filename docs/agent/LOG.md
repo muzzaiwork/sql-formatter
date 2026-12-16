@@ -199,3 +199,41 @@
 - Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요? (푸시까지 하면 🧑‍💻 개발 담당이 origin 에 올려요)
   A 👤: 커밋 + 푸시
 - 결과: 커밋 + 푸시
+
+## 2026-12-17 기능 점검 1~4번 수정 (프로젝트 스레드 "기능 오류와 이상한 동작 정리")
+- 점검 보고: `/mnt/project-files/reviews/functional-issues-2026-12-16.md` (새 문제 16건)
+  A 👤: 1,2,3,4 수정하고 before after를 보여줘. 예시들며
+- 🧑‍💻 개발: 구현·검증 완료. `bash build.sh` 10종 통과(MainTest 28→36, 나머지 기대값 변경 없음), `javac --release 8` 컴파일 확인
+  - 1 SqlTokenizer `upperKeepBinds`: 식별자에 붙은 `$param$` 은 대소문자 원문 유지, `addBindOrWord`: `$tbl$_hist` 를 한 식별자로(사이 공백 방지)
+  - 2 SqlTokenizer `readBraceBind`·`braceClose`: `#{x}`·`${x}`(같은 줄 닫는 `}` 까지)를 바인드 변수로 원문 유지, 닫힘 없으면 오류
+  - 3 SqlLineage: 최종 `SELECT X.*` 한 항목이면 `X.컬럼` 으로 축약, 그래도 못 만들면 `executableWhole` — `(...)` 발췌 대신 실행 가능한 문장 전체 + 이유 한 줄
+  - 4 IbatisFormatter `cdataCloseBeforeAnno`: 명세 설명이 CDATA 닫는 표식 앞에 붙지 않게 옮김 → 문장 전체 정렬 유지
+- Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요?
+  A 👤: 커밋 + 푸시
+- 결과: 커밋 + 푸시
+
+## 2026-12-17 기능 점검 7번 — UNION 블록 컬럼 수 불일치 감지
+  A 👤: 7번 수정하고 남은 것들중 우선순위가 높은거 5개만 추려줘
+- 🧑‍💻 개발: SqlParser `checkSetOpColumns`·`branchColumns` — 집합 연산 갈래의 SELECT 항목 수가 다르면 연산자 위치에 오류(`*`·`X.*` 가 있으면 비교 안 함, 괄호 갈래는 첫 블록 기준). ParserTest +7(45→52), `bash build.sh` 10종 통과. 기존 샘플·재현 쿼리 중 새로 오류가 나는 것 없음(재현 쿼리만)
+- Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요?
+  A 👤: 커밋 + 푸시
+- 결과: 커밋 + 푸시
+
+## 2026-12-17 우선순위 5개 (include·스칼라 설명·명세 & <·C12·C14)
+  A 👤: 5개 다하고 다음 5개도알려줘
+- 🧑‍💻 개발: 구현·검증 완료. `bash build.sh` 10종 통과(ParserTest 52→63, MainTest 36→41, 다른 기대값 변경 없음), `javac --release 8` 확인
+  - IbatisFormatter `restoreTags`: 문장 끝 include 는 앞 줄에 붙이지 않음 / 정렬이 넣은 빈 줄(WITH·UNION) 유지, 빈 줄 뒤 닫는 태그는 빈 줄 위로 (C12)
+  - SqlLineage `collectConditions`: 스칼라 서브쿼리 안 조인·WHERE 는 "행 수 그대로, 없으면 NULL", ROWNUM 은 "한 건만", 위치 표시
+  - SqlFormatter `ann`·`XML_ESCAPE_ANNO`: iBatis 정렬 중 명세 설명 & < > → 엔티티
+  - SqlParser `checkMissingConnector` (C14): AND/OR 누락·비교 연산자 누락 감지. $치환$·CASE·괄호·IS NOT NULL·ESCAPE·INTERVAL 등 오탐 방지. FuzzTest 포매팅 건수 895→794(무작위 입력이 오류로 더 잡힘, 검증 실패 0)
+- Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요?
+  A 👤: 커밋 + 푸시
+
+## 2026-12-17 사이클 11 — GUI UX 점검 2·4·5·6·9 (명세 자동 저장, 오류 시 결과 칸·탭, Ctrl+Enter, 문서)
+- 🎨 UX: 실제 창 캡처로 점검해 9건 보고 (높음 2, 중간 5, 낮음 2).
+- Q → 👤: *확인 ①* 무엇을 할까요?
+  A 👤: 2,4,5,6,9
+- Q → 👤: *확인 ②* 이 모양으로 진행할까요? (정렬 결과는 바뀌지 않음)
+  A 👤: 이대로 진행
+- 🧑‍💻 개발: 명세는 바뀔 때마다 0.5초 뒤 저장(임시 파일 → 바꿔치기, 실패 시 상태 줄 주황 안내, 불러오기 실패 시 자동 저장 끔). 오류 시 결과 칸 제목 `원문 (오류가 있어 정렬하지 않음)`, [결과 복사] 막음, 로그 탭 자동 선택. Ctrl+Enter 창 전체, 추적 칸 Enter 로 변환. GUI_GUIDE 2·4·7·8장 정리. `bash build.sh` 10종 통과 (MainTest 28→34, SpecEditorTest 32→33).
+- 결과: 커밋 + 푸시
