@@ -102,6 +102,119 @@ public class SpecEditor {
     private ColModel colModel;
     private JLabel colTitle;
     private JLabel status;
+    private javax.swing.JTextField searchField;
+    private javax.swing.table.TableRowSorter<TblModel> tblSorter;
+    private javax.swing.table.TableRowSorter<ColModel> colSorter;
+    /** 지금 검색어(대문자로 나눈 낱말들). 비어 있으면 모두 보인다 */
+    private String[] terms = new String[0];
+
+    // ---- 검색: 낱말을 모두 포함하면 일치 (대소문자 무시, 공백으로 나눈 낱말은 AND)
+
+    static String[] searchTerms(String q) {
+        String t = q == null ? "" : q.trim().toUpperCase(Locale.ROOT);
+        return t.isEmpty() ? new String[0] : t.split("\\s+");
+    }
+
+    static boolean containsAll(String text, String[] terms) {
+        for (String w : terms) {
+            if (text.indexOf(w) < 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 테이블 자체 글자(스키마.이름, 설명) */
+    static String ownText(Tbl t) {
+        return (t.fullName() + " " + t.desc).toUpperCase(Locale.ROOT);
+    }
+
+    static String colText(String[] c) {
+        return (c[0] + " " + c[1]).toUpperCase(Locale.ROOT);
+    }
+
+    /** 테이블이 보이는지: 테이블 글자 + 어느 한 컬럼 글자에 낱말이 모두 있으면 */
+    static boolean tableMatches(Tbl t, String[] terms) {
+        if (terms.length == 0) {
+            return true;
+        }
+        String own = ownText(t);
+        if (containsAll(own, terms)) {
+            return true;
+        }
+        for (String[] c : t.cols) {
+            if (containsAll(own + " " + colText(c), terms)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 컬럼이 보이는지: 테이블 글자만으로 일치하면 모든 컬럼, 아니면 낱말이 걸린 컬럼만 */
+    static boolean colMatches(Tbl t, String[] c, String[] terms) {
+        if (terms.length == 0) {
+            return true;
+        }
+        String own = ownText(t);
+        return containsAll(own, terms) || containsAll(own + " " + colText(c), terms);
+    }
+
+    /** 검색 결과 수: [테이블 수, 일치 컬럼 수] (테이블 이름·설명으로 일치한 테이블의 컬럼은 세지 않는다) */
+    static int[] searchCounts(List<Tbl> tables, String[] terms) {
+        int nt = 0, nc = 0;
+        for (Tbl t : tables) {
+            if (!tableMatches(t, terms)) {
+                continue;
+            }
+            nt++;
+            if (containsAll(ownText(t), terms)) {
+                continue;
+            }
+            for (String[] c : t.cols) {
+                if (colMatches(t, c, terms)) {
+                    nc++;
+                }
+            }
+        }
+        return new int[]{nt, nc};
+    }
+
+    private void applySearch() {
+        if (searchField == null) {
+            return;
+        }
+        stopEdits();
+        Tbl keep = selectedTable();
+        terms = searchTerms(searchField.getText());
+        tblModel.fireTableDataChanged();
+        int vr = keep == null ? -1 : tblTable.convertRowIndexToView(tables.indexOf(keep));
+        if (vr < 0 && tblTable.getRowCount() > 0) {
+            vr = 0;
+        }
+        if (vr >= 0) {
+            tblTable.getSelectionModel().setSelectionInterval(vr, vr);
+            tblTable.scrollRectToVisible(tblTable.getCellRect(vr, 0, true));
+        }
+        colModel.fireTableDataChanged();
+        refreshColTitle();
+        if (terms.length == 0) {
+            status.setText(" ");
+        } else {
+            int[] n = searchCounts(tables, terms);
+            status.setText("\uac80\uc0c9 \"" + searchField.getText().trim() + "\": \ud14c\uc774\ube14 " + n[0] + "\uac1c"
+                    + (n[1] > 0 ? ", \uceec\ub7fc " + n[1] + "\uac1c" : "") + " \uc77c\uce58 (Esc \ub85c \uac80\uc0c9 \uc9c0\uc6b0\uae30)");
+        }
+    }
+
+    /** 검색 중이면 지운다 (새로 추가한 줄이 걸러져 안 보이는 일을 막는다) */
+    private void clearSearch() {
+        if (searchField != null && !searchField.getText().isEmpty()) {
+            searchField.setText("");
+            terms = new String[0];
+            tblModel.fireTableDataChanged();
+            colModel.fireTableDataChanged();
+        }
+    }
 
     public SpecEditor(Window owner, JTextComponent sqlSource) {
         this.owner = owner;
@@ -878,6 +991,10 @@ public class SpecEditor {
             return null;
         }
         int r = tblTable.getSelectedRow();
+        if (r < 0 || r >= tblTable.getRowCount()) {
+            return null;
+        }
+        r = tblTable.convertRowIndexToModel(r);
         return r >= 0 && r < tables.size() ? tables.get(r) : null;
     }
 
@@ -994,6 +1111,10 @@ public class SpecEditor {
         tblModel.fireTableDataChanged();
         if (keepSelected != null) {
             int i = tables.indexOf(keepSelected);
+            if (i >= 0 && tblTable.convertRowIndexToView(i) < 0) {
+                clearSearch();
+            }
+            i = i < 0 ? -1 : tblTable.convertRowIndexToView(i);
             if (i >= 0) {
                 tblTable.getSelectionModel().setSelectionInterval(i, i);
             }
@@ -1007,7 +1128,9 @@ public class SpecEditor {
         Tbl t = selectedTable();
         if (colTitle != null) {
             colTitle.setText("\u2461 " + (t == null ? "\u2190 \uc67c\ucabd\uc5d0\uc11c \ud14c\uc774\ube14\uc744 \uc120\ud0dd\ud558\uc138\uc694"
-                    : t.name + (t.desc.isEmpty() ? "" : " (" + t.desc + ")") + " \uc758 \uceec\ub7fc " + t.cols.size() + "\uac1c"));
+                    : t.name + (t.desc.isEmpty() ? "" : " (" + t.desc + ")") + " \uc758 \uceec\ub7fc " + t.cols.size() + "\uac1c"
+                    + (terms.length > 0 && colTable != null && colTable.getRowCount() < t.cols.size()
+                            ? " \uc911 \uac80\uc0c9 \uc77c\uce58 " + colTable.getRowCount() + "\uac1c" : "")));
         }
     }
 
@@ -1033,11 +1156,74 @@ public class SpecEditor {
                 + "\uc5d1\uc140\u00b7\uba85\uc138\uc11c\uc5d0\uc11c <b>\uc5ec\ub7ec \uc904\uc744 \ubcf5\uc0ac\ud574 Ctrl+V</b> \ud558\uba74 \ud55c \ubc88\uc5d0 \ub4e4\uc5b4\uac11\ub2c8\ub2e4. "
                 + "\ub0b4\uc6a9\uc740 \ud504\ub85c\uadf8\ub7a8\uc744 \ub2eb\uc544\ub3c4 \uc720\uc9c0\ub429\ub2c8\ub2e4.</html>");
         tip.setBorder(BorderFactory.createEmptyBorder(6, 8, 0, 8));
-        dlg.add(tip, BorderLayout.NORTH);
+        JPanel north = new JPanel(new BorderLayout(4, 4));
+        north.add(tip, BorderLayout.NORTH);
+        JPanel find = new JPanel(new BorderLayout(6, 0));
+        find.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+        find.add(new JLabel("\uac80\uc0c9(Ctrl+F):"), BorderLayout.WEST);
+        searchField = new javax.swing.JTextField();
+        searchField.setToolTipText("\ud14c\uc774\ube14\uba85\u00b7\uc2a4\ud0a4\ub9c8\u00b7\ud14c\uc774\ube14 \uc124\uba85\u00b7\uceec\ub7fc\uba85\u00b7\uceec\ub7fc \uc124\uba85\uc5d0\uc11c \ucc3e\uc2b5\ub2c8\ub2e4. \ub0b1\ub9d0\uc744 \ub744\uc5b4 \uc4f0\uba74 \ubaa8\ub450 \ud3ec\ud568\ud55c \uac83\ub9cc (\uc608: CTMT \uacc4\uc88c\ubc88\ud638)");
+        find.add(searchField, BorderLayout.CENTER);
+        JLabel findHint = new JLabel("\ud14c\uc774\ube14\u00b7\uceec\ub7fc\u00b7\uc124\uba85 \uc5b4\ub514\ub4e0 \ucc3e\uae30, \ub744\uc5b4 \uc4f0\uba74 AND (\uc608: CTMT \uacc4\uc88c\ubc88\ud638)");
+        findHint.setForeground(java.awt.Color.GRAY);
+        find.add(findHint, BorderLayout.EAST);
+        north.add(find, BorderLayout.SOUTH);
+        dlg.add(north, BorderLayout.NORTH);
+        final javax.swing.Timer searchTimer = new javax.swing.Timer(200, new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                applySearch();
+            }
+        });
+        searchTimer.setRepeats(false);
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) {
+                searchTimer.restart();
+            }
+
+            public void removeUpdate(DocumentEvent e) {
+                searchTimer.restart();
+            }
+
+            public void changedUpdate(DocumentEvent e) {
+                searchTimer.restart();
+            }
+        });
+        searchField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "specClearFind");
+        searchField.getActionMap().put("specClearFind", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                searchField.setText("");
+                applySearch();
+            }
+        });
+        searchField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "specFindNow");
+        searchField.getActionMap().put("specFindNow", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                searchTimer.stop();
+                applySearch();
+                if (tblTable.getRowCount() > 0) {
+                    tblTable.requestFocusInWindow();
+                }
+            }
+        });
+        dlg.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_F,
+                Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()), "specFocusFind");
+        dlg.getRootPane().getActionMap().put("specFocusFind", new AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                searchField.requestFocusInWindow();
+                searchField.selectAll();
+            }
+        });
 
         // ---- 왼쪽: 테이블 목록
         tblModel = new TblModel();
         tblTable = new JTable(tblModel);
+        tblSorter = new javax.swing.table.TableRowSorter<TblModel>(tblModel);
+        tblSorter.setRowFilter(new javax.swing.RowFilter<TblModel, Integer>() {
+            public boolean include(Entry<? extends TblModel, ? extends Integer> e) {
+                return tableMatches(tables.get(e.getIdentifier()), terms);
+            }
+        });
+        tblTable.setRowSorter(tblSorter);
         tblTable.setRowHeight(22);
         tblTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         tblTable.getColumnModel().getColumn(0).setPreferredWidth(140);
@@ -1068,9 +1254,10 @@ public class SpecEditor {
                 while (findTable("NEW_TABLE" + n) != null) {
                     n++;
                 }
+                clearSearch();
                 Tbl t = getOrAddTable("NEW_TABLE" + n);
                 refreshAll(t);
-                int r = tables.indexOf(t);
+                int r = tblTable.convertRowIndexToView(tables.indexOf(t));
                 tblTable.editCellAt(r, 0);
                 tblTable.requestFocusInWindow();
             }
@@ -1103,6 +1290,14 @@ public class SpecEditor {
         // ---- 오른쪽: 선택한 테이블의 컬럼
         colModel = new ColModel();
         colTable = new JTable(colModel);
+        colSorter = new javax.swing.table.TableRowSorter<ColModel>(colModel);
+        colSorter.setRowFilter(new javax.swing.RowFilter<ColModel, Integer>() {
+            public boolean include(Entry<? extends ColModel, ? extends Integer> e) {
+                Tbl t = selectedTable();
+                return t == null || colMatches(t, t.cols.get(e.getIdentifier()), terms);
+            }
+        });
+        colTable.setRowSorter(colSorter);
         colTable.setRowHeight(22);
         colTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         colTable.getColumnModel().getColumn(0).setPreferredWidth(160);
@@ -1125,12 +1320,16 @@ public class SpecEditor {
                 while (t.findCol("NEW_COL" + n) != null) {
                     n++;
                 }
+                if (terms.length > 0) {
+                    clearSearch();
+                    refreshAll(t);
+                }
                 t.cols.add(new String[]{"NEW_COL" + n, ""});
                 colModel.fireTableDataChanged();
                 tblModel.fireTableRowsUpdated(tables.indexOf(t), tables.indexOf(t));
                 refreshColTitle();
                 changed();
-                int r = t.cols.size() - 1;
+                int r = colTable.convertRowIndexToView(t.cols.size() - 1);
                 colTable.changeSelection(r, 0, false, false);
                 colTable.editCellAt(r, 0);
                 colTable.requestFocusInWindow();
@@ -1221,9 +1420,19 @@ public class SpecEditor {
         });
     }
 
+    /** 보이는 줄 번호 → 모델 줄 번호 (오름차순) */
+    private static int[] toModel(JTable t, int[] rows) {
+        int[] m = new int[rows.length];
+        for (int i = 0; i < rows.length; i++) {
+            m[i] = t.convertRowIndexToModel(rows[i]);
+        }
+        java.util.Arrays.sort(m);
+        return m;
+    }
+
     private void deleteSelectedTables() {
         stopEdits();
-        int[] rows = tblTable.getSelectedRows();
+        int[] rows = toModel(tblTable, tblTable.getSelectedRows());
         if (rows.length == 0) {
             return;
         }
@@ -1248,7 +1457,7 @@ public class SpecEditor {
         if (t == null) {
             return;
         }
-        int[] rows = colTable.getSelectedRows();
+        int[] rows = toModel(colTable, colTable.getSelectedRows());
         for (int i = rows.length - 1; i >= 0; i--) {
             t.cols.remove(rows[i]);
         }

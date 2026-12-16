@@ -169,6 +169,24 @@ public class SpecEditorTest {
         TableSpec ss = es2.buildSpec();
         check("\uc2a4\ud0a4\ub9c8 \uc800\uc7a5/\ubcf5\uc6d0/\uba85\uc138", "BIZSB".equals(es2.findTable("TB_ACCT").schema) && ss != null
                 && "BIZSB".equals(ss.schemaOf("TB_ACCT")) && ss.schemaOf("TB_X") == null && "\uc794\uc561".equals(ss.columnDesc("TB_ACCT", "BAL")));
+        // ---- 검색: 테이블·컬럼·설명, 띄어 쓴 낱말은 AND
+        SpecEditor srch = new SpecEditor(null, null);
+        SpecEditor.Tbl srchA = srch.getOrAddTable("TB_ACCT");
+        srchA.schema = "BIZSB";
+        srchA.desc = "\uacc4\uc88c \uc6d0\uc7a5";
+        srchA.cols.add(new String[]{"ACCT_NO", "\uacc4\uc88c\ubc88\ud638"});
+        srchA.cols.add(new String[]{"BAL", "\uc794\uc561"});
+        SpecEditor.Tbl srchC = srch.getOrAddTable("TB_CUST");
+        srchC.desc = "\uace0\uac1d \uae30\ubcf8";
+        srchC.cols.add(new String[]{"CUST_NO", "\uace0\uac1d\ubc88\ud638"});
+        srchC.cols.add(new String[]{"ACCT_NO", "\ub300\ud45c\uacc4\uc88c\ubc88\ud638"});
+        int[] n1 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("\uacc4\uc88c\ubc88\ud638"));
+        int[] n2 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("cust \uacc4\uc88c"));
+        int[] n3 = SpecEditor.searchCounts(srch.tables, SpecEditor.searchTerms("bizsb"));
+        check("\uba85\uc138 \uac80\uc0c9", n1[0] == 2 && n1[1] == 2 && n2[0] == 1 && n2[1] == 1 && n3[0] == 1 && n3[1] == 0
+                && SpecEditor.colMatches(srchA, srchA.cols.get(1), SpecEditor.searchTerms("\uc6d0\uc7a5"))
+                && !SpecEditor.colMatches(srchC, srchC.cols.get(0), SpecEditor.searchTerms("\uacc4\uc88c"))
+                && SpecEditor.searchTerms("  ").length == 0);
         System.out.println("SpecEditorTest: \uc131\uacf5 " + pass + " / \uc2e4\ud328 " + fail);
         if (fail > 0) {
             System.exit(1);
