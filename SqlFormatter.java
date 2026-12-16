@@ -42,7 +42,12 @@ public class SqlFormatter {
         public boolean abbreviateInlineViews;  // 컬럼 추적 발췌용: FROM 의 인라인 뷰를 (...) 로 줄임
         /** 절 키워드 왼쪽 정렬: SELECT/FROM/WHERE/JOIN 을 왼쪽 끝에 두고 내용은 같은 열(b+7)에서 시작 */
         public boolean leftKeywords = defaultLeftKeywords;
+        /** 항목 앞뒤 주석(쉼표 뒤 블록 주석, 항목 끝 줄 주석 등)을 그 항목 위 줄로 올린다 */
+        public boolean hoistComments = defaultHoistComments;
     }
+
+    /** 새 Options 의 hoistComments 기본값 (GUI 체크박스·CLI -hoist 가 바꾼다) */
+    public static volatile boolean defaultHoistComments = false;
 
     /** 새 Options 의 leftKeywords 기본값 (GUI 체크박스·CLI -left 가 바꾼다) */
     public static volatile boolean defaultLeftKeywords = false;
@@ -357,6 +362,20 @@ public class SqlFormatter {
             }
         }
 
+        /** 지금 줄에 공백 말고 아무것도 없는지 */
+        boolean atLineStart() {
+            for (int i = sb.length() - 1; i >= 0; i--) {
+                char ch = sb.charAt(i);
+                if (ch == '\n') {
+                    return true;
+                }
+                if (ch != ' ') {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         boolean multi() {
             return needNl || sb.indexOf("\n") >= 0;
         }
@@ -415,10 +434,14 @@ public class SqlFormatter {
                 int j = i, max = 0;
                 while (j < lines.length) {
                     if (lines[j].indexOf(ANNO_MARK) < 0) {
-                        // 원래 주석이 달린 줄(/* 기존 */) 하나는 건너뛰고 앞뒤 설명 주석을 같은 열로 맞춘다
-                        if (j + 1 < lines.length && lines[j + 1].indexOf(ANNO_MARK) >= 0
-                                && (lines[j].contains("/*") || lines[j].contains("--"))) {
-                            j++;
+                        // 원래 주석이 달린 줄(/* 기존 */, 항목 위로 올린 주석 줄)은 건너뛰고 앞뒤 설명 주석을 같은 열로 맞춘다
+                        int k = j;
+                        while (k < lines.length && lines[k].indexOf(ANNO_MARK) < 0
+                                && (lines[k].contains("/*") || lines[k].contains("--"))) {
+                            k++;
+                        }
+                        if (k > j && k < lines.length && lines[k].indexOf(ANNO_MARK) >= 0) {
+                            j = k;
                             continue;
                         }
                         break;
@@ -910,6 +933,37 @@ public class SqlFormatter {
     }
 
     private void renderSelectList(Out o, SqlParser.SelectBlock blk, int b) {
+        // 주석을 항목 위 줄로: 첫 항목의 주석은 SELECT 위로 (SELECT 가 줄 첫머리일 때만)
+        int undoMark = hoistUndo.size();
+        // SELECT 앞 주석도 SELECT 와 같은 줄에 두지 않고 위 줄로 (다시 정렬해도 같은 모양)
+        List<SqlTokenizer.Token> before = new ArrayList<SqlTokenizer.Token>();
+        if (opt.hoistComments && o.atLineStart() && blk.selectTok.leadingComments != null) {
+            before = hoistItem(null, blk.selectTok, null);
+        }
+        List<List<SqlTokenizer.Token>> hoisted = new ArrayList<List<SqlTokenizer.Token>>();
+        for (int i = 0; i < blk.items.size(); i++) {
+            SqlParser.Item it = blk.items.get(i);
+            int m = hoistUndo.size();
+            List<SqlTokenizer.Token> h = hoistItem(i > 0 ? it.comma : null, firstOf(it.expr.parts),
+                    it.alias != null ? it.alias : lastOf(it.expr.parts));
+            if (i == 0 && !h.isEmpty() && (!o.atLineStart() || blk.selectTok.leadingComments != null
+                    || blk.selectTok.trailingComments != null || blk.hint != null || !blk.quantifier.isEmpty())) {
+                restoreHoisted(m);
+                h = new ArrayList<SqlTokenizer.Token>();
+            }
+            hoisted.add(h);
+        }
+        if (!hoisted.isEmpty()) {
+            before.addAll(hoisted.get(0));
+        }
+        if (!before.isEmpty()) {
+            int sc = o.col;
+            for (SqlTokenizer.Token c : before) {
+                o.tok(c.text);
+                o.lineHasComment = true;
+                o.nl(sc);
+            }
+        }
         writeToken(o, blk.selectTok, false);
         writeToken(o, blk.hint, true);
         writeTokens(o, blk.quantifier, true);
@@ -949,6 +1003,7 @@ public class SqlFormatter {
         for (int i = 0; i < items.size(); i++) {
             SqlParser.Item it = items.get(i);
             if (i > 0) {
+                writeHoisted(o, hoisted.get(i), itemCol);
                 o.cont = b + 5;
                 o.nl(b + 5);
                 writeToken(o, it.comma, false);
@@ -974,6 +1029,7 @@ public class SqlFormatter {
             }
             annotateExpr(o, it.expr);
         }
+        restoreHoisted(undoMark);
     }
 
     /** 절 키워드를 b+6 에서 끝나게 배치할 시작 열 */
@@ -983,6 +1039,85 @@ public class SqlFormatter {
         }
         int len = c.keywords.get(0).text.length();
         return Math.max(b, b + 6 - len);
+    }
+
+    // ---- 주석을 항목 위 줄로 올리기 ----
+
+    /** 떼어 낸 주석 원위치: {토큰, "L"(앞)/"T"(뒤), 주석 목록} */
+    private final List<Object[]> hoistUndo = new ArrayList<Object[]>();
+
+    /**
+     * 항목에 붙은 주석(쉼표 앞뒤, 첫 토큰 앞, 끝 토큰 뒤)을 떼어 원문 순서대로 돌려준다.
+     * iBatis 표식이 섞여 있으면 태그 위치가 바뀌므로 건드리지 않는다(빈 목록).
+     */
+    private List<SqlTokenizer.Token> hoistItem(SqlTokenizer.Token comma, SqlTokenizer.Token first, SqlTokenizer.Token last) {
+        List<SqlTokenizer.Token> out = new ArrayList<SqlTokenizer.Token>();
+        if (!opt.hoistComments) {
+            return out;
+        }
+        SqlTokenizer.Token[] owners = {comma, comma, first, last};
+        boolean[] lead = {true, false, true, false};
+        for (int k = 0; k < owners.length; k++) {
+            List<SqlTokenizer.Token> l = owners[k] == null ? null : lead[k] ? owners[k].leadingComments : owners[k].trailingComments;
+            if (l != null) {
+                for (SqlTokenizer.Token c : l) {
+                    if (isMarker(c.text) || c.type == SqlTokenizer.Type.HINT) {
+                        return out;
+                    }
+                }
+            }
+        }
+        java.util.Set<Object> seen = new java.util.HashSet<Object>();
+        for (int k = 0; k < owners.length; k++) {
+            SqlTokenizer.Token t = owners[k];
+            if (t == null) {
+                continue;
+            }
+            List<SqlTokenizer.Token> l = lead[k] ? t.leadingComments : t.trailingComments;
+            if (l == null || l.isEmpty() || !seen.add(l)) {
+                continue;
+            }
+            out.addAll(l);
+            hoistUndo.add(new Object[]{t, lead[k] ? "L" : "T", l});
+            if (lead[k]) {
+                t.leadingComments = null;
+            } else {
+                t.trailingComments = null;
+            }
+        }
+        return out;
+    }
+
+    /** hoistItem 으로 뗀 주석을 토큰에 되돌린다 (같은 AST 를 다시 그릴 수 있게) */
+    @SuppressWarnings("unchecked")
+    private void restoreHoisted(int mark) {
+        while (hoistUndo.size() > mark) {
+            Object[] u = hoistUndo.remove(hoistUndo.size() - 1);
+            SqlTokenizer.Token t = (SqlTokenizer.Token) u[0];
+            if ("L".equals(u[1])) {
+                t.leadingComments = (List<SqlTokenizer.Token>) u[2];
+            } else {
+                t.trailingComments = (List<SqlTokenizer.Token>) u[2];
+            }
+        }
+    }
+
+    /** 올린 주석을 col 열에 한 줄씩 쓴다 (다음 출력은 새 줄에서) */
+    private void writeHoisted(Out o, List<SqlTokenizer.Token> cs, int col) {
+        for (SqlTokenizer.Token c : cs) {
+            o.nl(col);
+            o.tok(c.text);
+            o.lineHasComment = true;
+        }
+    }
+
+    /** 식(항목)의 첫 토큰과 끝 토큰 */
+    private static SqlTokenizer.Token firstOf(List<SqlParser.Node> parts) {
+        return parts.isEmpty() ? null : parts.get(0).first();
+    }
+
+    private static SqlTokenizer.Token lastOf(List<SqlParser.Node> parts) {
+        return parts.isEmpty() ? null : lastTokenOf(parts.get(parts.size() - 1));
     }
 
     /** 키워드 뒤 한 칸. 왼쪽 정렬이면 내용이 b+7 에서 시작하도록 채운다 (FROM   TB_A) */
@@ -1048,6 +1183,13 @@ public class SqlFormatter {
 
     /** 쉼표 목록 (GROUP BY / ORDER BY / SET / 조각). alignEq 이면 = 위치 정렬 */
     private void renderList(Out o, List<SqlParser.Item> items, int commaCol, int b, boolean alignEq) {
+        int undoMark = hoistUndo.size();
+        List<List<SqlTokenizer.Token>> hoisted = new ArrayList<List<SqlTokenizer.Token>>();
+        for (int i = 0; i < items.size(); i++) {
+            SqlParser.Item it = items.get(i);
+            hoisted.add(i == 0 ? new ArrayList<SqlTokenizer.Token>()
+                    : hoistItem(it.comma, firstOf(it.expr.parts), it.alias != null ? it.alias : lastOf(it.expr.parts)));
+        }
         o.ensure();
         int firstCol = o.col;
         int target = -1;
@@ -1065,6 +1207,7 @@ public class SqlFormatter {
             SqlParser.Item it = items.get(i);
             if (i > 0 || it.comma != null) {
                 if (i > 0) {
+                    writeHoisted(o, hoisted.get(i), commaCol + 2);
                     o.nl(commaCol);
                 }
                 writeToken(o, it.comma, false);
@@ -1081,6 +1224,7 @@ public class SqlFormatter {
             writeToken(o, it.alias, true);
             annotateExpr(o, it.expr);
         }
+        restoreHoisted(undoMark);
     }
 
     // =====================================================================
@@ -1090,9 +1234,14 @@ public class SqlFormatter {
     private void renderFrom(Out o, SqlParser.Clause c, int b) {
         writeTokens(o, c.keywords, false);
         kwGap(o, b);
+        int undoMark = hoistUndo.size();
         for (int i = 0; i < c.from.size(); i++) {
             SqlParser.FromItem fi = c.from.get(i);
             if (i > 0) {
+                SqlTokenizer.Token sep = fi.comma != null ? fi.comma : fi.joinWords.isEmpty() ? null : fi.joinWords.get(0);
+                SqlTokenizer.Token last = fi.alias != null ? fi.alias : lastOf(fi.body.parts);
+                writeHoisted(o, hoistItem(sep, firstOf(fi.body.parts), last),
+                        fi.comma != null ? b + 7 : opt.leftKeywords ? b : b + 2);
                 if (fi.comma != null) {
                     o.nl(b + 5);
                     writeToken(o, fi.comma, false);
@@ -1129,6 +1278,7 @@ public class SqlFormatter {
                 }
             }
         }
+        restoreHoisted(undoMark);
     }
 
     // =====================================================================
@@ -1250,6 +1400,12 @@ public class SqlFormatter {
         o.ensure();
         int firstCol = o.col;
         List<Pred> preds = splitPredicates(e);
+        int undoMark = hoistUndo.size();
+        List<List<SqlTokenizer.Token>> hoisted = new ArrayList<List<SqlTokenizer.Token>>();
+        for (int i = 0; i < preds.size(); i++) {
+            Pred p = preds.get(i);
+            hoisted.add(i == 0 ? new ArrayList<SqlTokenizer.Token>() : hoistItem(p.conn, firstOf(p.parts), lastOf(p.parts)));
+        }
         // 내용 시작 열 계산
         List<Integer> cols = new ArrayList<Integer>();
         List<List<SqlParser.Node>> partsList = new ArrayList<List<SqlParser.Node>>();
@@ -1272,6 +1428,7 @@ public class SqlFormatter {
             Pred p = preds.get(i);
             if (i > 0) {
                 int cc = connLeft >= 0 ? connLeft : Math.max(0, connEnd - p.conn.text.length());
+                writeHoisted(o, hoisted.get(i), cols.get(i));
                 o.nl(cc);
                 writeToken(o, p.conn, false);
                 o.sp();
@@ -1296,6 +1453,7 @@ public class SqlFormatter {
                 }
             }
         }
+        restoreHoisted(undoMark);
     }
 
     // =====================================================================

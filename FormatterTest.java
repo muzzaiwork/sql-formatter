@@ -156,6 +156,16 @@ public class FormatterTest {
                     && r1.output.equals(r2.output));
         }
 
+        // 주석을 항목 위 줄로: 쉼표 뒤 블록 주석·항목 끝 줄 주석·AND 앞 주석
+        SqlFormatter.Options ho = new SqlFormatter.Options();
+        ho.leftKeywords = true;
+        ho.hoistComments = true;
+        SqlFormatter.Result hr = new SqlFormatter(ho).format("select a.x, /* \uc124\uba85 */ a.y -- \ub05d\n from t a where a.k = 1 and /* c */ a.z = 2");
+        check("\uc8fc\uc11d \ud56d\ubaa9 \uc704 \uc904\ub85c", hr.verified && hr.output.equals("SELECT A.X\n       /* \uc124\uba85 */\n       -- \ub05d\n     , A.Y\nFROM   T A\nWHERE  A.K = 1\n       /* c */\n   AND A.Z = 2"));
+        if (!hr.verified || !hr.output.startsWith("SELECT A.X\n       /*")) {
+            System.out.println(hr.output);
+        }
+
         // 키워드 왼쪽 정렬 옵션: SELECT/FROM/JOIN/WHERE 가 왼쪽 끝, 내용은 같은 열
         SqlFormatter.Options lo = new SqlFormatter.Options();
         lo.leftKeywords = true;
