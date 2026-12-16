@@ -130,6 +130,17 @@ public class MainTest {
         int[] wc = SqlFormatterGui.InfoText.colors("- [\uacbd\uace0] Line 2, Column 5: \uc870\uc778 \uc870\uac74\uc774 \uc5c6\uc2b5\ub2c8\ub2e4.");
         check("\ub85c\uadf8 \uacbd\uace0 \uc904 \uc8fc\ud669 \uadf8\ub300\ub85c", wc[0] != 5 && wc[2] == 4 && wc[wc.length - 1] == 4);
 
+        // C22 [\uacb0\uacfc \ubcf5\uc0ac] \ud310\uc815: \uacb0\uacfc\uac00 \ube44\uc5c8\uac70\ub098 \uc785\ub825\uc774 \ubcc0\ud658 \ub4a4 \ubc14\ub00c\uc5c8\uc73c\uba74 \ubcf5\uc0ac\ud558\uc9c0 \uc54a\uc74c
+        String runY = "select a.x from tb_a a where a.use_yn = 'Y'";
+        String runN = "select a.x from tb_a a where a.use_yn = 'N'";
+        String outY = "SELECT A.X\n  FROM TB_A A\n WHERE A.USE_YN = 'Y'";
+        check("\ubcf5\uc0ac \ud310\uc815: \ube48 \uacb0\uacfc", SqlFormatterGui.copyState("  \n", runY, runY) == SqlFormatterGui.COPY_EMPTY);
+        check("\ubcf5\uc0ac \ud310\uc815: \uc785\ub825 \ubc14\ub01c", SqlFormatterGui.copyState(outY, runY, runN) == SqlFormatterGui.COPY_STALE);
+        check("\ubcf5\uc0ac \ud310\uc815: \uc785\ub825 \uac19\uc74c", SqlFormatterGui.copyState(outY, runY, runY) == SqlFormatterGui.COPY_OK);
+        check("\ubcf5\uc0ac \ud310\uc815: \ub418\ub3cc\ub824 \uac19\uc544\uc9d0", SqlFormatterGui.copyState(outY, runY, new String(runY.toCharArray())) == SqlFormatterGui.COPY_OK);
+        check("\ubcf5\uc0ac \ud310\uc815: \ubcc0\ud658 \uc804", SqlFormatterGui.copyState("", null, runY) == SqlFormatterGui.COPY_EMPTY
+                && SqlFormatterGui.copyState(outY, null, runY) == SqlFormatterGui.COPY_OK);
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

@@ -90,6 +90,12 @@ public class SqlFormatterGui extends JFrame {
     private final JLabel status = new JLabel(" ");
     /** 상태 줄 기본 글자색 (처음 setStatus 때 기억) */
     private Color statusFg;
+    /** 마지막으로 변환한 입력 (변환 전·[지우기] 뒤에는 null). 입력이 이것과 다르면 결과 칸은 지난 결과다. */
+    private String lastRunInput;
+    /** 입력이 바뀌기 직전의 상태 줄 문구·색 (입력을 되돌려 같아지면 복원) */
+    private String runStatusText;
+    private Color runStatusColor;
+    private boolean staleShown;
     private final UndoManager undo = new UndoManager();
     // 테이블 명세 편집기: 테이블을 먼저 등록하고 그 테이블의 컬럼 명세를 적는 2단 구조
     private final SpecEditor specEditor;
@@ -202,10 +208,12 @@ public class SqlFormatterGui extends JFrame {
         input.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
             public void insertUpdate(javax.swing.event.DocumentEvent e) {
                 scheduleRecolor();
+                checkStale();
             }
 
             public void removeUpdate(javax.swing.event.DocumentEvent e) {
                 scheduleRecolor();
+                checkStale();
             }
 
             public void changedUpdate(javax.swing.event.DocumentEvent e) {
@@ -239,6 +247,15 @@ public class SqlFormatterGui extends JFrame {
         JButton copyBtn = new JButton("\uACB0\uACFC \uBCF5\uC0AC");
         copyBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
+                int st = copyState(output.getText(), lastRunInput, input.getText());
+                if (st == COPY_EMPTY) {
+                    setStatus("\uBCF5\uC0AC\uD560 \uACB0\uACFC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
+                    return;
+                }
+                if (st == COPY_STALE) {
+                    setStatus("\uC785\uB825\uC774 \uBC14\uB00C\uC5B4 \uBCF5\uC0AC\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 Ctrl+Enter \uB85C \uB2E4\uC2DC \uBCC0\uD658\uD55C \uB4A4 \uBCF5\uC0AC\uD558\uC138\uC694.", STATUS_WARN);
+                    return;
+                }
                 getToolkit().getSystemClipboard().setContents(new StringSelection(output.getText()), null);
                 setStatus("\uACB0\uACFC\uB97C \uD074\uB9BD\uBCF4\uB4DC\uC5D0 \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4.");
             }
@@ -260,6 +277,8 @@ public class SqlFormatterGui extends JFrame {
                 input.getHighlighter().removeAllHighlights();
                 output.getHighlighter().removeAllHighlights();
                 undo.discardAllEdits();
+                lastRunInput = null;
+                staleShown = false;
                 setStatus(" ");
             }
         });
@@ -887,7 +906,10 @@ public class SqlFormatterGui extends JFrame {
             Transferable t = getToolkit().getSystemClipboard().getContents(null);
             if (t != null && t.isDataFlavorSupported(DataFlavor.stringFlavor)) {
                 input.setText((String) t.getTransferData(DataFlavor.stringFlavor));
-                setStatus("\uD074\uB9BD\uBCF4\uB4DC \uB0B4\uC6A9\uC744 \uBD99\uC5EC\uB123\uC5C8\uC2B5\uB2C8\uB2E4.");
+                if (!staleShown) {
+                    // \uC9C0\uB09C \uACB0\uACFC\uAC00 \uB0A8\uC544 \uC788\uC73C\uBA74 '\uC785\uB825\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4' \uC548\uB0B4\uB97C \uADF8\uB300\uB85C \uB454\uB2E4
+                    setStatus("\uD074\uB9BD\uBCF4\uB4DC \uB0B4\uC6A9\uC744 \uBD99\uC5EC\uB123\uC5C8\uC2B5\uB2C8\uB2E4.");
+                }
             }
         } catch (Exception ex) {
             setStatus("\uBD99\uC5EC\uB123\uAE30 \uC2E4\uD328: " + ex.getMessage());
@@ -903,9 +925,14 @@ public class SqlFormatterGui extends JFrame {
             output.setText("");
             output.getHighlighter().removeAllHighlights();
             input.getHighlighter().removeAllHighlights();
+            lastRunInput = null;
+            staleShown = false;
             setStatus("\uC785\uB825\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
             return;
         }
+        // \uC774\uBC88 \uC785\uB825\uC744 \uAE30\uC5B5\uD574 \uB454\uB2E4 (\uC774\uD6C4 \uC785\uB825\uC774 \uBC14\uB00C\uBA74 checkStale \uC774 \uC0C1\uD0DC \uC904\uC744 \uBC14\uAFBC\uB2E4)
+        lastRunInput = sql;
+        staleShown = false;
         try {
             TableSpec spec = buildSpec();
             List<String> traces = new ArrayList<String>();
@@ -977,6 +1004,39 @@ public class SqlFormatterGui extends JFrame {
     static final Color STATUS_ERROR = InfoText.COLORS[5];
     static final Color STATUS_WARN = InfoText.COLORS[4];
     static final Color STATUS_OK = InfoText.COLORS[6];
+
+    static final int COPY_OK = 0;
+    static final int COPY_EMPTY = 1;
+    static final int COPY_STALE = 2;
+    static final String STALE_MSG = "\uC785\uB825\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4 \u2014 Ctrl+Enter \uB85C \uB2E4\uC2DC \uBCC0\uD658\uD558\uC138\uC694. (\uC624\uB978\uCABD\uC740 \uC9C0\uB09C \uC785\uB825\uC758 \uACB0\uACFC)";
+
+    /** [\uACB0\uACFC \uBCF5\uC0AC] \uD310\uC815: \uACB0\uACFC\uAC00 \uBE44\uC5C8\uC73C\uBA74 EMPTY, \uBCC0\uD658\uD55C \uC785\uB825\uACFC \uC9C0\uAE08 \uC785\uB825\uC774 \uB2E4\uB974\uBA74 STALE, \uC544\uB2C8\uBA74 OK */
+    static int copyState(String output, String lastRun, String now) {
+        if (output == null || output.trim().isEmpty()) {
+            return COPY_EMPTY;
+        }
+        if (lastRun != null && !lastRun.equals(now)) {
+            return COPY_STALE;
+        }
+        return COPY_OK;
+    }
+
+    /** \uC785\uB825\uC774 \uBC14\uB00C\uBA74 \uC0C1\uD0DC \uC904\uC744 '\uC785\uB825\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4' \uB85C, \uB418\uB3CC\uB824 \uBCC0\uD658 \uB54C\uC640 \uAC19\uC544\uC9C0\uBA74 \uC6D0\uB798 \uBB38\uAD6C\u00B7\uC0C9\uC73C\uB85C */
+    private void checkStale() {
+        if (lastRunInput == null) {
+            return;
+        }
+        boolean stale = copyState("x", lastRunInput, input.getText()) == COPY_STALE;
+        if (stale && !staleShown) {
+            runStatusText = status.getText();
+            runStatusColor = status.getForeground();
+            staleShown = true;
+            setStatus(STALE_MSG);
+        } else if (!stale && staleShown) {
+            staleShown = false;
+            setStatus(runStatusText, runStatusColor);
+        }
+    }
 
     /** \uC0C1\uD0DC \uC904 \uBB38\uAD6C\uB97C \uAE30\uBCF8\uC0C9\uC73C\uB85C \uC4F4\uB2E4. */
     private void setStatus(String text) {
