@@ -108,6 +108,7 @@ public class SqlFormatter {
             checkSpec(sts, r.issues);
         }
         src = sql;
+        commentStarts = commentStarts(toks);
         Out o = new Out(0);
         for (int i = 0; i < sts.size(); i++) {
             SqlParser.Statement cur = sts.get(i);
@@ -1069,6 +1070,34 @@ public class SqlFormatter {
 
     private final List<Object[]> hoistUndo = new ArrayList<Object[]>();
 
+    /** 원문 주석들의 시작 위치(오름차순). 항목 안쪽에 주석이 있는지 볼 때 쓴다 */
+    private int[] commentStarts = new int[0];
+
+    private static int[] commentStarts(List<SqlTokenizer.Token> toks) {
+        int n = 0;
+        int[] a = new int[toks.size()];
+        for (SqlTokenizer.Token t : toks) {
+            if (t.isComment() && t.start >= 0) {
+                a[n++] = t.start;
+            }
+        }
+        int[] r = java.util.Arrays.copyOf(a, n);
+        java.util.Arrays.sort(r);
+        return r;
+    }
+
+    /** from 보다 뒤, to 보다 앞에서 시작하는 주석이 있는가 */
+    private boolean commentBetween(int from, int to) {
+        if (from < 0 || to < 0 || from >= to) {
+            return false;
+        }
+        int i = java.util.Arrays.binarySearch(commentStarts, from + 1);
+        if (i < 0) {
+            i = -i - 1;
+        }
+        return i < commentStarts.length && commentStarts[i] < to;
+    }
+
     /**
      * 항목에 붙은 주석(쉼표 앞뒤, 첫 토큰 앞, 끝 토큰 뒤)을 떼어 원문 순서대로 돌려준다.
      * iBatis 표식이 섞여 있으면 태그 위치가 바뀌므로 건드리지 않는다(빈 목록).
@@ -1105,10 +1134,13 @@ public class SqlFormatter {
                 }
             }
         }
+        // 항목 안쪽에 주석이 있으면 끝 토큰 뒤 주석은 그 자리에 둔다
+        // (위로 올리면 안쪽 주석보다 앞에 와서 주석 순서가 바뀐다)
+        boolean keepTail = first != null && last != null && last != first && commentBetween(first.start, last.start);
         java.util.Set<Object> seen = new java.util.HashSet<Object>();
         for (int k = 0; k < owners.length; k++) {
             SqlTokenizer.Token t = owners[k];
-            if (t == null) {
+            if (t == null || (keepTail && k == owners.length - 1)) {
                 continue;
             }
             List<SqlTokenizer.Token> l = lead[k] ? t.leadingComments : t.trailingComments;

@@ -193,6 +193,16 @@ public class FormatterTest {
             System.out.println(lr.output);
         }
 
+        // 콤마 뒤 스타일 "A, /* 설명 */" 의 주석은 앞 항목 설명
+        expect("\ucf64\ub9c8 \ub4a4 \uc8fc\uc11d\uc740 \uc55e \ud56d\ubaa9\uc5d0", "select a.x as c1, /* first */\n       a.y as c2, /* second */\n       a.z as c3\n  from t a",
+                "SELECT A.X AS C1 /* first */\n     , A.Y AS C2 /* second */\n     , A.Z AS C3\n  FROM T A");
+        // 항목 안쪽에 주석이 있으면 끝 주석을 위로 올리지 않는다(올리면 주석 순서가 바뀌어 원문으로 돌아갔다)
+        SqlFormatter.Options io = new SqlFormatter.Options();
+        io.hoistComments = true;
+        io.leftKeywords = true;
+        SqlFormatter.Result ir = new SqlFormatter(io).format("select a.x from t a left outer join (select k, max( /* c1 */ v) as v /* val */ from s group by k) b on b.k = a.k");
+        check("\uc548\ucabd \uc8fc\uc11d + \uc704\ub85c \uc62c\ub9ac\uae30", ir.verified && ir.output.contains("AS V /* val */"));
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

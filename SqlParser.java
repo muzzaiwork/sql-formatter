@@ -378,7 +378,8 @@ public class SqlParser {
     private void attachComments(List<SqlTokenizer.Token> all) {
         List<SqlTokenizer.Token> pending = new ArrayList<SqlTokenizer.Token>();
         SqlTokenizer.Token prev = null;
-        for (SqlTokenizer.Token t : all) {
+        for (int ti = 0; ti < all.size(); ti++) {
+            SqlTokenizer.Token t = all.get(ti);
             t.leadingComments = null;
             t.trailingComments = null;
             t.betweenAnd = false;
@@ -390,12 +391,17 @@ public class SqlParser {
                 comment = !afterVerb;
             }
             if (comment) {
+                // 쉼표 뒤 블록 주석은 보통 다음 항목 설명이지만, 쉼표가 앞 항목과 같은 줄에 있고(콤마 뒤 스타일)
+                // 주석이 그 줄의 끝이면("A, /* 설명 */") 앞 항목 설명이므로 앞 항목에 붙인다.
                 boolean blockAfterComma = prev != null && prev.type == SqlTokenizer.Type.COMMA
-                        && t.type != SqlTokenizer.Type.LINE_COMMENT;
+                        && t.type != SqlTokenizer.Type.LINE_COMMENT
+                        && !(prev.leadingComments == null && toks.size() >= 2
+                             && prev.line == SqlTokenizer.endLine(toks.get(toks.size() - 2)) && endsLine(all, ti));
                 if (prev != null && pending.isEmpty() && t.line == SqlTokenizer.endLine(prev) && !blockAfterComma) {
                     // 같은 줄 뒤 주석: 쉼표에 붙은 주석은 쉼표 앞 토큰으로 옮긴다(콤마 앞 스타일 변환 대비).
                     SqlTokenizer.Token owner = prev;
-                    if (prev.type == SqlTokenizer.Type.COMMA && toks.size() >= 2) {
+                    // (쉼표 앞에 주석이 있으면 옮기지 않는다: 옮기면 그 주석보다 앞에 찍혀 순서가 바뀐다)
+                    if (prev.type == SqlTokenizer.Type.COMMA && toks.size() >= 2 && prev.leadingComments == null) {
                         owner = toks.get(toks.size() - 2);
                     }
                     if (owner.trailingComments == null) {
@@ -415,6 +421,22 @@ public class SqlParser {
             }
         }
         tailComments.addAll(pending);
+    }
+
+    /** all[i] 주석 뒤로 같은 줄에 코드 토큰이 더 없는가 (사이의 주석은 건너뛴다) */
+    private static boolean endsLine(List<SqlTokenizer.Token> all, int i) {
+        int end = SqlTokenizer.endLine(all.get(i));
+        for (int j = i + 1; j < all.size(); j++) {
+            SqlTokenizer.Token n = all.get(j);
+            if (n.line > end) {
+                return true;
+            }
+            if (!n.isComment() && n.type != SqlTokenizer.Type.HINT) {
+                return false;
+            }
+            end = Math.max(end, SqlTokenizer.endLine(n));
+        }
+        return true;
     }
 
     // =====================================================================
