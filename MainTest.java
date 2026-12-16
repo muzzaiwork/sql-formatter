@@ -251,7 +251,17 @@ public class MainTest {
         check("C12 WITH·UNION 빈 줄", rep.verified && rep.formatted.contains("    ),\n\n    U AS (") && rep.formatted.contains("    )\n\n    SELECT T.ID")
                 && rep.formatted.contains("       </isNotEmpty>\n\n    UNION ALL\n\n    SELECT ID\n"));
 
-        System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
+        // C57: 해석하지 못해 원문 그대로 둔 구간이 있으면 로그 경고 + 상태 줄이 그 건수를 알린다 (초록 '검증 통과'만 내지 않음)
+        rep = SqlFormatterMain.process("<select id=\"w\">\nselect t.id from (select a.id from tb_a a where 1=1\n"
+                + "<isNotEmpty prepend=\"and\" property=\"x\"> a.x = #x# </isNotEmpty>\n) t\n"
+                + "<isNotEmpty property=\"s1\"> order by t.id </isNotEmpty>\n<isNotEmpty property=\"s2\"> order by t.id desc </isNotEmpty>\n</select>",
+                null, null, false);
+        int raw = IbatisFormatter.rawKeptCount(rep.issues);
+        check("C57 원문 구간 경고·상태 줄", rep.verified && raw > 0 && rep.text.contains("[경고] Line 2")
+                && SqlFormatterGui.doneStatus(true, raw).contains("원문 그대로 둔 구간 " + raw + "곳")
+                && SqlFormatterGui.doneStatus(true, 0).contains("동일성 검증 통과"));
+
+        System.out.println("MainTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
         }

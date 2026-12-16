@@ -608,6 +608,7 @@ public class IbatisFormatter {
         r.root = root;
         sqlDefs = new HashMap<String, XNode>();
         collectSql(root, sqlDefs);
+        rawWarned.clear();
         // SQL 조각 검사
         checkSql(root, r.issues);
         for (SqlTokenizer.Issue i : r.issues) {
@@ -807,10 +808,10 @@ public class IbatisFormatter {
                 break;
             }
             case TEXT:
-                sb.append(formatSql(n.text, depth * INDENT, annos)).append('\n');
+                sb.append(formatSql(n.text, depth * INDENT, annos, n.start)).append('\n');
                 break;
             case CDATA: {
-                String body = formatSql(n.text, (depth + 1) * INDENT, annos);
+                String body = formatSql(n.text, (depth + 1) * INDENT, annos, n.start);
                 String trimmed = body.trim();
                 if (trimmed.isEmpty()) {
                     sb.append(ind).append("<![CDATA[").append(n.text).append("]]>\n");
@@ -828,8 +829,25 @@ public class IbatisFormatter {
         }
     }
 
-    /** SQL 조각 하나 정렬. 해석할 수 없으면 원문을 들여쓰기만 맞춘다. 결과의 첫 줄에도 들여쓰기 포함 */
-    private String formatSql(String text, int base, List<String> annos) {
+    /** 해석하지 못해 원문 그대로 둔 조각의 경고 문구 (GUI 상태 줄이 이 문구로 건수를 센다) */
+    public static final String RAW_KEPT = "문장 전체를 해석하지 못해 이 구간은 원문 그대로 두었습니다(들여쓰기만 맞춤).";
+
+    /** 원문 그대로 둔 조각 경고 수 */
+    public static int rawKeptCount(List<SqlTokenizer.Issue> issues) {
+        int n = 0;
+        for (SqlTokenizer.Issue i : issues) {
+            if (i.warning && RAW_KEPT.equals(i.message)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** 원문 그대로 둔 조각 시작 위치 (문장 정렬을 여러 번 시도해도 경고는 한 번만) */
+    private final Set<Integer> rawWarned = new HashSet<Integer>();
+
+    /** SQL 조각 하나 정렬. 해석할 수 없으면 원문을 들여쓰기만 맞추고 경고를 남긴다. 결과의 첫 줄에도 들여쓰기 포함 */
+    private String formatSql(String text, int base, List<String> annos, int start) {
         List<SqlTokenizer.Token> toks = new SqlTokenizer(text).run();
         boolean hasCode = false;
         for (SqlTokenizer.Token t : toks) {
@@ -847,6 +865,13 @@ public class IbatisFormatter {
                     annos.addAll(local);
                     return spaces(base) + out;
                 }
+            }
+            if (issues != null && lineStarts != null && start >= 0 && rawWarned.add(start)) {
+                int at = start;
+                while (at < start + text.length() && Character.isWhitespace(text.charAt(at - start))) {
+                    at++;
+                }
+                warn(at, RAW_KEPT);
             }
         }
         return reindent(text, base, toks);
@@ -905,12 +930,39 @@ public class IbatisFormatter {
         int next = 1;
         boolean fail;
         int guard;
+        // 양자택일 모드(C57): 동시에 참일 수 없는 짝(isEqual/isNotEqual 등)의 뒤 갈래는 내용 없이 자리만 두고,
+        // 태그 줄은 표시 글(<~TWn~>)로 남겨 placeTwins 가 앞 갈래 옆에 따로 정렬해 끼운다.
+        boolean twins;
+        final Map<Integer, XNode> orig = new HashMap<Integer, XNode>();       // 표시 글 id → 원래 태그
+        final Map<Integer, XNode> deferred = new HashMap<Integer, XNode>();   // 뒤 갈래 id → 앞 갈래 태그
+        final Map<XNode, Integer> idOf = new java.util.IdentityHashMap<XNode, Integer>();
+
+        /** 양자택일 모드에서 뒤 갈래면 자리만 두고 true */
+        boolean deferTwin(XNode parent, XNode c) {
+            if (!twins || c.kind != Kind.ELEMENT || c.selfClosing || c.children.isEmpty() || !hasPositiveTwin(parent, c)) {
+                return false;
+            }
+            XNode partner = twinPartner(parent, c);
+            if (partner == null || c.openTagText.indexOf('\n') >= 0) {
+                fail = true;
+                return true;
+            }
+            int id = next++;
+            tags.put(id, twinMark(c, id));
+            orig.put(id, c);
+            deferred.put(id, partner);
+            sb.append("\n/*~T").append(id).append("<*/ \n/*~T").append(id).append(">*/ ");
+            return true;
+        }
 
         void children(XNode parent) {
             String prepend = attr(parent, "prepend");
             boolean dyn = parent.name != null && parent.name.equals("dynamic") && prepend != null;
             boolean firstDone = false;
             for (XNode c : parent.children) {
+                if (deferTwin(parent, c)) {
+                    continue;
+                }
                 boolean skip = dyn && !firstDone && c.kind == Kind.ELEMENT && attr(c, "prepend") != null;
                 if (c.kind == Kind.ELEMENT && attr(c, "prepend") != null) {
                     firstDone = true;
@@ -955,7 +1007,13 @@ public class IbatisFormatter {
                 return;
             }
             int id = next++;
-            tags.put(id, c);
+            if (twins && !c.name.equals("include") && c.openTagText.indexOf('\n') < 0) {
+                tags.put(id, twinMark(c, id));
+                orig.put(id, c);
+                idOf.put(c, id);
+            } else {
+                tags.put(id, c);
+            }
             sb.append("\n/*~T").append(id).append("<*/ ");
             if (c.name.equals("include")) {
                 XNode def = findSqlDef(attr(c, "refid"));
@@ -985,6 +1043,122 @@ public class IbatisFormatter {
         }
     }
 
+    private static final Pattern TWIN_MARK = Pattern.compile("^( *)<~TW(\\d+)~>$");
+
+    /** 태그 줄 자리에 남길 표시 글 (restoreTags 가 여는 태그 대신 쓴다) */
+    private static XNode twinMark(XNode c, int id) {
+        XNode m = new XNode();
+        m.kind = Kind.ELEMENT;
+        m.name = c.name;
+        m.openTagText = "<~TW" + id + "~>";
+        m.selfClosing = c.selfClosing;
+        m.closed = c.closed;
+        return m;
+    }
+
+    private static final Set<String> TWIN_TAGS = new HashSet<String>(Arrays.asList(
+            "isEqual", "isNotEqual", "isEmpty", "isNotEmpty", "isNull", "isNotNull",
+            "isPropertyAvailable", "isNotPropertyAvailable", "isParameterPresent", "isNotParameterPresent"));
+
+    /** 뒤 갈래 c 를 맞춰 놓을 앞 갈래: 같은 부모 안, 같은 property 의 조건 태그 중 뒤 갈래가 아닌 첫 태그 */
+    private static XNode twinPartner(XNode parent, XNode c) {
+        for (XNode o : parent.children) {
+            if (o != c && o.kind == Kind.ELEMENT && TWIN_TAGS.contains(o.name) && !o.selfClosing
+                    && same(attr(o, "property"), attr(c, "property")) && !hasPositiveTwin(parent, o)) {
+                return o;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 양자택일 모드 결과의 표시 글을 태그로 되돌리고, 뒤 갈래를 앞 갈래 바로 그 자리 모양으로 끼운다.
+     * 뒤 갈래 태그 줄은 앞 갈래 태그와 같은 열, 내용 첫 줄은 앞 갈래 내용 첫 줄과 같은 열(내용은 조각 단위 정렬).
+     * 맞출 수 없으면 null.
+     */
+    private String placeTwins(String restored, Emitter em, List<String> local) {
+        List<String> lines = new ArrayList<String>(Arrays.asList(restored.split("\n", -1)));
+        Map<Integer, Integer> lineOfId = new HashMap<Integer, Integer>();
+        for (int i = 0; i < lines.size(); i++) {
+            java.util.regex.Matcher mm = TWIN_MARK.matcher(lines.get(i));
+            if (mm.matches()) {
+                lineOfId.put(Integer.parseInt(mm.group(2)), i);
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            String ln = lines.get(i);
+            java.util.regex.Matcher mm = TWIN_MARK.matcher(ln);
+            if (!mm.matches()) {
+                if (ln.indexOf("<~TW") >= 0) {
+                    return null;
+                }
+                appendLine(sb, ln);
+                continue;
+            }
+            int id = Integer.parseInt(mm.group(2));
+            XNode o = em.orig.get(id);
+            if (o == null) {
+                return null;
+            }
+            XNode partner = em.deferred.get(id);
+            if (partner == null) {
+                appendLine(sb, mm.group(1) + o.openTagText);
+                continue;
+            }
+            Integer pid = em.idOf.get(partner);
+            Integer pl = pid == null ? null : lineOfId.get(pid);
+            String close = "</" + o.name + ">";
+            if (pl == null || i + 1 >= lines.size() || !lines.get(i + 1).trim().equals(close)) {
+                return null;
+            }
+            int tagCol = lead(lines.get(pl));
+            String pNext = pl + 1 < lines.size() ? lines.get(pl + 1) : "";
+            int bodyCol = pNext.trim().isEmpty() || pNext.trim().equals("</" + partner.name + ">")
+                    ? tagCol + INDENT : lead(pNext);
+            // 뒤 갈래는 조각 단위로 그리고(맨 위 기준), 열만 옮긴다
+            StringBuilder f = new StringBuilder();
+            render(f, o, 0, local);
+            String[] fl = trimEnd(f.toString()).split("\n", -1);
+            if (fl.length < 2 || !fl[0].equals(o.openTagText) || !fl[fl.length - 1].equals(close)) {
+                return null;
+            }
+            int shift = Integer.MIN_VALUE;
+            for (int k = 1; k < fl.length - 1; k++) {
+                if (!fl[k].trim().isEmpty()) {
+                    shift = bodyCol - lead(fl[k]);
+                    break;
+                }
+            }
+            appendLine(sb, spaces(tagCol) + o.openTagText);
+            for (int k = 1; k < fl.length - 1; k++) {
+                if (fl[k].trim().isEmpty()) {
+                    appendLine(sb, "");
+                } else {
+                    appendLine(sb, spaces(Math.max(0, lead(fl[k]) + shift)) + fl[k].trim());
+                }
+            }
+            appendLine(sb, spaces(tagCol) + close);
+            i++; // 닫는 태그 줄은 위에서 썼다
+        }
+        return sb.toString();
+    }
+
+    private static void appendLine(StringBuilder sb, String ln) {
+        if (sb.length() > 0) {
+            sb.append('\n');
+        }
+        sb.append(ln);
+    }
+
+    private static int lead(String s) {
+        int n = 0;
+        while (n < s.length() && s.charAt(n) == ' ') {
+            n++;
+        }
+        return n;
+    }
+
     private XNode findSqlDef(String refid) {
         if (refid == null) {
             return null;
@@ -996,8 +1170,21 @@ public class IbatisFormatter {
         return d;
     }
 
-    /** 문장 태그 하나를 통째로 정렬. 할 수 없으면 null (조각별 정렬로 대체) */
+    /**
+     * 문장 태그 하나를 통째로 정렬. 할 수 없으면 null (조각별 정렬로 대체).
+     * 태그를 모두 참으로 이어 붙여 실패하면, 동시에 참일 수 없는 짝은 앞 갈래만 넣어 한 번 더 해 본다 (C57).
+     */
     private String renderWhole(XNode n, int depth, List<String> annos) {
+        String r;
+        try {
+            r = renderWhole(n, depth, annos, false);
+        } catch (RuntimeException e) {
+            r = null;
+        }
+        return r != null ? r : renderWhole(n, depth, annos, true);
+    }
+
+    private String renderWhole(XNode n, int depth, List<String> annos, boolean twins) {
         if (n.selfClosing || !n.closed || !WHOLE_TAGS.contains(n.name)) {
             return null;
         }
@@ -1023,7 +1210,7 @@ public class IbatisFormatter {
         }
         int base = (depth + 1) * INDENT;
         List<String> local = new ArrayList<String>();
-        String body = wholeBody(kids, base, local);
+        String body = wholeBody(n, kids, base, local, twins);
         if (body == null) {
             return null;
         }
@@ -1064,12 +1251,15 @@ public class IbatisFormatter {
     }
 
     /** 자식 노드들을 문장 하나로 보고 통째로 정렬한 본문. 할 수 없으면 null */
-    private String wholeBody(List<XNode> kids, int base, List<String> local) {
+    private String wholeBody(XNode parent, List<XNode> kids, int base, List<String> local, boolean twins) {
         Emitter em = new Emitter();
+        em.twins = twins;
         for (XNode c : kids) {
-            em.emit(c, false);
+            if (!em.deferTwin(parent, c)) {
+                em.emit(c, false);
+            }
         }
-        if (em.fail) {
+        if (em.fail || (twins && em.deferred.isEmpty())) {
             return null;
         }
         String marked = em.sb.toString();
@@ -1099,7 +1289,8 @@ public class IbatisFormatter {
         } catch (RuntimeException e) {
             return null;
         }
-        return restoreTags(cdataCloseBeforeAnno(out, local), em.tags, base);
+        String restored = restoreTags(cdataCloseBeforeAnno(out, local), em.tags, base);
+        return restored == null || !twins ? restored : placeTwins(restored, em, local);
     }
 
     private static final Pattern CDATA_CLOSE_MARK = Pattern.compile("\\s*/\\*~C\\d+\\]\\*/");
@@ -1170,6 +1361,16 @@ public class IbatisFormatter {
 
     /** 문장 태그 없이 붙여넣은 쿼리(안쪽 SQL + 동적 태그)를 통째로 정렬. 할 수 없으면 null */
     private String renderRootWhole(XNode root, List<String> annos) {
+        String r;
+        try {
+            r = renderRootWhole(root, annos, false);
+        } catch (RuntimeException e) {
+            r = null;
+        }
+        return r != null ? r : renderRootWhole(root, annos, true);
+    }
+
+    private String renderRootWhole(XNode root, List<String> annos, boolean twins) {
         boolean tag = false;
         for (XNode c : root.children) {
             if (c.kind == Kind.ELEMENT && (STATEMENT_TAGS.contains(c.name) || "sqlMap".equals(c.name) || "mapper".equals(c.name))) {
@@ -1186,7 +1387,7 @@ public class IbatisFormatter {
             return null;
         }
         List<String> local = new ArrayList<String>();
-        String body = wholeBody(new ArrayList<XNode>(root.children), 0, local);
+        String body = wholeBody(root, new ArrayList<XNode>(root.children), 0, local, twins);
         if (body == null) {
             return null;
         }

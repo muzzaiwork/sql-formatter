@@ -200,6 +200,85 @@ public class IbatisTest {
             System.out.println("   \uC2E4\uC81C: " + r.issues);
         }
 
+        // C57: \uB3D9\uC2DC\uC5D0 \uCC38\uC77C \uC218 \uC5C6\uB294 \uC9DD(isEqual/isNotEqual \uB4F1)\uC5D0 \uAC19\uC740 \uC808\uC774 \uB450 \uBC88 \uC788\uC73C\uBA74 \uC55E \uAC08\uB798\uB9CC \uB123\uC5B4 \uBB38\uC7A5 \uC804\uCCB4\uB97C \uC815\uB82C\uD558\uACE0,
+        // \uB4A4 \uAC08\uB798\uB294 \uC55E \uAC08\uB798\uC640 \uAC19\uC740 \uC5F4\uC5D0 \uB454\uB2E4. \uADF8\uB798\uB3C4 \uD574\uC11D\uD558\uC9C0 \uBABB\uD55C \uAD6C\uAC04\uC740 \uC6D0\uBB38 \uADF8\uB300\uB85C + \uACBD\uACE0 (\uC694\uAD6C\uC0AC\uD56D 1-3\u00B7\uC124\uACC4 \uBC29\uCE68)
+        String c57in = "<select id=\"selAcctSum\" parameterClass=\"map\" resultClass=\"map\">\n"
+                + "select t.acct_no, t.tot_amt from (select a.acct_no, sum(b.tr_amt) tot_amt\n"
+                + "  from tb_acct a, tb_tr b where a.acct_no = b.acct_no\n"
+                + "<isNotEmpty prepend=\"and\" property=\"frDt\"> b.tr_dt &gt;= #frDt# </isNotEmpty>\n"
+                + "group by a.acct_no) t where t.tot_amt > 0\n";
+        String c57 = "<select id=\"selAcctSum\" parameterClass=\"map\" resultClass=\"map\">\n"
+                + "    SELECT T.ACCT_NO\n"
+                + "         , T.TOT_AMT\n"
+                + "      FROM (SELECT A.ACCT_NO\n"
+                + "                 , SUM(B.TR_AMT) TOT_AMT\n"
+                + "              FROM TB_ACCT A\n"
+                + "                 , TB_TR B\n"
+                + "             WHERE A.ACCT_NO = B.ACCT_NO\n"
+                + "               <isNotEmpty prepend=\"and\" property=\"frDt\">\n"
+                + "                   B.TR_DT   &gt;= #frDt#\n"
+                + "               </isNotEmpty>\n"
+                + "             GROUP BY A.ACCT_NO) T\n"
+                + "     WHERE T.TOT_AMT > 0\n"
+                + "     <isEqual property=\"sortTp\" compareValue=\"1\">\n"
+                + "         ORDER BY T.TOT_AMT DESC\n"
+                + "     </isEqual>\n"
+                + "     <isNotEqual property=\"sortTp\" compareValue=\"1\">\n"
+                + "         ORDER BY T.ACCT_NO\n"
+                + "     </isNotEqual>\n"
+                + "</select>";
+        r = new IbatisFormatter().format(c57in
+                + "<isEqual property=\"sortTp\" compareValue=\"1\"> order by t.tot_amt desc </isEqual>\n"
+                + "<isNotEqual property=\"sortTp\" compareValue=\"1\"> order by t.acct_no </isNotEqual>\n</select>");
+        check("C57 \uC11C\uBE0C\uCFFC\uB9AC + \uC591\uC790\uD0DD\uC77C ORDER BY \uC815\uB82C", r.verified && c57.equals(r.output)
+                && IbatisFormatter.rawKeptCount(r.issues) == 0);
+        if (!c57.equals(r.output)) {
+            System.out.println("---- \uC2E4\uC81C:\n" + r.output + "\n" + r.issues);
+        }
+        check("C57 \uB2E4\uC2DC \uC815\uB82C\uD574\uB3C4 \uAC19\uC74C", c57.equals(new IbatisFormatter().format(c57).output));
+        // \uC11C\uBE0C\uCFFC\uB9AC \uC5C6\uB294 FROM\u00B7ORDER BY \uC591\uC790\uD0DD\uC77C: \uB0B4\uC6A9 \uC5F4\uC740 \uADF8\uB300\uB85C, \uD0DC\uADF8 \uC904\uC774 \uBB38\uC7A5 \uC815\uB82C \uC5F4\uB85C
+        String c57b = "<select id=\"selAcct\" parameterClass=\"map\" resultClass=\"map\">\n"
+                + "    SELECT A.ACCT_NO\n"
+                + "         , A.BAL_AMT\n"
+                + "      <isEqual property=\"histYn\" compareValue=\"Y\">\n"
+                + "          FROM TB_ACCT_HIST A\n"
+                + "      </isEqual>\n"
+                + "      <isNotEqual property=\"histYn\" compareValue=\"Y\">\n"
+                + "          FROM TB_ACCT A\n"
+                + "      </isNotEqual>\n"
+                + "     WHERE A.USE_YN = 'Y'\n"
+                + "     <isEqual property=\"sortTp\" compareValue=\"1\">\n"
+                + "         ORDER BY A.BAL_AMT DESC\n"
+                + "     </isEqual>\n"
+                + "     <isNotEqual property=\"sortTp\" compareValue=\"1\">\n"
+                + "         ORDER BY A.ACCT_NO\n"
+                + "     </isNotEqual>\n"
+                + "</select>";
+        r = new IbatisFormatter().format("<select id=\"selAcct\" parameterClass=\"map\" resultClass=\"map\">\nselect a.acct_no, a.bal_amt\n"
+                + "<isEqual property=\"histYn\" compareValue=\"Y\"> from tb_acct_hist a </isEqual>\n"
+                + "<isNotEqual property=\"histYn\" compareValue=\"Y\"> from tb_acct a </isNotEqual>\nwhere a.use_yn = 'Y'\n"
+                + "<isEqual property=\"sortTp\" compareValue=\"1\"> order by a.bal_amt desc </isEqual>\n"
+                + "<isNotEqual property=\"sortTp\" compareValue=\"1\"> order by a.acct_no </isNotEqual>\n</select>");
+        check("C57 FROM\u00B7ORDER BY \uC591\uC790\uD0DD\uC77C \uD0DC\uADF8 \uC5F4", r.verified && c57b.equals(r.output));
+        if (!c57b.equals(r.output)) {
+            System.out.println("---- \uC2E4\uC81C:\n" + r.output);
+        }
+        // \uAC12 \uC790\uB9AC isNotEmpty/isEmpty \uC9DD: \uB458 \uB2E4 \uB123\uC73C\uBA74 '#m# 0' \uC774 \uB418\uC5B4 \uC2E4\uD328\uD558\uB358 \uAC83 \u2192 \uBB38\uC7A5 \uC815\uB82C + \uAC80\uC99D \uD1B5\uACFC
+        r = new IbatisFormatter().format("<select id=\"y\">select t.amt from (select v.amt from tb_v v where v.use_yn = 'Y') t"
+                + " where t.amt &gt; <isNotEmpty property=\"m\">#m#</isNotEmpty><isEmpty property=\"m\">0</isEmpty></select>");
+        check("C57 \uAC12 \uC790\uB9AC isNotEmpty\u00B7isEmpty \uC9DD", r.verified && r.output.contains("     WHERE T.AMT &gt;\n")
+                && r.output.contains("         <isEmpty property=\"m\">\n             0\n         </isEmpty>"));
+        // \uC9DD\uC774 \uC544\uB2CC \uB450 \uD0DC\uADF8\uC5D0 ORDER BY \uAC00 \uD558\uB098\uC529: \uC5EC\uC804\uD788 \uC6D0\uBB38 \uADF8\uB300\uB85C\uC9C0\uB9CC \uACBD\uACE0\uB85C \uC54C\uB9B0\uB2E4
+        r = new IbatisFormatter().format(c57in
+                + "<isNotEmpty property=\"sortAmt\"> order by t.tot_amt desc </isNotEmpty>\n"
+                + "<isNotEmpty property=\"sortNo\"> order by t.acct_no </isNotEmpty>\n</select>");
+        check("C57 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB454 \uAD6C\uAC04 \uACBD\uACE0", !r.hasErrors && r.verified
+                && r.output.contains("    select t.acct_no, t.tot_amt from (") && IbatisFormatter.rawKeptCount(r.issues) == 2
+                && r.issues.get(0).line == 2);
+        if (IbatisFormatter.rawKeptCount(r.issues) != 2) {
+            System.out.println("   \uC2E4\uC81C: " + r.issues);
+        }
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

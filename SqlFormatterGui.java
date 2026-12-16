@@ -1160,9 +1160,11 @@ public class SqlFormatterGui extends JFrame {
                 output.setText(rep.formatted);
                 SqlSyntax.recolor(output);
                 output.setCaretPosition(0);
-                setStatus("\uBCC0\uD658 \uC644\uB8CC (\uC720\uD615: " + (rep.ibatis ? "iBatis" : "Oracle SQL") + ", \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC).", STATUS_OK);
+                int raw = IbatisFormatter.rawKeptCount(rep.issues);
+                Color done = raw > 0 ? STATUS_WARN : STATUS_OK;
+                setStatus(doneStatus(rep.ibatis, raw), done);
                 if (!rep.traceExtracts.isEmpty()) {
-                    setStatus(status.getText() + " \ucd95\uc57d \ucffc\ub9ac\ub294 \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.", STATUS_OK);
+                    setStatus(status.getText() + " \ucd95\uc57d \ucffc\ub9ac\ub294 \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.", done);
                 }
             }
         } catch (Throwable ex) {
@@ -1174,6 +1176,15 @@ public class SqlFormatterGui extends JFrame {
             logTabs.setSelectedIndex(0);
             setStatus("\uC624\uB958: " + ex.getMessage(), STATUS_ERROR);
         }
+    }
+
+    /** \uBCC0\uD658 \uC131\uACF5 \uC0C1\uD0DC \uC904. \uD574\uC11D\uD558\uC9C0 \uBABB\uD574 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB454 \uAD6C\uAC04\uC774 \uC788\uC73C\uBA74 \uADF8 \uAC74\uC218\uB97C \uC54C\uB9B0\uB2E4 (C57) */
+    static String doneStatus(boolean ibatis, int rawKept) {
+        if (rawKept > 0) {
+            return "\uBCC0\uD658 \uC644\uB8CC \u2014 \uD574\uC11D\uD558\uC9C0 \uBABB\uD574 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB454 \uAD6C\uAC04 " + rawKept
+                    + "\uACF3 (\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).";
+        }
+        return "\uBCC0\uD658 \uC644\uB8CC (\uC720\uD615: " + (ibatis ? "iBatis" : "Oracle SQL") + ", \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC).";
     }
 
     // \uC0C1\uD0DC \uC904 \uAE00\uC790\uC0C9: \uC624\uB958 \uBE68\uAC15, \uAC80\uC99D \uC2E4\uD328 \uC8FC\uD669, \uC131\uACF5 \uCD08\uB85D (\uB85C\uADF8 \uD0ED \uC0C9\uACFC \uAC19\uC74C). \uADF8 \uBC16\uC758 \uC548\uB0B4\uB294 \uAE30\uBCF8\uC0C9.

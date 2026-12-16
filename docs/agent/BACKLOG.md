@@ -4,6 +4,13 @@
 > 형식: `[ID] 제목 — 관련 요구사항 · 보고자 · 난이도 · 상태`
 
 ## 진행 중
+- [C57] 서브쿼리 안 동적 태그 + `isEqual`/`isNotEqual` 양자택일 ORDER BY 면 정렬하지 않고 경고도 0건 — 요구사항 1-3·설계 방침(경고) 위반 · 현업(높음) · 중간~큼 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C57 선택, 확인 ②: 승인 — 추천안 1, ⓐ+ⓑ)
+  - 구현: IbatisFormatter.java — ⓑ `renderWhole`·`renderRootWhole` 이 실패하면 양자택일 모드로 한 번 더(Emitter `twins`·`deferTwin`: `hasPositiveTwin` 에 걸리는 뒤 갈래는 내용 없이 자리만, 태그 줄은 표시 글 `<~TWn~>`). `placeTwins` 가 표시 글을 태그로 되돌리고 뒤 갈래를 조각 단위로 그려 앞 갈래(`twinPartner`)와 같은 태그 열·내용 열로 끼움. 기존 다시 읽기 검증 그대로. ⓐ `formatSql` 이 코드 있는 조각을 원문으로 둘 때 `warn(RAW_KEPT)`(조각 시작 위치당 한 번, `rawWarned`), `rawKeptCount`. SqlFormatterGui.java — `doneStatus`: 경고가 있으면 주황 `변환 완료 — 해석하지 못해 원문 그대로 둔 구간 n곳 (로그 경고 참고).`
+  - 테스트: IbatisTest +5 (35→40), MainTest +1 (47→48)
+  - 검증: `bash build.sh` 10종 통과 (다른 테스트 기대값 변경 없음, Fuzz·Stress 실패 0). CLI `/tmp/c57/a.xml` 설계 예상과 같음, `c.xml` 태그 줄 4→6·5칸, `e.xml`(짝 아닌 두 ORDER BY) 원문 + 경고 2건, `f.xml`(값 자리 짝) 정렬, `sample/ibatis_sample.xml` 그대로·경고 없음. GUI 도구 `.qa/20261217-070755/01_alt_orderby.png`(정렬·초록), `02_raw_warning.png`(주황 상태 줄·로그 경고·입력 칸 주황 칠)
+  - 바뀐 기존 결과: 정렬 기대값 없음. 경고가 새로 붙는 샘플: stress_cases `ib_count_paging_include`·trace_cases `c02_paging_include`(페이징 `<sql>` 머리·꼬리 조각은 괄호가 반쪽이라 원래 원문 그대로 → 경고 2건, 검증은 통과)
+  - 한계: 뒤 갈래 안은 조각 단위 정렬(여러 줄 조건이면 `=` 열이 문장과 어긋날 수 있음). 짝이 아닌 태그의 같은 절은 여전히 원문(경고로 알림). 페이징 include 매퍼도 주황 상태 줄이 됨
+  - 커밋: 아직 안 함
 - [C46] 왼쪽 [여러 줄 붙여넣기…]에 컬럼 명세(1줄·테이블마다 1줄·`TB_ACCT.ACCT_NO 설명`)를 넣으면 테이블 설명·잘못된 스키마로 등록 — 요구사항 3 위반 · 현업(높음) · 작음~중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C46 선택, 확인 ②: 승인 — 추천안 1)
   - 구현: SpecEditor.java 만 — `TYPE_WORDS`, static `nameNameDesc`(모든 줄 '이름·이름·설명', 둘째 칸 빈 줄 허용, 타입 낱말·이름 열 셋 제외), `dotColumns`(점 앞이 등록된 테이블), `columnPaste`(openPaste 전환 판정), `pasteGuess`(왼쪽에서 넘어왔거나 첫 칸이 모두 등록된 테이블이면 테이블명 열=1열), static `pasteDoneText`. `apply` 결과에 [3]=테이블 설명 갱신 수 추가(앞 3칸 그대로). 미리보기: 테이블명 열 없이 `TABLE.COLUMN` 만이면 '컬럼 n개'·[적용] 켬
   - 테스트: SpecEditorTest +7 (32→39)
@@ -111,6 +118,58 @@
   - 진행기(단계 지시·빌드 재확인·커밋·LOG 기록 자동화)가 깨끗한 출력도 '실패'로 판정하던 문제 → 관찰자가 진행기 수정. 잔여물 `BACKLOG.md.tmp` 삭제됨
 
 ## 후보
+> 사이클 13 후보 정리 (2026-12-17). 현업: 위반 2건(높음 1·중간 1) + 제안 2건, build 10종 통과·예시 1·2 정상. UX: 3건(코드·문서 기준, 실화면 미확인). 개발 담당이 코드로 원인 위치 확인(IbatisFormatter 782·832~853행, SqlFormatterGui 570~603행). Bash 실행은 권한 거부라 CLI·GUI 재현은 보고 기준, 설계 때 다시 확인.
+> 사이클 13 추천: **C57**. 후보 순서: C57 > C58 > C59 > C60 > H32. 관찰자 판단: H33(2-6 충돌)·H34(빌드).
+> 참고: 커밋 전 6건(C46·C41·C42·C10·C23·C22)이 5단계 대기 중. C57 은 IbatisFormatter(C42 와 같은 파일), C58 은 SqlLineage(C41), C59·H32 는 SqlFormatterGui(C10·C22), C60 은 SpecEditor(C46)+SqlFormatterGui 라 모두 겹침 → 커밋 전 6건을 먼저 확인 ③ 받는 편이 안전.
+
+- [C57] 서브쿼리 안 동적 태그 + `isEqual`/`isNotEqual` 양자택일 ORDER BY 가 있으면 SQL 을 전혀 정렬하지 않고 경고도 0건(GUI 초록 '변환 완료') — 요구사항 1-3·설계 방침(경고) 위반 · 현업(높음) · 중간~큼 · **사이클 13 추천**
+  - 재현: 현업 보고 쿼리(`from (select … <isNotEmpty …> … group by a.acct_no) t where … <isEqual …> order by … </isEqual> <isNotEqual …> order by … </isNotEqual>`), `.qa/20261217-064247/01_alt_orderby.png`
+  - 원인(코드 확인): ① `renderWhole`(1000행)이 태그를 모두 참으로 이어 붙여 ORDER BY 가 두 번 → 해석 실패 → 782행 조각 단위로 ② 조각은 괄호 짝이 안 맞아 `formatSql` 852행 `reindent`(원문 그대로) — 이때 경고를 남기지 않음
+  - 방향(확인 ②에서 선택): ⓐ 원문으로 둔 조각마다 `[경고] Line n: 해석하지 못해 원문 그대로 두었습니다` + 상태 줄 주황(작음) ⓑ 문장 정렬 때 같은 property 의 isEqual/isNotEqual(isNull/isNotNull 등) 짝은 한쪽 갈래만 넣어 해석(중간~큼). ⓐ는 꼭, ⓑ는 같이 할지 판단
+  - 영향: IbatisFormatter.java, IbatisTest +회귀. ⓐ는 정렬 결과 그대로(경고만 추가 — 다른 iBatis 테스트 경고 건수 기대값 확인 필요). ⓑ는 해당 쿼리 정렬 결과가 바뀜 → 확인 ②
+  - **상태: → 진행 중(사이클 13 선택, 4단계 완료). 아래는 설계 때 내용**
+  - 재현(CLI 실행 확인): `/tmp/c57/a.xml`(보고 쿼리) → SQL 소문자 원문, 경고 0. `b.xml`(isNotEqual 뺌) → 정상 정렬. `c.xml`(FROM·ORDER BY 양자택일, 서브쿼리 없음) → 조각 단위 정렬, 태그 4칸. `d.xml`(c 에서 isNotEqual 뺌) → 문장 정렬, 태그 6·5칸
+  - 설계 ⓑ: `renderWhole`·`renderRootWhole` 이 실패했을 때만 한 번 더 시도. Emitter 가 기존 `hasPositiveTwin`(추적 펼침과 같은 기준: isEmpty↔isNotEmpty, isNull↔isNotNull, isNotEqual↔isEqual, 값이 다른 isEqual 등)에 걸리는 뒤 갈래는 내용 없이 태그 표식만 넣음 → 문장 정렬 → 뒤 갈래 태그 줄은 앞 갈래 태그와 같은 열, 내용은 앞 갈래 내용 첫 줄과 같은 열로 조각 정렬해 끼움 → 기존 다시 읽기 검증(태그·토큰·주석 같음) 통과할 때만 씀
+  - 설계 ⓐ: `formatSql` 이 코드가 있는 조각을 `reindent`(원문 그대로)로 둘 때 `warn(조각 시작, "문장 전체를 해석하지 못해 이 구간은 원문 그대로 두었습니다(들여쓰기만 맞춤).")`. GUI 는 검증 통과여도 이 경고가 있으면 상태 줄 주황 `변환 완료 — 원문 그대로 둔 구간 n곳 (로그 경고 참고)`
+  - 바뀌는 기존 결과: 지금 문장 정렬에 실패하던 양자택일 쿼리만(a·c 유형). 고정 기대값이 있는 테스트·sample 없음(짝 태그 있는 곳: IbatisTest 185행 isNull 단독, MainTest 55행·trace_cases 109·182행은 추적 결과, stress_cases 350·476행은 검증·오류 여부만) — 구현 때 build 로 확정
+  - 테스트(예정): IbatisTest +5 (a 유형 정렬 / 다시 정렬해도 같음 / c 유형 태그 열 / 값 자리 isNotEmpty·isEmpty 짝 검증 통과 / 짝 아닌 두 ORDER BY → 원문 + 경고 1건), MainTest +1 (경고가 상태 판정까지 감)
+  - 파일: IbatisFormatter.java, SqlFormatterGui.java(상태 줄 색) — C42·C10·C22 와 겹침
+- [C58] MINUS·INTERSECT 추적에서 빼는 쪽 블록을 `[UNION 블록 2]` 원천으로 표시, "제외되는 행"을 "대상 행"으로 설명 — 요구사항 6 위반 · 현업(중간) · 중간 · 후보
+  - 재현: `-trace cust_nm` / `select c.cust_no, c.cust_nm from tb_cust c where c.use_yn = 'Y' minus select d.cust_no, d.cust_nm from tb_cust_black d where d.reg_dt >= '20260101'`. INTERSECT 는 미실행
+  - 방향: 블록 제목을 연산자대로(`[MINUS 블록 2]`), MINUS 2번째 이후 블록은 '원천' 대신 "이 블록과 같은 행은 결과에서 빠집니다" 영향 조건으로, 블록 1 영향 조건에 MINUS 한 줄. INTERSECT 는 "양쪽에 모두 있는 행만"
+  - 영향: SqlLineage.java(50행 블록 구조에 연산자 보관), LineageTest·sample/trace_cases.txt 기대값 확인. 축약 쿼리·정렬 결과 그대로, 추적 설명만 바뀜 → 확인 ②
+- [C59] 쿼리 트리 마디 더블클릭 때 이동과 함께 마디가 접히거나 펼쳐짐 — 요구사항 3 범위 안 · UX(중간, 추정) · 작음 · 후보
+  - 근거: SqlFormatterGui 570~603행 `setToggleClickCount` 없음(JTree 기본 2). 제안 `skeletonTree.setToggleClickCount(0)` 한 줄. GUI 도구로 먼저 재현(`dblclick`)
+- [C60] 명세 편집 창에서 Ctrl+Enter 가 안 먹음(추정), GUI_GUIDE 8장은 '창 어디서나' — 요구사항 3 범위 안 · UX(중간) · 작음 · 후보
+  - 근거: SpecEditor 1286행 창에 연결 없음, SqlFormatterGui 299행은 본 창만. 제안: 편집 창 루트에 같은 run 동작 연결(붙여넣기 모달 창 제외), 아니면 가이드를 '기본 창 어디서나' 로. C32(본 창 전체 단축키)·C50(명세 변경 신호)과 묶을지 관찰자 판단
+- [H32] 컬럼 추적 탭 첫 안내 줄이 오른쪽에서 잘림 → 머리 주석 두 줄로, '결과 창' → '결과 칸' — 요구사항 6 범위 안(문구) · UX(낮음) · 작음 (SqlFormatterGui 527행). 축약 쿼리 본문 그대로. H6(용어 통일)과 같은 방향
+- [H33] 120자 넘는 DECODE 를 '비교값, 결과' 짝 단위로 줄바꿈 — **요구사항 2-6(인자 단위)과 충돌** · 현업(제안) · 중간 · 관찰자 판단 필요. H22(IN 목록 채우기)와 같은 성격
+- [H34] build.sh 에 1.8 기준 검사(`--release 8`) 넣기 — 요구사항 밖(빌드, 절대 규칙 1 보강) · 현업(제안) · 작음 · 관찰자 판단 필요
+  - 주의: `--release` 는 JDK 9+ javac 에만 있어 실제 JDK 1.8 PC 에서는 그 옵션으로 빌드가 실패함 → javac 버전을 보고 9 이상일 때만 붙여야 함. H10 때 수동 `javac --release 8` 통과 확인함
+- 확인 못 함: 실제 Windows 화면, INTERSECT 추적, 쿼리 트리 더블클릭·명세 창 Ctrl+Enter 실동작
+
+> 사이클 12 후보 정리 (2026-12-16). 현업: 위반 2건(높음 1·중간 1) + 덧붙임 1건, build 10종 통과·예시 1·2 정상. UX: 3건(코드·문서 기준, 1번은 추정). 개발 담당이 코드로 원인 위치 확인. Bash 실행은 권한 거부라 CLI·GUI 재현은 보고 기준으로 하고, 설계 때 다시 확인.
+> 사이클 12 추천: **C52**. 후보 순서: C52 > C53 > C55 > C56 > C54. 그다음 H31.
+> 참고: C52 는 SqlTokenizer.java 만 고쳐서, 커밋 전 6건(C46·C41·C42·C10·C23·C22)과 파일이 겹치지 않음. C55·C56·H31 은 SqlFormatterGui(C10·C22 와 같은 파일), C53 은 SqlLineage(C41 과 같은 파일)라 그 커밋 뒤가 안전.
+
+- [C52] 이름에 붙은 `$param$`·`#param#`(`tb_acct_$yyyymm$`, `a.prod_#prodSfx#`)을 대문자로 바꾸고 동일성 검증도 통과시킴 — 요구사항 1-4·5 위반 · 현업(높음) · 작음~중간 · **사이클 12 추천**
+  - 원인(코드 확인): SqlTokenizer 488행 `isIdentPart` 에 `$`·`#` 이 들어 있어 `amt_$mmCd$` 가 WORD 토큰 하나가 됨. 그래서 `display()` 75행이 대문자로 바꾸고, `upper()` 69행으로 비교하니 검증도 통과함. 따로 떨어진 `$schemaNm$` 은 184행 `readIbatisBind` 로 가서 원문이 유지됨
+  - 방향: WORD 안에 `$…$`·`#…#` 짝이 있으면 바인드 부분은 원문 그대로 출력하고 비교도 대소문자를 가려서 함. `v$session`·`SYS$X` 처럼 `$` 가 하나뿐인 Oracle 이름은 지금처럼 대문자로 바꿈(TokenizerTest 29행). 앞 이름 부분(`TB_ACCT_`)을 대문자로 할지는 확인 ② 에서 정함
+  - 영향: SqlTokenizer.java, TokenizerTest·FormatterTest·IbatisTest +회귀. 이런 이름이 들어간 쿼리는 정렬 결과가 바뀜 → 확인 ② 필수. 기대값 확인 필요: LineageTest 177행·sample/trace_cases.txt 162행(`tb_log_$ym$`)
+- [C53] 스칼라 서브쿼리의 연결 조건을 "조인 조건: 짝이 맞는 행만 남습니다" 로 설명하고, 메인 바로 아래면 `[서브쿼리 1]` 위치도 안 보임 — 요구사항 6 위반 · 현업(중간) · 중간 · 후보
+  - 재현: `-trace cust_nm` / `select a.acct_no, (select c.cust_nm from tb_cust c where c.cust_no = a.cust_no and c.del_yn = 'N') cust_nm from tb_acct a`. 인라인 뷰 안 스칼라 서브쿼리도 같음
+  - 원인 위치: SqlLineage 1292~1308행이 스칼라 서브쿼리를 `traceItem` 으로 들어가 일반 WHERE 문구를 그대로 씀. 1307행 `strip(loc)` 가 메인일 때 위치를 비우는지 설계 때 확인
+  - 제안 문구: "짝이 없으면 바깥 행은 남고 이 값만 NULL" (안쪽 필터 조건도 같은 뜻). 정렬 결과 그대로, 추적 설명만 바뀜 → 확인 ②
+- [C54] BETWEEN 식이 120자를 넘으면 짧은 함수 `TO_CHAR(SYSDATE, 'YYYYMMDD')` 를 인자마다 쪼갬 — 요구사항 2-6 위반 · 현업(중간) · 중간~큼 · 후보. C18(`+`)·C7(`||`)과 같은 갈래(긴 식의 줄바꿈 위치). C11 판단(1단 짧은 함수는 한 줄)과 맞춰 셋을 묶어 설계할지 관찰자 판단. 정렬 결과가 바뀜 → 확인 ②
+- [C55] 창을 처음 열면 입력 칸에 포커스가 없어 Ctrl+V·Ctrl+Enter 가 안 먹음(추정) — 요구사항 3 범위 안 · UX(높음) · 작음 · 후보
+  - 근거: SqlFormatterGui 333~343행에 포커스 지정 없음, 입력 칸 포커스는 1182행(오류 때)뿐. README 158행 사용 순서와 어긋남
+  - 제안: 창이 뜨면 입력 칸에 포커스를 주고 예시 쿼리를 전체 선택 → C27(예시에 섞임)도 해결. C32(창 전체 Ctrl+Enter)와 묶을지 관찰자 판단. GUI 도구로 먼저 재현(`key control V` → `key control ENTER` → `dump`)
+- [C56] '컬럼 추적' 탭이 한 번 열리면 추적을 비우고 다시 변환해도 로그 탭으로 돌아오지 않음 — 요구사항 6·처리 순서 범위 안 · UX(중간) · 작음 · 후보
+  - 근거: `setTraceExtracts` 485~488행만 탭을 고르고, 469~475행(결과 없음)은 그대로 둠. 검증 통과·경고 문구를 놓침
+  - 제안: 추적 결과가 없으면 로그 탭으로 돌림. 있으면 상태 줄 끝에 `설명은 '로그' 탭` 을 덧붙임. 보류 H11(오류 때 로그 탭)과 같은 곳이라 묶음
+- [H31] 더블클릭 이동(681행)·결과 복사(370행) 문구가 변환 결과 상태(성공·오류·검증 실패)를 덮고, 입력을 되돌리면(1146행) '이동했습니다' 가 다시 나옴 — 요구사항 3 범위 안 · UX(낮음) · 작음. 제안: ` · 7행으로 이동` 처럼 결과 문구 뒤에 덧붙이고 색은 그대로. C22 의 `runStatusText` 를 같이 씀
+- 확인 못 함: GUI 화면(현업·UX 모두 안 봄), 실제 Windows 에서 창을 처음 열 때 포커스 위치
+
 > 사이클 11 후보 정리 (2026-12-16). 관찰자 요청 "명세 등록 ui쪽 이상한 거 없나 봐줘" 에 답함 — 전부 명세 편집 창(SpecEditor) 항목. 현업: 위반 2건(GUI 도구 재현 `.qa/20261216-225233/06_left_single_row-dlg1.png`·`.qa/20261216-225322/12_dot_after-dlg1.png`) + 위반 의심 1건 + 제안 1건. UX: 5건(코드·문서 기준, 1·5번은 추정). 개발 담당이 코드로 원인 위치 확인: SpecEditor `guess` 643행(`body.size() >= 2` 이고 첫 열 값이 반복될 때만 테이블 열로 봄), `openPaste` 1808행, `buildSpec` 332·336행(설명 빈 항목 뺌).
 > 사이클 11 추천: **C46**. 후보 순서: C46 > C48 > C47 > C49 > C50. 그다음 C51 > H30.
 > 참고: C46~C49 는 SpecEditor.java 만 고쳐서, 커밋 전 5건(C41·C42·C10·C23·C22)과 파일이 겹치지 않음. C50 은 SqlFormatterGui(C10·C22 와 같은 파일)라 그 커밋 뒤가 안전.
