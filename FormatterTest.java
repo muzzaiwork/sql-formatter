@@ -239,6 +239,23 @@ public class FormatterTest {
             System.out.println(cr.output);
         }
 
+        // C11: \uB2EB\uB294 \uAD04\uD638 \uBC14\uB85C \uB4A4 \uC8FC\uC11D\uC740 \uD55C \uC904 \uD310\uC815\uC5D0\uC11C \uBE7C\uACE0 \uADF8\uB300\uB85C \uBD99\uC778\uB2E4 (\uC694\uAD6C\uC0AC\uD56D 2-6)
+        expect("C11 ) \uB4A4 -- SELECT\u00B7WHERE", "select a.acct_no, nvl(a.bal_amt,0) -- c1\nfrom tb_acct a where a.nm = nvl(:nm,'X') -- c2",
+                "SELECT A.ACCT_NO\n     , NVL(A.BAL_AMT, 0) -- c1\n  FROM TB_ACCT A\n WHERE A.NM = NVL(:nm, 'X') -- c2");
+        expect("C11 ) \uB4A4 -- GROUP BY\u00B7ORDER BY", "select a.k from t a group by substr(a.d,1,4) -- c1\norder by nvl(a.e,0) -- c2",
+                "SELECT A.K\n  FROM T A\n GROUP BY SUBSTR(A.D, 1, 4) -- c1\n ORDER BY NVL(A.E, 0) -- c2");
+        expect("C11 ) \uB4A4 \uC5EC\uB7EC \uC904 /* */", "select decode(a.t,'1',nvl(a.b,0),0) /* c3\n c4 */\nfrom t a",
+                "SELECT DECODE(A.T, '1', NVL(A.B, 0), 0) /* c3\n c4 */\n  FROM T A");
+        expect("C11 IN \uBAA9\uB85D \uB4A4 --", "select a.x from t a where a.j in (1,2) -- c",
+                "SELECT A.X\n  FROM T A\n WHERE A.J IN (1, 2) -- c");
+        // \uBC14\uB00C\uC9C0 \uC54A\uC544\uC57C \uD558\uB294 \uAC83: \uC778\uC790 \uC548 \uC8FC\uC11D, 3\uB2E8\uACC4 \uC911\uCCA9
+        expect("C11 \uC778\uC790 \uC548 \uC8FC\uC11D\uC740 \uC904\uBC14\uAFC8", "select nvl(a.b, -- in\n0) v from t a",
+                "SELECT NVL(A.B -- in\n         , 0) V\n  FROM T A");
+        expect("C11 \uC548\uCABD \uD568\uC218 ) \uB4A4 \uC8FC\uC11D\uC740 \uBC14\uAE65 \uC904\uBC14\uAFC8", "select nvl(nvl(a.b,0) -- c\n,1) v from t a",
+                "SELECT NVL(NVL(A.B, 0) -- c\n         , 1) V\n  FROM T A");
+        expect("C11 3\uB2E8\uACC4 \uC911\uCCA9\uC740 \uADF8\uB300\uB85C", "select nvl(nvl(nvl(a.b,0),0),0) -- c\nfrom t a",
+                "SELECT NVL(NVL(NVL(A.B, 0), 0)\n         , 0) -- c\n  FROM T A");
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

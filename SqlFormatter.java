@@ -564,18 +564,24 @@ public class SqlFormatter {
             o.sp();
         }
         o.tok(t.display());
-        if (t.trailingComments != null) {
-            for (SqlTokenizer.Token c : t.trailingComments) {
-                if (isMarker(c.text)) {
-                    o.mark(c.text);
-                    continue;
-                }
-                o.sp();
-                o.tok(c.text);
-                o.lineHasComment = true;
-                if (c.type == SqlTokenizer.Type.LINE_COMMENT) {
-                    o.needNl = true;
-                }
+        writeTrailing(o, t.trailingComments);
+    }
+
+    /** 토큰 뒤에 붙은 주석 (줄 주석이면 다음 출력은 새 줄에서) */
+    private void writeTrailing(Out o, List<SqlTokenizer.Token> cs) {
+        if (cs == null) {
+            return;
+        }
+        for (SqlTokenizer.Token c : cs) {
+            if (isMarker(c.text)) {
+                o.mark(c.text);
+                continue;
+            }
+            o.sp();
+            o.tok(c.text);
+            o.lineHasComment = true;
+            if (c.type == SqlTokenizer.Type.LINE_COMMENT) {
+                o.needNl = true;
             }
         }
     }
@@ -1847,10 +1853,23 @@ public class SqlFormatter {
         int c0 = o.col;
         Out inline = new Out(c0);
         inline.cont = c0 + 1;
-        renderGroupInline(inline, g);
+        // 닫는 괄호 바로 뒤 주석은 한 줄 판정·폭 계산에서 빼고, 판정 뒤에 붙인다 (요구사항 2-6)
+        List<SqlTokenizer.Token> tail = g.close == null ? null : g.close.trailingComments;
+        if (tail != null) {
+            g.close.trailingComments = null;
+        }
+        try {
+            renderGroupInline(inline, g);
+        } finally {
+            if (tail != null) {
+                g.close.trailingComments = tail;
+            }
+        }
         boolean fits = !inline.multi() && inline.col <= exprWidth();
+        int inlineCol = inline.col;
+        writeTrailing(inline, tail);
         boolean deep = g.functionCall && functionDepth(g) >= opt.funcNestBreak && g.args.size() > 1
-                && (!opt.compactExpr || inline.col > opt.maxWidth);
+                && (!opt.compactExpr || inlineCol > opt.maxWidth);
         if (singleLine || (fits && !deep)) {
             o.append(inline);
             return;
