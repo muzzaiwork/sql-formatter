@@ -67,7 +67,7 @@ public class SqlFormatterMain {
                 } else {
                     r = new SqlAnalyzer(spec, null).analyze(sts);
                     if (!e[0].isEmpty()) {
-                        // 뼈대도 문장 태그 이름 마디로 감싼다
+                        // 쿼리 트리도 문장 태그 이름 마디로 감싼다
                         SqlAnalyzer.Node tag = new SqlAnalyzer.Node(e[0], 0);
                         tag.kids.addAll(r.skeleton.kids);
                         r.skeleton.kids.clear();
@@ -552,7 +552,7 @@ public class SqlFormatterMain {
         TableSpec spec = specFile == null ? null : TableSpec.fromFile(new File(specFile), enc);
         Report rep = process(input, spec, traces, schema);
         if (skeleton && rep.analysis != null) {
-            rep.text = rep.text + "\n[\ubf08\ub300]\n" + rep.analysis.skeleton.toTree();
+            rep.text = rep.text + "\n[\ucffc\ub9ac \ud2b8\ub9ac]\n" + rep.analysis.skeleton.toTree();
         }
         if (analyze && rep.analysis != null) {
             rep.text = rep.text + "\n[\uAD6C\uC870\u00B7\uC870\uC778 \uBD84\uC11D]\n" + rep.analysis.toText();
@@ -578,7 +578,7 @@ public class SqlFormatterMain {
     private static void usage() {
         System.out.println("\uC0AC\uC6A9\uBC95: java SqlFormatterMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-analyze] [-skeleton] [-schema] [-left] [-hoist] [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
         System.out.println("  -analyze : \uAD6C\uC870 \uAC1C\uC694\u00B7\uC870\uC778 \uC694\uC57D\u00B7\uC870\uC778 \uC704\uD5D8\uC744 \uB4A4\uC5D0 \uBD99\uC785\uB2C8\uB2E4.");
-        System.out.println("  -skeleton: \ucffc\ub9ac \ubf08\ub300(SELECT\u00b7FROM/JOIN\u00b7WHERE\u00b7\ud558\uc704 \ucffc\ub9ac)\ub97c \ud2b8\ub9ac\ub85c \ub4a4\uc5d0 \ubd99\uc785\ub2c8\ub2e4.");
+        System.out.println("  -skeleton: \ucffc\ub9ac \ud2b8\ub9ac(SELECT\u00b7FROM/JOIN\u00b7WHERE\u00b7\ud558\uc704 \ucffc\ub9ac)\ub97c \ud2b8\ub9ac\ub85c \ub4a4\uc5d0 \ubd99\uc785\ub2c8\ub2e4.");
         System.out.println("  -hoist   : \ud56d\ubaa9 \uc55e\ub4a4 \uc8fc\uc11d\uc744 \uadf8 \ud56d\ubaa9 \uc704 \uc904\ub85c \uc62e\uae41\ub2c8\ub2e4(\uc8fc\uc11d \ub0b4\uc6a9\uc740 \uadf8\ub300\ub85c).");
         System.out.println("  -left    : SELECT/FROM/WHERE/JOIN \ud0a4\uc6cc\ub4dc\ub97c \uc67c\ucabd \ub05d\uc5d0 \ub9de\ucda5\ub2c8\ub2e4(\uae30\ubcf8\uc740 \ud0a4\uc6cc\ub4dc \ub05d\uc744 \ub9de\ucd94\ub294 \uc624\ub978\ucabd \uc815\ub82c).");
         System.out.println("  -schema  : \uBA85\uC138\uC5D0 SCHEMA.TABLE \uB85C \uC801\uD78C \uD14C\uC774\uBE14\uC740 \uCFFC\uB9AC\uC758 \uD14C\uC774\uBE14\uBA85 \uC55E\uC5D0 \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC785\uB2C8\uB2E4.");

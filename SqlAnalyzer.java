@@ -35,7 +35,7 @@ public class SqlAnalyzer {
         }
     }
 
-    /** 뼈대 트리의 마디. line 은 정렬 결과의 행 번호(없으면 0) */
+    /** 쿼리 트리의 마디. line 은 정렬 결과의 행 번호(없으면 0) */
     public static class Node {
         public final String text;
         public final int line;
@@ -80,7 +80,7 @@ public class SqlAnalyzer {
 
     public static class Result {
         public final List<Line> lines = new ArrayList<Line>();
-        /** 쿼리 뼈대: 자식 하나가 문장 하나 */
+        /** 쿼리 트리: 자식 하나가 문장 하나 */
         public final Node skeleton = new Node("", 0);
         public int riskCount;
         public int blockCount;
@@ -134,7 +134,7 @@ public class SqlAnalyzer {
             try {
                 skStatement(st, prefix, res.skeleton);
             } catch (RuntimeException ex) {
-                res.skeleton.add(new Node(prefix + "\ubf08\ub300\ub97c \ub9cc\ub4e4\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex, 0));
+                res.skeleton.add(new Node(prefix + "\ucffc\ub9ac \ud2b8\ub9ac\ub97c \ub9cc\ub4e4\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex, 0));
             }
         }
         if (res.lines.isEmpty()) {
@@ -329,7 +329,7 @@ public class SqlAnalyzer {
     }
 
     // =====================================================================
-    // 뼈대 트리: SELECT / FROM·JOIN / WHERE / GROUP BY ... 와 하위 쿼리
+    // 쿼리 트리: SELECT / FROM·JOIN / WHERE / GROUP BY ... 와 하위 쿼리
     // =====================================================================
 
     private void skStatement(SqlParser.Statement st, String prefix, Node parent) {

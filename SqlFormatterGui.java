@@ -139,7 +139,7 @@ public class SqlFormatterGui extends JFrame {
         JPanel anaPanel = titled("\uAD6C\uC870 \uAC1C\uC694 \u00B7 \uC870\uC778 \uC694\uC57D \u00B7 \uC870\uC778 \uC704\uD5D8 (\uC904 \uB354\uBE14\uD074\uB9AD \u2192 \uACB0\uACFC \uC704\uCE58\uB85C \uC774\uB3D9)", analysisArea);
         logTabs.addTab("\uB85C\uADF8", logPanel);
         logTabs.addTab(ANALYSIS_TAB, anaPanel);
-        logTabs.addTab("\ubf08\ub300", buildSkeletonPanel(mono));
+        logTabs.addTab("\ucffc\ub9ac \ud2b8\ub9ac", buildSkeletonPanel(mono));
         JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output, true);
 
         JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
@@ -343,7 +343,7 @@ public class SqlFormatterGui extends JFrame {
         }
     }
 
-    // ---- 뼈대 탭: SELECT / FROM·JOIN / WHERE / 하위 쿼리를 트리로
+    // ---- 쿼리 트리 탭: SELECT / FROM·JOIN / WHERE / 하위 쿼리를 트리로
 
     private JPanel buildSkeletonPanel(Font mono) {
         skeletonTree.setRootVisible(false);
@@ -370,7 +370,7 @@ public class SqlFormatterGui extends JFrame {
             }
         });
         JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder("\ucffc\ub9ac \ubf08\ub300 (\u25b6 \ud3bc\uce58\uae30/\uc811\uae30, \ub354\ube14\ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58\ub85c \uc774\ub3d9)"));
+        panel.setBorder(BorderFactory.createTitledBorder("\ucffc\ub9ac \ud2b8\ub9ac (\u25b6 \ud3bc\uce58\uae30/\uc811\uae30, \ub354\ube14\ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58\ub85c \uc774\ub3d9)"));
         panel.add(new JScrollPane(skeletonTree), BorderLayout.CENTER);
         JPanel bar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 2));
         JButton ex = new JButton("\ubaa8\ub450 \ud3bc\uce58\uae30");
@@ -381,7 +381,16 @@ public class SqlFormatterGui extends JFrame {
                 }
             }
         });
-        JButton fold = new JButton("\ud558\uc704 \ucffc\ub9ac\ub9cc \ubcf4\uae30");
+        JButton col = new JButton("\ubaa8\ub450 \uc811\uae30");
+        col.setToolTipText("\ubb38\uc7a5(\uba54\uc778 \ucffc\ub9ac) \uc904\ub9cc \ub0a8\uae30\uace0 \ubaa8\ub450 \uc811\uc2b5\ub2c8\ub2e4.");
+        col.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                for (int i = skeletonTree.getRowCount() - 1; i >= 0; i--) {
+                    skeletonTree.collapseRow(i);
+                }
+            }
+        });
+        JButton fold = new JButton("\uc870\uac74\ub9cc \uc811\uae30");
         fold.setToolTipText("\uc870\uac74 \ubaa9\ub85d\uc740 \uc811\uace0 SELECT\u00b7FROM\u00b7\ud558\uc704 \ucffc\ub9ac \uad6c\uc870\ub9cc \ud3bc\uce69\ub2c8\ub2e4.");
         fold.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -389,6 +398,7 @@ public class SqlFormatterGui extends JFrame {
             }
         });
         bar.add(ex);
+        bar.add(col);
         bar.add(fold);
         panel.add(bar, BorderLayout.SOUTH);
         return panel;
