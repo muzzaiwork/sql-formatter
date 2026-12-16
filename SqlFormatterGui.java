@@ -541,6 +541,7 @@ public class SqlFormatterGui extends JFrame {
             output.getHighlighter().removeAllHighlights();
             output.getHighlighter().addHighlight(ln.getStartOffset(), ln.getEndOffset(), JUMP_PAINT);
             output.setCaretPosition(ln.getStartOffset());
+            @SuppressWarnings("deprecation") // JDK 9+ deprecated, 1.8 에는 modelToView2D 가 없다
             Rectangle r = output.modelToView(ln.getStartOffset());
             if (r != null) {
                 r.height = Math.max(r.height, output.getVisibleRect().height / 2);
@@ -629,6 +630,7 @@ public class SqlFormatterGui extends JFrame {
             for (int i = 0; i < n; i++) {
                 try {
                     int off = root.getElement(i).getStartOffset();
+                    @SuppressWarnings("deprecation") // JDK 9+ deprecated, 1.8 에는 modelToView2D 가 없다
                     Rectangle r = area.modelToView(off);
                     if (r == null) {
                         continue;

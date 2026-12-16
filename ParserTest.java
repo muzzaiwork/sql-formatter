@@ -80,6 +80,19 @@ public class ParserTest {
         expectError("select a from t where a = 1 2", 1, 29, "\uC5F0\uC0B0\uC790\uB098 AND/OR");
         check("ESCAPE/DATE/INTERVAL \uB9AC\uD130\uB7F4\uC740 \uC624\uB958 \uC544\uB2D8",
                 parseOne("select a from t where a like 'x%' escape '\\' and d > date '2020-01-01' and i < interval '1' day") != null);
+        // 함수 인자 안 쉼표 누락: 컬럼·바인드·닫는 괄호 바로 뒤 리터럴 (C6)
+        expectError("select a.emp_id, nvl(a.sal 0) sal from emp a", 1, 28, "쉼표 누락");
+        expectError("select decode(a.tp '1', 'A', 'B') tp from emp a", 1, 20, "쉼표 누락");
+        expectError("select nvl(substr(a.x, 1, 2) 'Z') z from t a", 1, 30, "쉼표 누락");
+        expectError("select nvl(#v# 0) z from t", 1, 16, "쉼표 누락");
+        expectError("select a from t where a.x in (a.y 'B')", 1, 35, "쉼표 누락");
+        // 리터럴 앞에 와도 정상인 문법은 오류가 아님
+        expectNoError("select trim(leading '0' from a), trim(trailing 'x' from b), trim(both ' ' from c) from t");
+        expectNoError("select j.* from t, json_table(t.doc, '$.items[*]' columns (nm varchar2(10) path '$.nm')) j");
+        expectNoError("select listagg(nm, ',' on overflow truncate '...' with count) within group (order by nm) from t");
+        expectNoError("select to_number(a.x default 0 on conversion error) from t a");
+        expectNoError("select nvl(a.dt, date '2020-01-01'), a.dt + interval '1' day, nvl(a.nm, n'x') from t a");
+        expectNoError("select nvl($col$ 'x') from t");
 
         System.out.println("ParserTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
@@ -115,6 +128,15 @@ public class ParserTest {
         check("\uC624\uB958 \uAC10\uC9C0: " + sql, ok);
         if (!ok) {
             System.out.println("   \uC2E4\uC81C: " + p.getIssues());
+        }
+    }
+
+    static void expectNoError(String sql) {
+        SqlParser p = new SqlParser(SqlTokenizer.tokenize(sql));
+        p.parseStatements();
+        check("오류 아님: " + sql, !p.hasErrors());
+        if (p.hasErrors()) {
+            System.out.println("   실제: " + p.getIssues());
         }
     }
 

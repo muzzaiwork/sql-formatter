@@ -1276,21 +1276,45 @@ public class SqlParser {
      * 쉼표 누락 감지: 연산자 없이 피연산자 두 개가 나란히 있으면 오류.
      * 예) SELECT A.X B.Y FROM ... / SELECT A B C FROM ...
      */
-    /** 괄호 안 인자에서 문자열/숫자 리터럴이 연산자 없이 붙어 있으면 쉼표 누락 (예: DECODE(X, 'Y', '사용' '미사용')) */
+    /**
+     * 괄호 안 인자에서 문자열/숫자 리터럴 앞에 연산자 없이 값이 붙어 있으면 쉼표 누락
+     * (예: DECODE(X, 'Y', '사용' '미사용'), NVL(A.SAL 0), DECODE(A.TP '1', ...), NVL(SUBSTR(X, 1, 2) 'Z')).
+     * 앞 값: 리터럴, 예약어가 아닌 단어(컬럼), 따옴표 이름, 바인드(#x#, :x), 닫는 괄호. $치환$ 은 보지 않는다.
+     * 단어끼리 붙은 경우(NVL(A.SAL A.COMM))는 CAST(X AS NUMBER) 등 정상 문법과 구별이 어려워 보지 않는다.
+     */
     private void checkAdjacentLiterals(Expr e) {
         SqlTokenizer.Token prev = null;
+        boolean prevGroup = false;
         for (Node n : e.parts) {
             SqlTokenizer.Token t = n instanceof TokNode ? ((TokNode) n).tok : null;
             boolean lit = t != null && (t.type == SqlTokenizer.Type.STRING || t.type == SqlTokenizer.Type.NUMBER);
-            if (lit && prev != null && !(prev.is("DATE") || prev.is("TIMESTAMP") || prev.is("INTERVAL"))) {
-                SqlTokenizer.Token pp = prev;
-                if (pp.type == SqlTokenizer.Type.STRING || pp.type == SqlTokenizer.Type.NUMBER) {
-                    error(t, "\uC27C\uD45C \uB204\uB77D \uC758\uC2EC: \uAD04\uD638 \uC548 \uC778\uC790\uC5D0\uC11C '" + t.display()
-                            + "' \uC55E\uC5D0 \uC27C\uD45C(,)\uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
-                    return;
-                }
+            if (lit && (prevGroup || (prev != null && isValueBeforeLiteral(prev)))) {
+                error(t, "\uC27C\uD45C \uB204\uB77D \uC758\uC2EC: \uAD04\uD638 \uC548 \uC778\uC790\uC5D0\uC11C '" + t.display()
+                        + "' \uC55E\uC5D0 \uC27C\uD45C(,)\uAC00 \uD544\uC694\uD574 \uBCF4\uC785\uB2C8\uB2E4.");
+                return;
             }
             prev = t;
+            prevGroup = n instanceof GroupNode;
+        }
+    }
+
+    /** 리터럴 바로 앞에 와도 문법에 맞는 Oracle 단어(예약어 목록 밖): TRIM(LEADING '0' FROM X), JSON_TABLE 의 PATH '$.a', LISTAGG 의 TRUNCATE '...', TO_NUMBER(X DEFAULT 0 ON CONVERSION ERROR) */
+    private static final Set<String> LITERAL_LEAD_WORDS = new HashSet<String>(Arrays.asList(
+            "LEADING", "TRAILING", "BOTH", "PATH", "TRUNCATE", "DEFAULT"));
+
+    /** 이 토큰 바로 뒤에 리터럴이 오면 쉼표 누락으로 볼 만한 값인지 (DATE·TIMESTAMP·INTERVAL 은 예약어라 제외됨) */
+    private static boolean isValueBeforeLiteral(SqlTokenizer.Token t) {
+        switch (t.type) {
+            case STRING:
+            case NUMBER:
+            case QUOTED_IDENT:
+                return true;
+            case BIND:
+                return !isTextSubst(t);
+            case WORD:
+                return !KEYWORDS.contains(t.upper()) && !LITERAL_LEAD_WORDS.contains(t.upper());
+            default:
+                return false;
         }
     }
 

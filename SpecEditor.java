@@ -1238,8 +1238,11 @@ public class SpecEditor {
                 }
             }
         });
+        // JDK 9+ 에서 deprecated 이지만 1.8 에는 대체 API 가 없다
+        @SuppressWarnings("deprecation")
+        int menuMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMask();
         dlg.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_F,
-                Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()), "specFocusFind");
+                menuMask), "specFocusFind");
         dlg.getRootPane().getActionMap().put("specFocusFind", new AbstractAction() {
             public void actionPerformed(ActionEvent e) {
                 searchField.requestFocusInWindow();
@@ -1434,8 +1437,11 @@ public class SpecEditor {
     }
 
     private void bindKeys(final JTable t, final boolean tableMode) {
+        // JDK 9+ 에서 deprecated 이지만 1.8 에는 대체 API 가 없다
+        @SuppressWarnings("deprecation")
+        int menuMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMask();
         t.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_V,
-                Toolkit.getDefaultToolkit().getMenuShortcutKeyMask()), "specPaste");
+                menuMask), "specPaste");
         t.getActionMap().put("specPaste", new AbstractAction() {
             public void actionPerformed(ActionEvent e) {
                 openPaste(tableMode, clipboardText());
