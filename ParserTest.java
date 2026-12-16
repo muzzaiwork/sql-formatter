@@ -94,6 +94,15 @@ public class ParserTest {
         expectNoError("select nvl(a.dt, date '2020-01-01'), a.dt + interval '1' day, nvl(a.nm, n'x') from t a");
         expectNoError("select nvl($col$ 'x') from t");
 
+        // [점검 7] 집합 연산 블록끼리 SELECT 항목 수가 다르면 오류 (ORA-01789), * 가 있으면 비교 안 함
+        expectError("select a from t union select a, b from u", 1, 17, "항목 수가 다릅니다(1개 / 2개)");
+        expectError("select a, b from t union all select 1, 2 from dual minus select x from v", 1, 52, "MINUS");
+        expectError("select a from t union (select b from u union select c, d from w)", 1, 40, "UNION");
+        expectNoError("select a, b from t union select c, d from u");
+        expectNoError("select * from t union select a, b from u");
+        expectNoError("select a, b from t union all select x.*, 1 from x");
+        expectNoError("select a * b, c from t union select 1, 2 from dual");
+
         System.out.println("ParserTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

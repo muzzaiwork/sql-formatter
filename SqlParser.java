@@ -963,7 +963,64 @@ public class SqlParser {
             q.setOps.add(op);
             q.branches.add(parseBranch());
         }
+        checkSetOpColumns(q);
         return q;
+    }
+
+    /**
+     * UNION/MINUS/INTERSECT 위·아래 블록의 SELECT 항목 수가 다르면 오류 (Oracle ORA-01789).
+     * * 나 X.* 가 있는 블록은 항목 수를 알 수 없어 비교하지 않는다.
+     */
+    private void checkSetOpColumns(QueryNode q) {
+        int first = -1;
+        for (int i = 0; i < q.branches.size(); i++) {
+            int n = branchColumns(q.branches.get(i));
+            if (n < 0) {
+                continue;
+            }
+            if (first < 0) {
+                first = n;
+                continue;
+            }
+            if (n != first) {
+                SqlTokenizer.Token op = q.setOps.get(i - 1).get(0);
+                StringBuilder name = new StringBuilder();
+                for (SqlTokenizer.Token t : q.setOps.get(i - 1)) {
+                    name.append(name.length() > 0 ? " " : "").append(t.display());
+                }
+                error(op, name + " \uC704\u00B7\uC544\uB798 \uBE14\uB85D\uC758 SELECT \uD56D\uBAA9 \uC218\uAC00 \uB2E4\uB985\uB2C8\uB2E4("
+                        + first + "\uAC1C / " + n + "\uAC1C). \uAC01 \uBE14\uB85D\uC758 \uCEEC\uB7FC \uC218\uB97C \uB9DE\uCD94\uC138\uC694.");
+                return;
+            }
+        }
+    }
+
+    /** 집합 연산 갈래 하나의 결과 컬럼 수. 알 수 없으면 -1 */
+    private static int branchColumns(Object b) {
+        if (b instanceof GroupNode) {
+            QueryNode in = ((GroupNode) b).query;
+            return in == null || in.branches.isEmpty() ? -1 : branchColumns(in.branches.get(0));
+        }
+        if (!(b instanceof SelectBlock)) {
+            return -1;
+        }
+        SelectBlock blk = (SelectBlock) b;
+        if (blk.items.isEmpty()) {
+            return -1;
+        }
+        for (Item it : blk.items) {
+            if (it.expr == null) {
+                return -1;
+            }
+            List<Node> ps = it.expr.parts;
+            Node last = ps.isEmpty() ? null : ps.get(ps.size() - 1);
+            if (last instanceof TokNode && ((TokNode) last).tok.text.equals("*")
+                    && (ps.size() == 1 || (ps.size() >= 2 && ps.get(ps.size() - 2) instanceof TokNode
+                    && ((TokNode) ps.get(ps.size() - 2)).tok.text.equals(".")))) {
+                return -1;
+            }
+        }
+        return blk.items.size();
     }
 
     private Object parseBranch() {
