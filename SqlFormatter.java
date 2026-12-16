@@ -50,13 +50,13 @@ public class SqlFormatter {
         public int inlineSubqueryMax = 80;
     }
 
-    /** 새 Options 의 compactExpr 기본값 (GUI 체크박스·CLI -compact 가 바꾼다) */
+    /** 새 Options 의 compactExpr 기본값 (GUI 체크박스가 바꾼다) */
     public static volatile boolean defaultCompactExpr = false;
 
-    /** 새 Options 의 hoistComments 기본값 (GUI 체크박스·CLI -hoist 가 바꾼다) */
+    /** 새 Options 의 hoistComments 기본값 (GUI 체크박스가 바꾼다) */
     public static volatile boolean defaultHoistComments = false;
 
-    /** 새 Options 의 leftKeywords 기본값 (GUI 체크박스·CLI -left 가 바꾼다) */
+    /** 새 Options 의 leftKeywords 기본값 (GUI 체크박스가 바꾼다) */
     public static volatile boolean defaultLeftKeywords = false;
 
     public static class Result {

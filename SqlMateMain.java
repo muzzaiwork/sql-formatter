@@ -1,12 +1,3 @@
-import java.io.ByteArrayOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStreamWriter;
-import java.io.PrintStream;
-import java.io.Writer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -23,9 +14,7 @@ import java.util.Locale;
  *  5. 추적 컬럼이 있으면 컬럼 추적 결과 출력
  *  6. 포매팅 전후 토큰 비교로 동일성 확인 후 최종 결과 출력 (다르면 원본 + 경고)
  *
- * 사용법:
- *   java -Dfile.encoding=UTF-8 SqlMateMain [-spec 명세파일] [-trace 컬럼]... [-encoding UTF-8] [-o 출력파일] [SQL파일]
- *   SQL 파일을 주지 않으면 표준 입력에서 읽는다.
+ * 화면(SqlMateGui)이 이 처리 로직을 부른다. 명령줄(CLI) 실행은 지원하지 않는다.
  *
  * 컴파일(전체):
  *   javac -encoding UTF-8 -d classes *.java
@@ -42,7 +31,7 @@ public class SqlMateMain {
         public final List<String> warnings = new ArrayList<String>();
         public final List<String> traces = new ArrayList<String>();
         public final List<String> traceExtracts = new ArrayList<String>(); // 축약 쿼리(영향 요소만 남긴 쿼리)만 — GUI 결과 창용
-        public String text;   // 전체(로그 + 포매팅 결과 + 추적) 합본 — 콘솔/CLI 용
+        public String text;   // 전체(로그 + 포매팅 결과 + 추적) 합본 — 테스트·전체 복사용
         public String log;     // 로그 부분만(입력 유형, 오류/경고, 검증 상태) — GUI 가 결과 쿼리와 분리해 표시
         String issueLog = "";   // 로그 중 오류·경고 목록 부분 (스키마를 붙여 정렬할 때 원문 기준 목록으로 바꿔 넣는다)
         /** 구조·조인 분석 (오류가 없을 때만). iBatis 는 펼친 SQL 을 정렬 결과와 짝지어 행 번호를 채운다 */
@@ -526,8 +515,8 @@ public class SqlMateMain {
         for (String w : rep.warnings) {
             log.append("- [\uACBD\uACE0] ").append(w).append('\n');
         }
-        // 여기까지(입력 유형 + 오류/경고 목록)가 CLI 출력과 공통인 부분.
-        // 검증 상태 요약(아래 → 줄)은 GUI 로그 창에만 넣고, CLI(rep.text)에는 넣지 않아
+        // 여기까지(입력 유형 + 오류/경고 목록)가 통합 출력(rep.text)과 공통인 부분.
+        // 검증 상태 요약(아래 → 줄)은 GUI 로그 창에만 넣고, rep.text 에는 넣지 않아
         // 요구사항 문서의 출력 형식을 그대로 유지한다.
         String commonStr = log.toString();
         // 검증 상태 한 줄 요약
@@ -540,7 +529,7 @@ public class SqlMateMain {
         }
         rep.log = log.toString();
 
-        // CLI/콘솔용 통합 출력: 공통 머리말 + 포매팅 결과 + 컬럼 추적 (검증 상태 요약 줄은 제외)
+        // 통합 출력(요구사항 출력 형식, 테스트가 확인): 공통 머리말 + 포매팅 결과 + 컬럼 추적 (검증 상태 요약 줄은 제외)
         StringBuilder out = new StringBuilder(commonStr);
         if (rep.hasErrors) {
             out.append("\uD3EC\uB9E4\uD305 \uACB0\uACFC:\n(\uC624\uB958\uAC00 \uC788\uC5B4 \uD3EC\uB9E4\uD305\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC704 \uC704\uCE58\uB97C \uC218\uC815\uD55C \uB4A4 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.)\n");
@@ -609,103 +598,5 @@ public class SqlMateMain {
         blank.append(" | ");
         out.append(gutter).append(snippet).append('\n');
         out.append(blank).append(bar).append("^\n");
-    }
-
-    // =====================================================================
-    // CLI
-    // =====================================================================
-
-    public static void main(String[] args) throws IOException {
-        String specFile = null, outFile = null, inFile = null, enc = "UTF-8";
-        List<String> traces = new ArrayList<String>();
-        boolean analyze = false;
-        boolean skeleton = false;
-        boolean schema = false;
-        for (int i = 0; i < args.length; i++) {
-            String a = args[i];
-            if (a.equals("-analyze")) {
-                analyze = true;
-            } else if (a.equals("-skeleton")) {
-                skeleton = true;
-            } else if (a.equals("-hoist")) {
-                SqlFormatter.defaultHoistComments = true;
-            } else if (a.equals("-compact")) {
-                SqlFormatter.defaultCompactExpr = true;
-            } else if (a.equals("-left")) {
-                SqlFormatter.defaultLeftKeywords = true;
-            } else if (a.equals("-schema")) {
-                schema = true;
-            } else if (a.equals("-spec") && i + 1 < args.length) {
-                specFile = args[++i];
-            } else if (a.equals("-trace") && i + 1 < args.length) {
-                traces.add(args[++i]);
-            } else if (a.equals("-encoding") && i + 1 < args.length) {
-                enc = args[++i];
-            } else if (a.equals("-o") && i + 1 < args.length) {
-                outFile = args[++i];
-            } else if (a.equals("-h") || a.equals("-help") || a.equals("--help")) {
-                usage();
-                return;
-            } else {
-                inFile = a;
-            }
-        }
-        String input = inFile == null ? readAll(System.in, enc) : readAll(new FileInputStream(inFile), enc);
-        TableSpec spec = specFile == null ? null : TableSpec.fromFile(new File(specFile), enc);
-        Report rep = process(input, spec, traces, schema);
-        if (skeleton && rep.analysis != null) {
-            rep.text = rep.text + "\n[\ucffc\ub9ac \ud2b8\ub9ac]\n" + rep.analysis.skeleton.toTree();
-        }
-        if (analyze && rep.analysis != null) {
-            rep.text = rep.text + "\n[\uAD6C\uC870\u00B7\uC870\uC778 \uBD84\uC11D]\n" + rep.analysis.toText();
-        }
-        if (outFile != null) {
-            Writer w = new OutputStreamWriter(new FileOutputStream(outFile), enc);
-            try {
-                w.write(rep.text);
-            } finally {
-                w.close();
-            }
-        } else {
-            // 콘솔 출력은 JVM 기본 인코딩을 따른다 (윈도우 콘솔이면 -Dfile.encoding=MS949 또는 chcp 65001 참고)
-            PrintStream ps = System.out;
-            ps.print(rep.text);
-            ps.flush();
-        }
-        if (rep.hasErrors) {
-            System.exit(2);
-        }
-    }
-
-    private static void usage() {
-        System.out.println("\uC0AC\uC6A9\uBC95: java SqlMateMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-analyze] [-skeleton] [-schema] [-left] [-hoist] [-compact] [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
-        System.out.println("  -analyze : \uAD6C\uC870 \uAC1C\uC694\u00B7\uC870\uC778 \uC694\uC57D\u00B7\uC870\uC778 \uC704\uD5D8\uC744 \uB4A4\uC5D0 \uBD99\uC785\uB2C8\uB2E4.");
-        System.out.println("  -skeleton: \ucffc\ub9ac \ud2b8\ub9ac(SELECT\u00b7FROM/JOIN\u00b7WHERE\u00b7\ud558\uc704 \ucffc\ub9ac)\ub97c \ud2b8\ub9ac\ub85c \ub4a4\uc5d0 \ubd99\uc785\ub2c8\ub2e4.");
-        System.out.println("  -hoist   : \ud56d\ubaa9 \uc55e\ub4a4 \uc8fc\uc11d\uc744 \uadf8 \ud56d\ubaa9 \uc704 \uc904\ub85c \uc62e\uae41\ub2c8\ub2e4(\uc8fc\uc11d \ub0b4\uc6a9\uc740 \uadf8\ub300\ub85c).");
-        System.out.println("  -compact : \uae34 \uc2dd \uc77d\uae30 \uc27d\uac8c(\uc9e7\uc740 \uc11c\ube0c\ucffc\ub9ac \ud55c \uc904, \uae34 CASE \ub294 THEN \uc744 \ub2e4\uc74c \uc904\ub85c, \uae34 WHEN \uc870\uac74\uc740 AND/OR \ub9c8\ub2e4 \uc904\ubc14\uafc8).");
-        System.out.println("  -left    : SELECT/FROM/WHERE/JOIN \ud0a4\uc6cc\ub4dc\ub97c \uc67c\ucabd \ub05d\uc5d0 \ub9de\ucda5\ub2c8\ub2e4(\uae30\ubcf8\uc740 \ud0a4\uc6cc\ub4dc \ub05d\uc744 \ub9de\ucd94\ub294 \uc624\ub978\ucabd \uc815\ub82c).");
-        System.out.println("  -schema  : \uBA85\uC138\uC5D0 SCHEMA.TABLE \uB85C \uC801\uD78C \uD14C\uC774\uBE14\uC740 \uCFFC\uB9AC\uC758 \uD14C\uC774\uBE14\uBA85 \uC55E\uC5D0 \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC785\uB2C8\uB2E4.");
-        System.out.println("  SQL \uD30C\uC77C\uC744 \uC8FC\uC9C0 \uC54A\uC73C\uBA74 \uD45C\uC900 \uC785\uB825\uC5D0\uC11C \uC77D\uC2B5\uB2C8\uB2E4.");
-        System.out.println("  \uBA85\uC138 \uD615\uC2DD: \uD14C\uC774\uBE14,\uCEEC\uB7FC,\uC124\uBA85 (CSV/TSV/\uACF5\uBC31). \uD14C\uC774\uBE14 \uC124\uBA85\uC740 \uCEEC\uB7FC\uC744 \uBE44\uC6C1\uB2C8\uB2E4: EMP,,\uC0AC\uC6D0");
-    }
-
-    static String readAll(InputStream in, String enc) throws IOException {
-        try {
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                bo.write(buf, 0, n);
-            }
-            String s = new String(bo.toByteArray(), enc);
-            if (s.length() > 0 && s.charAt(0) == 0xFEFF) {
-                s = s.substring(1);
-            }
-            return s;
-        } finally {
-            if (in != System.in) {
-                in.close();
-            }
-        }
     }
 }

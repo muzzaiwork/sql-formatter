@@ -50,7 +50,7 @@ import javax.swing.undo.UndoManager;
  * 컴파일: javac -encoding UTF-8 -d classes *.java
  * 실행  : java -cp classes SqlMateGui
  *
- * 콘솔(비GUI) 변환은 SqlMateMain 을 그대로 쓰면 됩니다. 두 방식 모두 같은 처리 로직을 씁니다.
+ * 처리 로직은 SqlMateMain.process 에 있습니다 (명령줄 실행은 지원하지 않습니다).
  */
 public class SqlMateGui extends JFrame {
 

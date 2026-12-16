@@ -175,8 +175,6 @@ WHERE  RQ.LOAN_RQST_NO = :rqstNo  -- 대출신청번호
    AND RQ.STTS_CD      <> '99'    -- 진행상태코드
 ```
 
-콘솔(CLI)에서는 `-left`, `-hoist` 옵션으로 같은 모양을 씁니다.
-
 ## 4. 오류가 있을 때
 
 ![오류 표시](images/03_error.png)
@@ -299,9 +297,8 @@ SELECT 가 복잡해서 어디가 어디 안인지 헷갈릴 때 씁니다. 변�
 - 마디를 **더블클릭**하면 포매팅 결과의 그 줄로 이동합니다(`메인 쿼리` 처럼 묶음 마디는 첫 하위 마디 줄로). **모두 펼치기** 는 전부 펼치고, **모두 접기** 는 문장 줄(메인 쿼리)만 남기고 접습니다. **조건만 접기** 는 처음 모양(조건 목록만 접힘)으로 돌립니다.
 - 명세가 있으면 테이블 옆에 테이블 설명(`-- 계좌 원장`)도 붙습니다.
 - iBatis 는 동적 조건이 모두 참이라고 가정하고 문장(`<select id=…>`)마다 트리를 만듭니다. 더블클릭 이동도 됩니다(`<include>` 조각은 그 태그 근처로 이동).
-- 콘솔에서는 `-skeleton` 옵션으로 같은 트리를 글자로 출력합니다.
 
-예시 ([`sample/skeleton_demo.sql`](../sample/skeleton_demo.sql), `-skeleton` 출력)
+예시 ([`sample/skeleton_demo.sql`](../sample/skeleton_demo.sql), 쿼리 트리 탭 내용을 글자로 옮김)
 ```text
 메인 쿼리
 ├ SELECT DM_BAN_YN, TX_CNT  (2개)
@@ -421,7 +418,7 @@ SELECT TABLE_NAME, COLUMN_NAME, COMMENTS             -- 컬럼 설명
 - **정렬할 때**: 맨 위 **테이블명에 스키마 붙이기(명세 기준)** 가 켜져 있으면 FROM·JOIN·INTO·UPDATE·MERGE USING 자리의 `TB_ACCT` 를 `BIZSB.TB_ACCT` 로 바꿔 정렬합니다. 로그 칸에 `스키마 붙임(명세 기준): TB_ACCT → BIZSB.TB_ACCT` 처럼 무엇을 바꿨는지 나옵니다(위 7장 첫 그림).
 - 바꾸지 않는 것: WITH 이름, 이미 스키마가 붙은 테이블, 명세에 스키마가 없는 테이블, `EXTRACT(YEAR FROM dt)` 같은 함수 안의 FROM, `TB_ACCT.ACCT_NO` 처럼 컬럼 앞에 붙은 테이블명.
 - 스키마를 붙인 결과가 해석·검증에 실패하면 원본 그대로 정렬하고 경고합니다. 원본 쿼리에 오류가 있으면 스키마를 붙이지 않습니다.
-- 끄면 지금까지처럼 테이블명을 그대로 둡니다. 콘솔에서는 `-schema` 옵션을 주면 켜집니다.
+- 끄면 지금까지처럼 테이블명을 그대로 둡니다.
 
 ## 8. 단축키 정리
 

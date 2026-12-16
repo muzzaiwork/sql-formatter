@@ -7,4 +7,4 @@ javac -encoding UTF-8 -d classes *.java || exit /b 1
 for %%t in (TokenizerTest ParserTest FormatterTest LineageTest IbatisTest MainTest SpecEditorTest AnalyzerTest FuzzTest StressTest) do (
   java -Djava.awt.headless=true -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp classes %%t || exit /b 1
 )
-echo 빌드/테스트 완료
+echo 빌드/테스트 완료. 실행: java -Dfile.encoding=UTF-8 -cp classes SqlMateGui

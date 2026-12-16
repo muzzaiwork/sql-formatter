@@ -285,3 +285,7 @@
 - A 👤: 1-5 다 고치고 푸시 (PR 말고 main 에 바로 푸시)
 - 🧑‍💻 개발: ① 로그 오류·경고 줄(발췌·^ 줄 포함) 더블클릭 → 입력 칸 위치로 이동, 문구 안 `(Line n, Column m)` 을 누르면 그 위치로 ② 태그 짝 불일치는 닫히지 않은 여는 태그를 대표 위치(빨강)로, 어긋난 닫는 태그는 문구 안 위치(주황)로, 태그는 이름까지 칠함 ③ 점으로 이은 이름 통째로 칠함 ④ UNION 컬럼 수 오류에 아래 블록 SELECT 위치를 넣고 주황으로 칠함 ⑤ 'END'·'THEN' 같은 짧은 해석 실패 경고를 문장으로, 로그 원문 발췌는 낱말 중간에서 자르지 않음. 정렬 결과 변화 없음. `bash build.sh` 10종 통과 (ParserTest 63→67, IbatisTest 40→41, MainTest 48→57).
 - 결과: main 에 커밋 + 푸시
+
+## 2026-12-17 CLI 제거 — GUI 전용
+- 👤: "cli는 안쓰고 gui만 쓸거야 제거해줘"
+- 🧑‍💻 개발: `SqlMateMain.main()`·`usage()`·`readAll()`(명령줄 옵션·표준 입력·`-o` 파일 저장)과 CLI 에서만 쓰던 `TableSpec.fromFile()` 삭제. `SqlMateMain.process()`·`Report` 는 화면이 부르는 공용 처리 로직이라 그대로 두었고, 이를 검사하는 `MainTest` 도 유지(명령줄을 부르는 테스트는 원래 없음). README 6장(콘솔 실행)·1장 콘솔 안내·5장 이클립스 ②(현재 파일 점검) 삭제, docs 의 `-left -hoist`·`-skeleton`·`-spec`·`-schema` 안내 삭제, build.sh/build.bat 실행 예·Release 노트 콘솔 줄을 SqlMateGui 로, README.pdf 재생성. 에이전트 문서·CLAUDE.md 의 출력 확인 방법은 /tmp 실행기(`SqlMateMain.process(...).text`)로 바꿈. 정렬 결과 변화 없음. `bash build.sh` 10종 통과(테스트 수 변화 없음).

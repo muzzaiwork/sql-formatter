@@ -21,7 +21,6 @@
 
 - 더블클릭해도 안 열리거나 압축 프로그램이 열리면: 명령 프롬프트에서 `ftype jarfile` 로 연결을 확인하고, 바탕화면 바로가기를 만들어 대상을 `"<JDK 또는 JRE 폴더>\bin\javaw.exe" -jar C:\tools\sqlmate\SqlMate.jar` 로 지정하세요.
 - 인터넷에서 받은 파일이라 경고가 뜨면 파일 **속성 → 차단 해제** 를 체크합니다.
-- 콘솔(CLI)로 쓰려면: `java -Dfile.encoding=UTF-8 -cp SqlMate.jar SqlMateMain 파일.xml` (옵션은 [6장](#6-콘솔cli에서-실행))
 
 ### 소스에서 빌드하기
 
@@ -49,7 +48,7 @@
 | 조인 구조·위험 확인 | 오른쪽 아래 **구조·조인 분석** 탭. 줄을 더블클릭하면 결과 칸의 해당 위치로 이동 |
 | 복잡한 쿼리 구조 보기 | 오른쪽 아래 **쿼리 트리** 탭. 트리를 펼치고 접으며(모두 펼치기/모두 접기) 보고, 마디를 더블클릭하면 결과 위치로 이동([쿼리 트리](docs/GUI_GUIDE.md#6-1-쿼리-트리)) |
 | 컬럼 설명 주석 달기 | **테이블 명세 편집** 에서 명세 등록([4. 테이블 명세 등록](#4-테이블-명세-등록)) |
-| 정렬 모양 바꾸기 | 맨 위 **키워드 왼쪽 정렬**(`FROM   TB_A`), **주석은 항목 위 줄로**(항목 앞뒤 주석을 그 항목 바로 위 줄로), **긴 식 읽기 쉽게**(짧은 서브쿼리 한 줄, 긴 CASE 의 THEN 을 다음 줄로) 체크. 모두 기본 켬이고 끄면 키워드 오른쪽 정렬·주석 제자리·예전 줄바꿈입니다([정렬 스타일](docs/GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)). 아래 텍스트 예시들은 앞의 두 체크를 켠 모양(CLI 는 `-left -hoist`)으로 적었습니다 |
+| 정렬 모양 바꾸기 | 맨 위 **키워드 왼쪽 정렬**(`FROM   TB_A`), **주석은 항목 위 줄로**(항목 앞뒤 주석을 그 항목 바로 위 줄로), **긴 식 읽기 쉽게**(짧은 서브쿼리 한 줄, 긴 CASE 의 THEN 을 다음 줄로) 체크. 모두 기본 켬이고 끄면 키워드 오른쪽 정렬·주석 제자리·예전 줄바꿈입니다([정렬 스타일](docs/GUI_GUIDE.md#3-1-정렬-스타일-키워드-왼쪽-정렬-주석은-항목-위-줄로)). 아래 텍스트 예시들은 앞의 두 체크를 켠 모양으로 적었습니다 |
 | 되돌리기 | Ctrl+Z / Ctrl+Y |
 
 ![화면 구성](docs/images/02_ibatis.png)
@@ -68,7 +67,7 @@
 | **[컬럼 추적 예시](docs/TRACE_EXAMPLES.md)** | WITH 집계, ROWNUM 페이징 + `SELECT *`, UNION ALL, 스칼라 서브쿼리, 중첩 인라인 뷰, `T.*`, GROUP BY + HAVING, DISTINCT, INSERT … SELECT 등 (13가지 + 경계 케이스) |
 | **[테이블 명세 등록·적용 예시](docs/SPEC_EXAMPLES.md)** | 등록 순서 6단계 캡처, 명세 전·후 비교 화면, 설명을 붙이는 곳과 안 붙이는 곳, iBatis 태그 안 조건, 스키마 붙이기 (3가지 + 규칙표) |
 | [구조·조인 분석](docs/GUI_GUIDE.md#6-구조조인-분석) | 블록 트리·조인 요약표·조인 위험 감지 규칙과 화면 |
-| [쿼리 트리](docs/GUI_GUIDE.md#6-1-쿼리-트리) | 복잡한 SELECT 를 트리로 보는 쿼리 트리 탭과 `-skeleton` 출력 |
+| [쿼리 트리](docs/GUI_GUIDE.md#6-1-쿼리-트리) | 복잡한 SELECT 를 트리로 보는 쿼리 트리 탭 |
 
 짧은 맛보기
 
@@ -158,7 +157,7 @@ WHERE  A.BR_CD = :brCd           WHERE  A.BR_CD = :brCd  -- 지점코드
 
 이클립스 메뉴 **Run → External Tools → External Tools Configurations…** 에서 **Program** → **New** 로 만들어 두면 툴바 버튼으로 바로 실행됩니다. `C:\tools\sqlmate` 는 포매터를 빌드한 폴더(그 안에 `classes` 가 있는 곳)로 바꾸세요.
 
-**① SqlMate 창 띄우기 (쿼리 하나씩 쓸 때 추천)**
+**SqlMate 창 띄우기**
 
 | 항목 | 값 |
 |---|---|
@@ -169,49 +168,7 @@ WHERE  A.BR_CD = :brCd           WHERE  A.BR_CD = :brCd  -- 지점코드
 
 편집기에서 쿼리(또는 `<select>…</select>` 블록, 태그 안쪽만이어도 됨)를 선택해 Ctrl+C → SqlMate 입력 칸에 Ctrl+V → Ctrl+Enter.
 
-**② 열려 있는 XML/SQL 파일 점검 (콘솔 출력)**
-
-| 항목 | 값 |
-|---|---|
-| Name | SqlMate (현재 파일) |
-| Location | `${system_property:java.home}\bin\java.exe` |
-| Working Directory | `C:\tools\sqlmate` |
-| Arguments | `-Dfile.encoding=UTF-8 -cp classes SqlMateMain -encoding UTF-8 "${resource_loc}"` |
-
-- 프로젝트 파일이 MS949(EUC-KR)라면 `-encoding MS949` 로 바꾸세요. 콘솔 한글이 깨지면 같은 설정 창 **Common** 탭 → **Encoding** 을 `UTF-8` 로 맞춥니다.
-- 컬럼 추적: Arguments 끝에 `-trace ${string_prompt:추적 컬럼}` (실행할 때마다 컬럼명을 묻습니다)
-- 결과를 파일로: `-o "${resource_loc}.formatted.txt"` (원본은 바꾸지 않습니다)
-- SqlMate 창의 테이블 명세를 함께 쓰려면: `-spec "${project_loc}\.sqlmate-spec.tsv"`
-
-## 6. 콘솔(CLI)에서 실행
-
-```sh
-java -Dfile.encoding=UTF-8 -cp classes SqlMateMain [옵션] [파일]
-```
-
-| 옵션 | 뜻 |
-|---|---|
-| (파일 없음) | 표준 입력에서 읽습니다. 쿼리를 붙여넣고 Ctrl+D(윈도우는 Ctrl+Z 후 Enter) |
-| `-trace 컬럼` | 컬럼 추적. 여러 번 줄 수 있고 `X.SAL_GRADE` 처럼 별칭을 붙여도 됩니다 |
-| `-analyze` | 끝에 구조·조인 분석을 붙입니다 |
-| `-skeleton` | 끝에 쿼리 트리를 붙입니다 |
-| `-spec 파일` | 테이블 명세 파일 |
-| `-schema` | 명세에 `SCHEMA.TABLE` 로 적힌 테이블은 테이블명 앞에 스키마를 붙여 정렬 |
-| `-hoist` | 항목 앞뒤 주석을 그 항목 위 줄로 옮김(내용은 그대로) |
-| `-compact` | 긴 식 읽기 쉽게: 짧은 서브쿼리 한 줄, 긴 CASE 는 THEN 을 WHEN 아래 줄로, 긴 WHEN 조건은 AND/OR 마다 줄바꿈 |
-| `-left` | `SELECT`·`FROM`·`WHERE`·`JOIN` 키워드를 왼쪽 끝에 맞춤(기본은 오른쪽 정렬) |
-| `-encoding 이름` | 입력 파일 인코딩 (기본 UTF-8) |
-| `-o 파일` | 결과를 파일로 저장 |
-
-오류가 있으면 종료 코드 2 로 끝납니다.
-
-```sh
-java -Dfile.encoding=UTF-8 -cp classes SqlMateMain sample/ibatis_sample.xml
-java -Dfile.encoding=UTF-8 -cp classes SqlMateMain -trace sal sample/ibatis_sample.xml
-java -Dfile.encoding=UTF-8 -cp classes SqlMateMain -spec sample/spec.csv -analyze sample/example1.sql
-```
-
-## 7. 알아 둘 점
+## 6. 알아 둘 점
 
 - **오류 검사는 규칙 기반**입니다. Oracle 문법 전체를 검증하지는 않으니 최종 확인은 개발 DB 에서 하세요.
 - **PL/SQL 블록·DDL** 과 PIVOT/MODEL 같은 특수 절은 구조를 해석하지 않고 원문을 그대로 둡니다(`[경고]` 표시).

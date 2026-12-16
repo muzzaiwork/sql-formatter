@@ -46,7 +46,7 @@ java -cp classes TokenizerTest
 | 5 | `SqlAnalyzer.java` | 구조 개요(블록 트리)·조인 요약표·조인 위험 감지 | 1, 2, 3 |
 | - | `IbatisFormatter.java` | iBatis 태그 파서, 태그 검증, 태그 안 SQL 정렬 | 1, 2, 3 |
 | - | `SqlMateGui.java`, `SpecEditor.java` | 화면(입력·로그·결과 창), 테이블 명세 편집기(테이블 선등록·여러 줄 붙여넣기·쿼리에서 가져오기) | 전부 |
-| - | `SqlMateMain.java` | 처리 순서 전체(판별 → 오류 → 정렬 → 주석 → 추적 → 검증) + 명령행 | 전부 |
+| - | `SqlMateMain.java` | 처리 순서 전체(판별 → 오류 → 정렬 → 주석 → 추적 → 검증). 화면이 부르는 공용 로직(명령줄 실행 없음) | 전부 |
 | 테스트 | `TokenizerTest`, `ParserTest`, `FormatterTest`, `LineageTest`, `IbatisTest`, `MainTest`, `SpecEditorTest`, `AnalyzerTest`, `FuzzTest`, `StressTest` | JUnit 없이 main 으로 기대값 비교. `StressTest` 는 `sample/stress_cases.txt` 의 여러 유형 쿼리(235건)와 태그를 무작위로 끼운 iBatis 입력을 돌려 오탐·검증 실패·재정렬 불일치를 확인 | 위 표 참고 |
 
 모든 클래스는 기본 패키지(default package)라서 원하는 패키지로 옮길 때 `package` 선언만 추가하면 됩니다.

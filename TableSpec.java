@@ -1,8 +1,5 @@
 import java.io.BufferedReader;
-import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
 import java.util.ArrayList;
@@ -40,17 +37,6 @@ public class TableSpec {
             s.load(new StringReader(text));
         } catch (IOException e) {
             s.warnings.add("\uBA85\uC138 \uC77D\uAE30 \uC2E4\uD328: " + e.getMessage());
-        }
-        return s;
-    }
-
-    public static TableSpec fromFile(File f, String charset) throws IOException {
-        TableSpec s = new TableSpec();
-        Reader r = new InputStreamReader(new FileInputStream(f), charset);
-        try {
-            s.load(r);
-        } finally {
-            r.close();
         }
         return s;
     }

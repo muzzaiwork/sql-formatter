@@ -53,7 +53,6 @@ jobs:
             echo "- 내용: $(git log -1 --format=%s)"
             echo
             echo "**사용법**: SqlMate.jar 를 고정 폴더(예: C:\\tools\\sqlmate)에 두고 더블클릭. 업데이트는 JAR 만 덮어쓰기(같은 폴더의 명세 .sqlmate-spec.tsv 는 유지)."
-            echo "콘솔: \`java -Dfile.encoding=UTF-8 -cp SqlMate.jar SqlMateMain 파일.xml\`"
           } > notes.md
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest dist/SqlMate.jar --target "$GITHUB_SHA" \
