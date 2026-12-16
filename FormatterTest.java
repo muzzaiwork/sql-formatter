@@ -271,6 +271,26 @@ public class FormatterTest {
         expect("C16 조건 뒤 주석은 그대로", "select a.x from t a where a.k = 1 -- c\nand a.amt >= 100",
                 "SELECT A.X\n  FROM T A\n WHERE A.K   = 1 -- c\n   AND A.AMT >= 100");
 
+        // C24: 한글은 화면 2칸으로 세어 별칭·= ·명세 주석 열을 맞춘다 (요구사항 2-8)
+        String c24 = "select decode(a.st_cd, '01', '\uC815\uC0C1', '02', '\uD574\uC9C0', '\uAE30\uD0C0') st_nm, a.acct_no acct_no, nvl(a.memo, '\uC5C6\uC74C') memo from tb_acct a";
+        String c24Out = "SELECT DECODE(A.ST_CD, '01', '\uC815\uC0C1', '02', '\uD574\uC9C0', '\uAE30\uD0C0') ST_NM\n"
+                + "     , A.ACCT_NO" + pad(43) + "ACCT_NO\n"
+                + "     , NVL(A.MEMO, '\uC5C6\uC74C')" + pad(33) + "MEMO\n"
+                + "  FROM TB_ACCT A";
+        expect("C24 \uD55C\uAE00 \uB9AC\uD130\uB7F4 \uBCC4\uCE6D \uC5F4", c24, c24Out);
+        expect("C24 \uB2E4\uC2DC \uC815\uB82C\uD574\uB3C4 \uAC19\uC740 \uBAA8\uC591", c24Out, c24Out);
+        expect("C24 = \uC67C\uCABD \uD55C\uAE00", "select a.x from t a where nvl(a.nm, '\uC5C6\uC74C') = :nm and a.brnc_cd = :brnc",
+                "SELECT A.X\n  FROM T A\n WHERE NVL(A.NM, '\uC5C6\uC74C') = :nm\n   AND A.BRNC_CD" + pad(9) + "= :brnc");
+        r = new SqlFormatter(o).format("select a.emp_id \"\uC0AC\uBC88\", a.emp_nm from emp a");
+        String c24Spec = "SELECT A.EMP_ID \"\uC0AC\uBC88\"  -- \uC0AC\uC6D0ID\n     , A.EMP_NM" + pad(7) + "  -- \uC0AC\uC6D0\uBA85\n  FROM EMP A  -- \uC0AC\uC6D0";
+        check("C24 \uD55C\uAE00 \uBCC4\uCE6D \uC904 \uBA85\uC138 \uC8FC\uC11D \uC5F4", r.verified && r.output.equals(c24Spec));
+        if (!r.output.equals(c24Spec)) {
+            System.out.println("---- \uAE30\uB300:\n" + c24Spec + "\n---- \uC2E4\uC81C:\n" + r.output);
+        }
+        // 바뀌지 않아야 하는 것: 한글이 없으면 글자 수 = 칸 수
+        expect("C24 \uD55C\uAE00 \uC5C6\uC73C\uBA74 \uADF8\uB300\uB85C", "select decode(a.st_cd, '01', 'OK') st_nm, a.acct_no acct_no from tb_acct a",
+                "SELECT DECODE(A.ST_CD, '01', 'OK') ST_NM\n     , A.ACCT_NO" + pad(19) + "ACCT_NO\n  FROM TB_ACCT A");
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
@@ -284,6 +304,14 @@ public class FormatterTest {
         if (!ok) {
             System.out.println("---- \uAE30\uB300:\n" + expected + "\n---- \uC2E4\uC81C:\n" + r.output + "\n---- " + r.issues + r.warnings);
         }
+    }
+
+    static String pad(int n) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            b.append(' ');
+        }
+        return b.toString();
     }
 
     static void check(String name, boolean ok) {

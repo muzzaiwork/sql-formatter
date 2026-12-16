@@ -274,10 +274,48 @@ public class SqlFormatter {
                 if (c == '\n') {
                     col = 0;
                 } else if (c != '\r') {
-                    col++;
+                    col += charWidth(c);
                 }
             }
             sb.append(s);
+        }
+
+        /**
+         * 고정폭 화면(터미널·메일·편집기)에서 한 글자가 차지하는 칸 수.
+         * 한글·한자·전각 기호는 2칸, 나머지는 1칸. 서로게이트 쌍(이모지 등)은 앞 글자에서 2칸, 뒤 글자는 0칸.
+         * JDK 1.8 에는 동아시아 문자 폭 API 가 없어 주요 범위만 직접 센다. 폭이 환경마다 다른 기호(①·※·○)는 1칸.
+         */
+        static int charWidth(char c) {
+            if (c < 0x1100) {
+                return 1;
+            }
+            if (Character.isLowSurrogate(c)) {
+                return 0;
+            }
+            if (Character.isHighSurrogate(c)
+                    || c <= 0x115F                       // 한글 자모(초성)
+                    || (c >= 0x2E80 && c <= 0x303E)      // CJK 부수·문장부호
+                    || (c >= 0x3041 && c <= 0x33FF)      // 가나·호환 자모·CJK 호환
+                    || (c >= 0x3400 && c <= 0x4DBF)      // 한자 확장 A
+                    || (c >= 0x4E00 && c <= 0x9FFF)      // 한자
+                    || (c >= 0xA960 && c <= 0xA97F)      // 한글 자모 확장 A
+                    || (c >= 0xAC00 && c <= 0xD7A3)      // 한글 음절
+                    || (c >= 0xF900 && c <= 0xFAFF)      // 한자 호환
+                    || (c >= 0xFE30 && c <= 0xFE4F)      // CJK 호환 형태
+                    || (c >= 0xFF00 && c <= 0xFF60)      // 전각 영숫자·기호
+                    || (c >= 0xFFE0 && c <= 0xFFE6)) {   // 전각 기호
+                return 2;
+            }
+            return 1;
+        }
+
+        /** 문자열의 화면 칸 수 (줄바꿈 없는 문자열 기준) */
+        static int width(String s) {
+            int n = 0;
+            for (int i = 0; i < s.length(); i++) {
+                n += charWidth(s.charAt(i));
+            }
+            return n;
         }
 
         void ensure() {
@@ -435,15 +473,15 @@ public class SqlFormatter {
             annos.addAll(s.annos);
         }
 
-        /** 자리 표식(폭 0)을 뺀 글자 수 */
+        /** 자리 표식(폭 0)을 뺀 화면 칸 수 */
         static int visualLen(String s) {
             if (s.indexOf("/*~") < 0) {
-                return s.length();
+                return width(s);
             }
             java.util.regex.Matcher m = MARKER.matcher(s);
-            int n = s.length();
+            int n = width(s);
             while (m.find()) {
-                n -= m.end() - m.start();
+                n -= m.end() - m.start(); // 표식은 ASCII 라 글자 수 = 칸 수
             }
             return n;
         }
@@ -747,7 +785,7 @@ public class SqlFormatter {
             }
             if (m.valuesTok != null) {
                 // 한 줄에 다 들어가지 않으면 VALUES 를 다음 줄(INTO 대상 열)로 내린다
-                int need = 8 + renderExprText(groupExpr(m.values)).length();
+                int need = 8 + Out.width(renderExprText(groupExpr(m.values)));
                 if (o.col + need > opt.maxWidth) {
                     o.nl(ic + 5);
                     writeToken(o, m.valuesTok, false);
@@ -981,7 +1019,7 @@ public class SqlFormatter {
             sb.append(ch);
         }
         String one = sb.toString().trim();
-        return one.length() <= opt.inlineSubqueryMax ? one : null;
+        return Out.width(one) <= opt.inlineSubqueryMax ? one : null;
     }
 
     private static boolean plainComments(List<SqlTokenizer.Token> l) {
@@ -1857,7 +1895,7 @@ public class SqlFormatter {
                 o.tok("SELECT ...");
             } else {
                 String one = fromItem ? null : inlineQuery(g);
-                if (one != null && o.col + one.length() + 2 <= exprWidth()) {
+                if (one != null && o.col + Out.width(one) + 2 <= exprWidth()) {
                     writeToken(o, g.open, false);
                     o.tok(one);
                     writeToken(o, g.close, false);
