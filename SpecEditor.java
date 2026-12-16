@@ -363,14 +363,32 @@ public class SpecEditor {
 
     // ---- 저장/복원 (프로그램 종료 후에도 유지) ----
 
-    static final String STORE_NAME = ".sqlformatter-spec.tsv";
+    static final String STORE_NAME = ".sqlmate-spec.tsv";
+    /** 이름을 SqlMate 로 바꾸기 전의 저장 파일. 새 파일이 아직 없을 때만 읽는다(지우거나 고치지 않음). */
+    static final String LEGACY_STORE_NAME = ".sqlformatter-spec.tsv";
 
     /**
-     * 명세 저장 파일: 프로젝트(프로그램) 폴더의 .sqlformatter-spec.tsv 하나만 읽고 쓴다.
+     * 명세 저장 파일: 프로젝트(프로그램) 폴더의 .sqlmate-spec.tsv 하나에 쓴다.
      * (사용자 폴더 등 프로젝트 밖의 명세 파일은 읽지 않는다)
      */
     public static File storeFile() {
         return new File(projectDir(), STORE_NAME);
+    }
+
+    /** 시작할 때 읽을 명세 파일: 새 이름이 있으면 그것, 없고 예전 이름(.sqlformatter-spec.tsv)만 있으면 예전 것. */
+    public static File loadFile() {
+        return loadFile(projectDir());
+    }
+
+    static File loadFile(File dir) {
+        File cur = new File(dir, STORE_NAME);
+        if (!cur.isFile()) {
+            File old = new File(dir, LEGACY_STORE_NAME);
+            if (old.isFile()) {
+                return old;
+            }
+        }
+        return cur;
     }
 
     /**

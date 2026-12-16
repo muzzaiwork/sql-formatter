@@ -15,7 +15,7 @@ tools: Read, Grep, Glob, Bash
 - 오류 메시지가 이해되는지 (`Line, Column: 원인` — 원인 문구가 무엇을 고치라는 건지 알 수 있나)
 - 처음 쓰는 사람이 막히는 지점: 기능이 있는데 못 찾는 것, 결과가 어디 나오는지 모르는 것
 - README·docs/GUI_GUIDE.md·화면 용어의 일관성 (같은 것을 다른 이름으로 부르지 않는지)
-- 자료: `SqlFormatterGui.java`, `docs/GUI_GUIDE.md`, `docs/images/`, 화면 캡처 이미지(제공되면)
+- 자료: `SqlMateGui.java`, `docs/GUI_GUIDE.md`, `docs/images/`, 화면 캡처 이미지(제공되면)
 
 ## 판단 기준
 - 기능을 늘리기보다 **이미 있는 기능을 찾고 이해하기 쉽게**.

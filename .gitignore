@@ -1,5 +1,7 @@
 classes/
 out/
 *.class
+.sqlmate-spec.tsv
+.sqlmate-spec.tsv.tmp
 .sqlformatter-spec.tsv
 .sqlformatter-spec.tsv.tmp

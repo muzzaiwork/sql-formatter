@@ -16,7 +16,7 @@
 
 ## 따라 하기: 명세 등록부터 적용까지
 
-처음 한 번만 하면 됩니다. 등록한 명세는 프로그램을 닫아도 남아 있습니다(프로젝트 폴더의 `.sqlformatter-spec.tsv`).
+처음 한 번만 하면 됩니다. 등록한 명세는 프로그램을 닫아도 남아 있습니다(프로젝트 폴더의 `.sqlmate-spec.tsv`).
 
 ### 1단계. 명세 편집 창 열기
 
@@ -70,7 +70,7 @@
    - Orange·Toad: 결과 그리드에서 오른쪽 클릭 → 내보내기(Export / Save As) → CSV
    - SQL Developer: 결과 그리드에서 오른쪽 클릭 → 익스포트(Export) → 형식 `csv`
    - 열은 쿼리 그대로 `TABLE_NAME, COLUMN_NAME, COMMENTS` 3개면 됩니다. 제목줄은 있어도 없어도 되고, 행 번호 같은 열이 더 붙어도 열을 알아서 찾습니다.
-3. 포매터의 명세 편집 창 오른쪽 아래 **CSV/명세 파일 불러오기…**(①)에서 그 파일을 고릅니다.
+3. SqlMate 의 명세 편집 창 오른쪽 아래 **CSV/명세 파일 불러오기…**(①)에서 그 파일을 고릅니다.
 4. 아래 상태줄(②)에 `테이블 +N, 컬럼 +N, 덮어쓴 설명 N (줄 수, 인코딩)` 이 나오면 끝입니다.
 
 ![CSV 불러오기 결과](images/14_csv_import.png)
@@ -97,7 +97,7 @@
 
 콘솔(CLI)에서는 `-spec 파일` 로 명세 파일을, `-schema` 로 스키마 붙이기를 켭니다.
 ```
-java -cp classes SqlFormatterMain -spec sample/spec_bizsb.csv -schema sample/spec_demo.sql
+java -cp classes SqlMateMain -spec sample/spec_bizsb.csv -schema sample/spec_demo.sql
 ```
 
 ## 예시에 쓴 명세

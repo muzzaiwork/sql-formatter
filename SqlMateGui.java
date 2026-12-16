@@ -48,11 +48,11 @@ import javax.swing.undo.UndoManager;
  * - 외부 라이브러리 없이 javac 로 컴파일되고, 폐쇄망에서 동작합니다.
  *
  * 컴파일: javac -encoding UTF-8 -d classes *.java
- * 실행  : java -cp classes SqlFormatterGui
+ * 실행  : java -cp classes SqlMateGui
  *
- * 콘솔(비GUI) 변환은 SqlFormatterMain 을 그대로 쓰면 됩니다. 두 방식 모두 같은 처리 로직을 씁니다.
+ * 콘솔(비GUI) 변환은 SqlMateMain 을 그대로 쓰면 됩니다. 두 방식 모두 같은 처리 로직을 씁니다.
  */
-public class SqlFormatterGui extends JFrame {
+public class SqlMateGui extends JFrame {
 
     // 입력/결과 창은 구문 색상을 입히기 위해 JTextPane 을 쓰고, 긴 줄이 접히지 않도록 가로 줄바꿈을 끈다.
     private final JTextPane input = new JTextPane() {
@@ -221,8 +221,8 @@ public class SqlFormatterGui extends JFrame {
     // 테이블 명세 편집기: 테이블을 먼저 등록하고 그 테이블의 컬럼 명세를 적는 2단 구조
     private final SpecEditor specEditor;
 
-    public SqlFormatterGui() {
-        super("Oracle SQL \uD3EC\uB9E4\uD130");
+    public SqlMateGui() {
+        super("SqlMate - Oracle SQL \uD3EC\uB9E4\uD130");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout(6, 6));
 
@@ -472,7 +472,7 @@ public class SqlFormatterGui extends JFrame {
         specSaveTimer.setRepeats(false);
         try {
             // 프로젝트 폴더의 명세 파일만 읽는다
-            specEditor.load(SpecEditor.storeFile());
+            specEditor.load(SpecEditor.loadFile());
         } catch (Exception ex) {
             specLoadFailed = true;
             setStatus("\uc800\uc7a5\ub41c \uba85\uc138\ub97c \ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex.getMessage()
@@ -1110,7 +1110,7 @@ public class SqlFormatterGui extends JFrame {
             SqlFormatter.defaultLeftKeywords = leftCk.isSelected();
             SqlFormatter.defaultHoistComments = hoistCk.isSelected();
             SqlFormatter.defaultCompactExpr = compactCk.isSelected();
-            SqlFormatterMain.Report rep = SqlFormatterMain.process(sql, spec, traces, schemaCk.isSelected());
+            SqlMateMain.Report rep = SqlMateMain.process(sql, spec, traces, schemaCk.isSelected());
             output.getHighlighter().removeAllHighlights();
             highlightInput(sql, rep);
 
@@ -1270,7 +1270,7 @@ public class SqlFormatterGui extends JFrame {
             new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 220, 140));
 
     /** 입력칸에서 오류(빨강)·경고(주황) 위치를 칠하고 첫 오류로 커서를 옮긴다. */
-    private void highlightInput(String sql, SqlFormatterMain.Report rep) {
+    private void highlightInput(String sql, SqlMateMain.Report rep) {
         input.getHighlighter().removeAllHighlights();
         int firstErr = addHighlights(input, sql, 0, rep.issues, false);
         if (firstErr >= 0) {
@@ -1376,7 +1376,7 @@ public class SqlFormatterGui extends JFrame {
                 } catch (Exception ignore) {
                     // 기본 Look&Feel 사용
                 }
-                new SqlFormatterGui().setVisible(true);
+                new SqlMateGui().setVisible(true);
             }
         });
     }

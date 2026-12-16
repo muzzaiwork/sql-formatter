@@ -8,4 +8,4 @@ javac -encoding UTF-8 -d classes *.java
 for t in TokenizerTest ParserTest FormatterTest LineageTest IbatisTest MainTest SpecEditorTest AnalyzerTest FuzzTest StressTest; do
   java -Djava.awt.headless=true -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp classes $t | tail -1
 done
-echo "빌드/테스트 완료. 실행 예: java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain -trace sal_grade sample/example2.sql"
+echo "빌드/테스트 완료. 실행 예: java -Dfile.encoding=UTF-8 -cp classes SqlMateMain -trace sal_grade sample/example2.sql"

@@ -1,4 +1,4 @@
-# Oracle SQL / iBatis 포매터
+# SqlMate — Oracle SQL / iBatis 포매터
 
 쿼리를 붙여넣고 **Ctrl+Enter** 를 누르면 정렬된 쿼리가 나옵니다. JDK 1.8 표준 API 만 쓰므로 폐쇄망에서도 `javac` 로 바로 빌드해 쓸 수 있습니다.
 
@@ -20,7 +20,7 @@
    ```
 2. 화면을 띄웁니다.
    ```sh
-   java -Dfile.encoding=UTF-8 -cp classes SqlFormatterGui
+   java -Dfile.encoding=UTF-8 -cp classes SqlMateGui
    ```
 3. 왼쪽 입력 칸에 SQL 이나 iBatis 쿼리(`<select>…</select>` 통째로, 또는 태그 안쪽만)를 붙여넣고 **Ctrl+Enter**.
 4. 오른쪽 위 결과 칸에 정렬된 쿼리가 나옵니다. 맨 위 **결과 복사** 버튼으로 가져갑니다.
@@ -117,7 +117,7 @@ WHERE  A.CUST_NO = C.CUST_NO
    - 내 계정 소유 테이블이면 `ALL_` 대신 `USER_TAB_COMMENTS` / `USER_COL_COMMENTS` 를 쓰고 `OWNER ||` 와 WHERE 를 빼면 됩니다(이때는 스키마 없이 들어갑니다).
    - 이 쿼리는 붙여넣기 창의 **[쿼리 복사]** 버튼으로도 복사할 수 있습니다.
 2. 결과 그리드에서 전체 선택(Ctrl+A) 후 복사합니다. 제목줄(`TABLE_NAME COLUMN_NAME COMMENTS`)은 같이 복사돼도, 빠져도 됩니다. 도구마다 NULL 이 빈 칸·`(null)`·`{null}` 로 복사되는데 모두 같게 처리합니다.
-3. 포매터의 **테이블 명세 편집** → 표를 한 번 클릭 → **Ctrl+V** → 미리보기에서 열(테이블명 1열 · 컬럼명 2열 · 설명 3열)을 확인하고 **적용**(Enter).
+3. SqlMate 의 **테이블 명세 편집** → 표를 한 번 클릭 → **Ctrl+V** → 미리보기에서 열(테이블명 1열 · 컬럼명 2열 · 설명 3열)을 확인하고 **적용**(Enter).
 
 적용 결과 (명세 등록 + **테이블명에 스키마 붙이기** 켬). 전체 예시와 화면은 **[명세 등록·적용 예시](docs/SPEC_EXAMPLES.md)** 에 있습니다.
 ```sql
@@ -137,44 +137,44 @@ WHERE  A.BR_CD = :brCd           WHERE  A.BR_CD = :brCd  -- 지점코드
 - 엑셀·명세서에서 여러 줄을 복사해 붙여넣어도 됩니다. 탭·쉼표·공백 구분과 제목줄을 알아서 추측하고, 틀리면 미리보기에서 열만 바꾸면 됩니다.
 - **쿼리에서 가져오기** 는 입력 칸의 쿼리에 쓰인 테이블·컬럼을 설명이 빈 채로 미리 등록합니다. 설명 칸만 채우면 됩니다.
 - 같은 컬럼을 다시 넣으면 설명만 바뀌고, 빈 설명으로 기존 설명을 지우지는 않습니다. 설명이 빈 항목은 주석에 쓰지 않습니다.
-- 내용은 프로젝트 폴더(`classes`·`bin` 의 위 폴더, JAR 로 실행하면 JAR 가 있는 폴더)의 `.sqlformatter-spec.tsv` 에 저장되어 다음 실행에도 유지됩니다. 폴더째 복사하면 명세도 같이 옮겨지고, 은행 테이블 설명이 git 에 올라가지 않도록 `.gitignore` 에 넣어 두었습니다. 화면은 이 파일만 읽고, 사용자 폴더 등 프로젝트 밖의 명세 파일은 읽지 않습니다. 테이블 2,000개 · 컬럼 50,000개 정도도 1초 안팎에 들어갑니다.
+- 내용은 프로젝트 폴더(`classes`·`bin` 의 위 폴더, JAR 로 실행하면 JAR 가 있는 폴더)의 `.sqlmate-spec.tsv` 에 저장되어 다음 실행에도 유지됩니다. 폴더째 복사하면 명세도 같이 옮겨지고, 은행 테이블 설명이 git 에 올라가지 않도록 `.gitignore` 에 넣어 두었습니다. 화면은 이 파일만 읽고, 사용자 폴더 등 프로젝트 밖의 명세 파일은 읽지 않습니다. 이름을 바꾸기 전의 `.sqlformatter-spec.tsv` 만 있으면 그 파일을 그대로 읽어 오고, 이후 저장은 `.sqlmate-spec.tsv` 로 합니다(예전 파일은 지우지 않습니다). 테이블 2,000개 · 컬럼 50,000개 정도도 1초 안팎에 들어갑니다.
 - **스키마**: 붙여넣기 창의 스키마(OWNER) 칸에 `BIZSB` 를 적고 쿼리를 복사하면 `BIZSB.TB_ACCT` 처럼 스키마까지 들어갑니다. 이미 등록한 테이블은 표의 스키마 칸에 적으면 됩니다. 맨 위 **테이블명에 스키마 붙이기** 가 켜져 있으면 정렬 결과의 테이블명 앞에 스키마가 붙습니다([자세히](docs/GUI_GUIDE.md#7-3-스키마-지정과-스키마테이블명-정렬)).
 - 등록한 명세는 편집 창 맨 위 **검색칸(Ctrl+F)** 으로 테이블명·컬럼명·설명 어디서든 찾을 수 있습니다. 띄어 쓴 낱말은 모두 포함한 것만 찾습니다([명세 검색](docs/GUI_GUIDE.md#7-1-1-명세-검색)).
 - 결과가 수만 줄이면 DB 도구에서 **CSV 로 내보낸 뒤 CSV/명세 파일 불러오기** 로 넣는 게 편합니다(8만 줄 1초 안팎, 겹치는 항목은 덮어씀, UTF-8/UTF-16/MS949 자동). 방법: [CSV 로 불러오기](docs/SPEC_EXAMPLES.md#행이-많을-때-csv-로-내보내-불러오기)
 
 ## 5. 이클립스에서 실행
 
-이클립스 메뉴 **Run → External Tools → External Tools Configurations…** 에서 **Program** → **New** 로 만들어 두면 툴바 버튼으로 바로 실행됩니다. `C:\tools\sql-formatter` 는 포매터를 빌드한 폴더(그 안에 `classes` 가 있는 곳)로 바꾸세요.
+이클립스 메뉴 **Run → External Tools → External Tools Configurations…** 에서 **Program** → **New** 로 만들어 두면 툴바 버튼으로 바로 실행됩니다. `C:\tools\sqlmate` 는 포매터를 빌드한 폴더(그 안에 `classes` 가 있는 곳)로 바꾸세요.
 
-**① 포매터 창 띄우기 (쿼리 하나씩 쓸 때 추천)**
+**① SqlMate 창 띄우기 (쿼리 하나씩 쓸 때 추천)**
 
 | 항목 | 값 |
 |---|---|
-| Name | SQL Formatter (GUI) |
+| Name | SqlMate (GUI) |
 | Location | `${system_property:java.home}\bin\javaw.exe` |
-| Working Directory | `C:\tools\sql-formatter` |
-| Arguments | `-Dfile.encoding=UTF-8 -cp classes SqlFormatterGui` |
+| Working Directory | `C:\tools\sqlmate` |
+| Arguments | `-Dfile.encoding=UTF-8 -cp classes SqlMateGui` |
 
-편집기에서 쿼리(또는 `<select>…</select>` 블록, 태그 안쪽만이어도 됨)를 선택해 Ctrl+C → 포매터 입력 칸에 Ctrl+V → Ctrl+Enter.
+편집기에서 쿼리(또는 `<select>…</select>` 블록, 태그 안쪽만이어도 됨)를 선택해 Ctrl+C → SqlMate 입력 칸에 Ctrl+V → Ctrl+Enter.
 
 **② 열려 있는 XML/SQL 파일 점검 (콘솔 출력)**
 
 | 항목 | 값 |
 |---|---|
-| Name | SQL Formatter (현재 파일) |
+| Name | SqlMate (현재 파일) |
 | Location | `${system_property:java.home}\bin\java.exe` |
-| Working Directory | `C:\tools\sql-formatter` |
-| Arguments | `-Dfile.encoding=UTF-8 -cp classes SqlFormatterMain -encoding UTF-8 "${resource_loc}"` |
+| Working Directory | `C:\tools\sqlmate` |
+| Arguments | `-Dfile.encoding=UTF-8 -cp classes SqlMateMain -encoding UTF-8 "${resource_loc}"` |
 
 - 프로젝트 파일이 MS949(EUC-KR)라면 `-encoding MS949` 로 바꾸세요. 콘솔 한글이 깨지면 같은 설정 창 **Common** 탭 → **Encoding** 을 `UTF-8` 로 맞춥니다.
 - 컬럼 추적: Arguments 끝에 `-trace ${string_prompt:추적 컬럼}` (실행할 때마다 컬럼명을 묻습니다)
 - 결과를 파일로: `-o "${resource_loc}.formatted.txt"` (원본은 바꾸지 않습니다)
-- 포매터 창의 테이블 명세를 함께 쓰려면: `-spec "${project_loc}\.sqlformatter-spec.tsv"`
+- SqlMate 창의 테이블 명세를 함께 쓰려면: `-spec "${project_loc}\.sqlmate-spec.tsv"`
 
 ## 6. 콘솔(CLI)에서 실행
 
 ```sh
-java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [옵션] [파일]
+java -Dfile.encoding=UTF-8 -cp classes SqlMateMain [옵션] [파일]
 ```
 
 | 옵션 | 뜻 |
@@ -194,9 +194,9 @@ java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [옵션] [파일]
 오류가 있으면 종료 코드 2 로 끝납니다.
 
 ```sh
-java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain sample/ibatis_sample.xml
-java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain -trace sal sample/ibatis_sample.xml
-java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain -spec sample/spec.csv -analyze sample/example1.sql
+java -Dfile.encoding=UTF-8 -cp classes SqlMateMain sample/ibatis_sample.xml
+java -Dfile.encoding=UTF-8 -cp classes SqlMateMain -trace sal sample/ibatis_sample.xml
+java -Dfile.encoding=UTF-8 -cp classes SqlMateMain -spec sample/spec.csv -analyze sample/example1.sql
 ```
 
 ## 7. 알아 둘 점

@@ -24,13 +24,13 @@ import java.util.Locale;
  *  6. 포매팅 전후 토큰 비교로 동일성 확인 후 최종 결과 출력 (다르면 원본 + 경고)
  *
  * 사용법:
- *   java -Dfile.encoding=UTF-8 SqlFormatterMain [-spec 명세파일] [-trace 컬럼]... [-encoding UTF-8] [-o 출력파일] [SQL파일]
+ *   java -Dfile.encoding=UTF-8 SqlMateMain [-spec 명세파일] [-trace 컬럼]... [-encoding UTF-8] [-o 출력파일] [SQL파일]
  *   SQL 파일을 주지 않으면 표준 입력에서 읽는다.
  *
  * 컴파일(전체):
  *   javac -encoding UTF-8 -d classes *.java
  */
-public class SqlFormatterMain {
+public class SqlMateMain {
 
     /** 처리 결과 (테스트에서 내용을 확인할 수 있도록 나눠 둔다) */
     public static class Report {
@@ -671,7 +671,7 @@ public class SqlFormatterMain {
     }
 
     private static void usage() {
-        System.out.println("\uC0AC\uC6A9\uBC95: java SqlFormatterMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-analyze] [-skeleton] [-schema] [-left] [-hoist] [-compact] [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
+        System.out.println("\uC0AC\uC6A9\uBC95: java SqlMateMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-analyze] [-skeleton] [-schema] [-left] [-hoist] [-compact] [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
         System.out.println("  -analyze : \uAD6C\uC870 \uAC1C\uC694\u00B7\uC870\uC778 \uC694\uC57D\u00B7\uC870\uC778 \uC704\uD5D8\uC744 \uB4A4\uC5D0 \uBD99\uC785\uB2C8\uB2E4.");
         System.out.println("  -skeleton: \ucffc\ub9ac \ud2b8\ub9ac(SELECT\u00b7FROM/JOIN\u00b7WHERE\u00b7\ud558\uc704 \ucffc\ub9ac)\ub97c \ud2b8\ub9ac\ub85c \ub4a4\uc5d0 \ubd99\uc785\ub2c8\ub2e4.");
         System.out.println("  -hoist   : \ud56d\ubaa9 \uc55e\ub4a4 \uc8fc\uc11d\uc744 \uadf8 \ud56d\ubaa9 \uc704 \uc904\ub85c \uc62e\uae41\ub2c8\ub2e4(\uc8fc\uc11d \ub0b4\uc6a9\uc740 \uadf8\ub300\ub85c).");

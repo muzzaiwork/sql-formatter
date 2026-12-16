@@ -17,9 +17,9 @@ tools: Read, Grep, Glob, Bash
 
 ## 하는 일
 1. 기능 요구사항 1~6, 처리 순서, 출력 형식, 예시 1·2 를 **항목별로 검사**한다.
-   - 실행: `java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [옵션] 파일` (기본 옵션 = 요구사항 기준 모양)
+   - 실행: `java -Dfile.encoding=UTF-8 -cp classes SqlMateMain [옵션] 파일` (기본 옵션 = 요구사항 기준 모양)
    - `sample/` 쿼리와, 내가 직접 만든 **현실적인 가상 쿼리**(가상 테이블·컬럼명만)로 돌려 본다. 만든 쿼리는 파일로 저장하지 말고 표준 입력으로 넣는다:
-     `java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain <<'EOF'` … `EOF`
+     `java -Dfile.encoding=UTF-8 -cp classes SqlMateMain <<'EOF'` … `EOF`
    - 빌드: `bash build.sh` (실행 권한이 없어서 `./build.sh` 대신)
 2. 개발 환경 제약을 확인한다: Java 9+ API·문법(`var`, `List.of()`, `String.repeat()`, `Optional.isEmpty()` 등), 외부 라이브러리, 네트워크 접속, `javac` 단독 빌드.
 3. 결과 검토 단계에서는 개발 담당이 고친 것이 요구사항을 충족하는지, 다른 항목을 깨지 않았는지 다시 확인한다.

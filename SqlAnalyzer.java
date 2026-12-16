@@ -1084,7 +1084,7 @@ public class SqlAnalyzer {
     static int width(String s) {
         int w = 0;
         for (int i = 0; i < s.length(); i++) {
-            w += SqlFormatterMain.isWide(s.charAt(i)) ? 2 : 1;
+            w += SqlMateMain.isWide(s.charAt(i)) ? 2 : 1;
         }
         return w;
     }

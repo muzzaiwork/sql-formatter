@@ -234,6 +234,26 @@ public class SpecEditorTest {
                 && SpecEditor.colMatches(srchA, srchA.cols.get(1), SpecEditor.searchTerms("\uc6d0\uc7a5"))
                 && !SpecEditor.colMatches(srchC, srchC.cols.get(0), SpecEditor.searchTerms("\uacc4\uc88c"))
                 && SpecEditor.searchTerms("  ").length == 0);
+        // 이름 변경(SqlMate) 호환: 새 저장 파일이 없으면 예전 .sqlformatter-spec.tsv 를 읽고, 저장은 새 이름으로
+        java.io.File sd = java.nio.file.Files.createTempDirectory("specstore").toFile();
+        java.io.File oldF = new java.io.File(sd, ".sqlformatter-spec.tsv");
+        java.io.File newF = new java.io.File(sd, ".sqlmate-spec.tsv");
+        check("저장 파일: 아무것도 없으면 새 이름", SpecEditor.loadFile(sd).equals(newF));
+        java.io.Writer ow = new java.io.OutputStreamWriter(new java.io.FileOutputStream(oldF), "UTF-8");
+        ow.write("TB_OLD\tC1\t예전 설명\n");
+        ow.close();
+        check("저장 파일: 예전 이름만 있으면 예전 파일", SpecEditor.loadFile(sd).equals(oldF));
+        SpecEditor edOld = new SpecEditor(null, null);
+        edOld.load(SpecEditor.loadFile(sd));
+        check("저장 파일: 예전 파일 내용 복원", edOld.findTable("TB_OLD") != null && "예전 설명".equals(edOld.findTable("TB_OLD").findCol("C1")[1]));
+        edOld.save(newF);
+        check("저장 파일: 둘 다 있으면 새 이름, 예전 파일은 그대로", SpecEditor.loadFile(sd).equals(newF) && oldF.isFile());
+        SpecEditor edNew = new SpecEditor(null, null);
+        edNew.load(SpecEditor.loadFile(sd));
+        check("저장 파일: 새 파일로 옮겨진 내용", edNew.findTable("TB_OLD") != null && "예전 설명".equals(edNew.findTable("TB_OLD").findCol("C1")[1]));
+        newF.delete();
+        oldF.delete();
+        sd.delete();
         System.out.println("SpecEditorTest: \uc131\uacf5 " + pass + " / \uc2e4\ud328 " + fail);
         if (fail > 0) {
             System.exit(1);

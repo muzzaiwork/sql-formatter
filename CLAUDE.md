@@ -1,13 +1,13 @@
-# CLAUDE.md — sql-formatter 에이전트 팀 규칙
+# CLAUDE.md — SqlMate 에이전트 팀 규칙
 
 ## 프로젝트
-Oracle SQL / iBatis 포매터 (JDK 1.8 표준 API만, 폐쇄망용). 사용법은 [README.md](README.md), 상세는 [docs/REFERENCE.md](docs/REFERENCE.md).
+SqlMate: Oracle SQL / iBatis 포매터 (JDK 1.8 표준 API만, 폐쇄망용). 사용법은 [README.md](README.md), 상세는 [docs/REFERENCE.md](docs/REFERENCE.md).
 
 **기준 문서: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)** — 개발 환경·설계 방침·기능 요구사항·처리 순서·출력 형식. 모든 판단은 이 문서를 우선한다. 요구사항 자체를 바꾸는 제안은 사람(관찰자)만 승인할 수 있다.
 
 ## 빌드·테스트
 - 전체: `bash build.sh` (컴파일 + 테스트 10종: Tokenizer·Parser·Formatter·Lineage·Ibatis·Main·SpecEditor·Analyzer·Fuzz·Stress)
-- CLI: `java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [옵션] [파일]` (옵션은 README 6장)
+- CLI: `java -Dfile.encoding=UTF-8 -cp classes SqlMateMain [옵션] [파일]` (옵션은 README 6장)
 - GUI 는 창을 띄우지 않는다. 화면 확인은 오프스크린 캡처 도구로 (준비 예정)
 - 테스트는 JUnit 없이 main 메서드로 입력·기대 결과 비교 (요구사항 설계 방침)
 
