@@ -150,6 +150,15 @@ public class IbatisTest {
             System.out.println(r.output);
         }
 
+        // SELECT 목록 중간의 XML 주석(<!-- -->)에서 문장이 나뉘지 않는다: 한 문장으로 정렬하고 명세 설명도 단다
+        r = new IbatisFormatter(new SqlFormatter(so)).format("<select id=\"s\">select a.cust_no\n"
+                + "<!-- , a.old_col -->\n , a.br_cd from tb_acct a where a.acct_no = #n#</select>");
+        check("XML \uc8fc\uc11d \ub080 SELECT \ud1b5\uc9f8 \uc815\ub82c", r.verified && r.output.contains("SELECT A.CUST_NO  -- \uace0\uac1d\ubc88\ud638\n")
+                && r.output.contains("     , A.BR_CD    -- \uc9c0\uc810\ucf54\ub4dc\n") && r.output.contains("  FROM TB_ACCT A"));
+        if (!r.verified || !r.output.contains("     , A.BR_CD    -- ")) {
+            System.out.println(r.output);
+        }
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

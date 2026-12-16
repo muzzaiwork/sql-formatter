@@ -301,15 +301,8 @@ public class SqlFormatterGui extends JFrame {
 
     private void loadSpecFromDisk() {
         try {
-            java.io.File f = SpecEditor.storeFile();
-            java.io.File old = SpecEditor.legacyStoreFile();
-            if (!f.isFile() && old != null && old.isFile() && System.getProperty("sqlformatter.spec") == null) {
-                // 예전 위치(사용자 폴더)의 명세를 읽어 오고, 닫을 때 프로젝트 폴더에 저장한다
-                specEditor.load(old);
-                saveSpecToDisk();
-            } else {
-                specEditor.load(f);
-            }
+            // 프로젝트 폴더의 명세 파일만 읽는다
+            specEditor.load(SpecEditor.storeFile());
         } catch (Exception ex) {
             status.setText("\uc800\uc7a5\ub41c \uba85\uc138\ub97c \ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex.getMessage());
         }

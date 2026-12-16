@@ -366,21 +366,11 @@ public class SpecEditor {
     static final String STORE_NAME = ".sqlformatter-spec.tsv";
 
     /**
-     * 명세 저장 파일: 프로젝트(프로그램) 폴더의 .sqlformatter-spec.tsv.
-     * -Dsqlformatter.spec=경로 를 주면 그 파일을 쓴다.
+     * 명세 저장 파일: 프로젝트(프로그램) 폴더의 .sqlformatter-spec.tsv 하나만 읽고 쓴다.
+     * (사용자 폴더 등 프로젝트 밖의 명세 파일은 읽지 않는다)
      */
     public static File storeFile() {
-        String p = System.getProperty("sqlformatter.spec");
-        if (p != null && !p.trim().isEmpty()) {
-            return new File(p.trim());
-        }
         return new File(projectDir(), STORE_NAME);
-    }
-
-    /** 예전 저장 위치(사용자 폴더). 프로젝트 폴더에 파일이 아직 없을 때 한 번 읽어 온다 */
-    public static File legacyStoreFile() {
-        String home = System.getProperty("user.home");
-        return home == null || home.isEmpty() ? null : new File(home, STORE_NAME);
     }
 
     /**

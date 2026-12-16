@@ -1008,7 +1008,9 @@ public class IbatisFormatter {
         }
         boolean mixed = false;
         for (XNode c : kids) {
-            if (c.kind == Kind.ELEMENT || c.kind == Kind.CDATA) {
+            // XML 주석(<!-- -->)이 문장 중간에 있어도 통째로 정렬한다
+            // (조각으로 나누면 앞뒤 정렬이 따로 놀고, FROM 이 없는 조각은 명세 설명도 못 단다)
+            if (c.kind == Kind.ELEMENT || c.kind == Kind.CDATA || c.kind == Kind.COMMENT) {
                 mixed = true;
             }
         }
