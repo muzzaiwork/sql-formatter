@@ -256,6 +256,21 @@ public class FormatterTest {
         expect("C11 3\uB2E8\uACC4 \uC911\uCCA9\uC740 \uADF8\uB300\uB85C", "select nvl(nvl(nvl(a.b,0),0),0) -- c\nfrom t a",
                 "SELECT NVL(NVL(NVL(A.B, 0), 0)\n         , 0) -- c\n  FROM T A");
 
+        // C16: AND/OR 앞 주석 줄(막아 둔 조건) 다음에도 AND 는 키워드 열, 비교 연산자 세로 맞춤 (요구사항 2-1·2-8)
+        String c16 = "select a.acct_no from tb_acct a\nwhere a.brnc_cd = :brnc\n-- and a.del_yn = 'N'\nand a.amt >= 100\nand a.st_cd = '01'";
+        String c16Out = "SELECT A.ACCT_NO\n  FROM TB_ACCT A\n WHERE A.BRNC_CD = :brnc\n   -- and a.del_yn = 'N'\n   AND A.AMT     >= 100\n   AND A.ST_CD   = '01'";
+        expect("C16 WHERE -- 1줄", c16, c16Out);
+        expect("C16 다시 정렬해도 같은 모양", c16Out, c16Out);
+        expect("C16 WHERE -- 2줄 연속", "select a.x from t a\nwhere a.k = 1\n-- and a.d = 'N'\n-- and a.e = 2\nand a.amt >= 100",
+                "SELECT A.X\n  FROM T A\n WHERE A.K   = 1\n   -- and a.d = 'N'\n   -- and a.e = 2\n   AND A.AMT >= 100");
+        expect("C16 ON 절", "select a.x from t a join tb_b b on a.k = b.k\n-- and a.d = 'N'\nand b.amt >= 100",
+                "SELECT A.X\n  FROM T A\n  JOIN TB_B B\n    ON A.K   = B.K\n   -- and a.d = 'N'\n   AND B.AMT >= 100");
+        expect("C16 /* */ 는 제 줄로", "select a.x from t a\nwhere a.k = 1\n/* and a.d = 'N' */ and a.amt >= 100",
+                "SELECT A.X\n  FROM T A\n WHERE A.K   = 1\n   /* and a.d = 'N' */\n   AND A.AMT >= 100");
+        // 바뀌지 않아야 하는 것: 조건 뒤 주석
+        expect("C16 조건 뒤 주석은 그대로", "select a.x from t a where a.k = 1 -- c\nand a.amt >= 100",
+                "SELECT A.X\n  FROM T A\n WHERE A.K   = 1 -- c\n   AND A.AMT >= 100");
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

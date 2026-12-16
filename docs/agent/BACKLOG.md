@@ -4,31 +4,53 @@
 > 형식: `[ID] 제목 — 관련 요구사항 · 보고자 · 난이도 · 상태`
 
 ## 진행 중
-- [C11] 함수 `)` 바로 뒤에 주석이 오면 짧은 함수도 인자마다 줄바꿈 — 요구사항 2-6 위반 · 현업(높음) · 작음~중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C11 선택, 확인 ②: 설계안 1 승인 — `IN (…)` 목록 포함)
+- [C16] 주석 처리한 조건 줄(`-- and …`) 다음 AND 가 4칸 더 들어가고 `=` 열이 어긋남 — 요구사항 2-1·2-8 위반 · 현업(높음) · 작음~중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C16 선택, 확인 ②: 승인 — 추천안 1(`--`·`/* */` 모두)로 구현)
+  - 원인: SqlFormatter.java `renderCondition` — AND/OR 앞 줄 주석 뒤의 강제 줄바꿈이 `o.cont`(앞 조건 본문 열 7)로 들여 씀. 정렬 위치는 AND 를 3열로 보고 계산해서 그 줄만 `=` 열이 밀림
+  - 변경: SqlFormatter.java — AND/OR 쓰기 전 `o.cont = cc`(AND 열). `writeConnComments` 추가: AND/OR 앞 일반 주석(`--`·`/* */`)을 AND 열에 한 줄씩 쓰고 토큰에서 뗌(`hoistUndo` 로 되돌림). iBatis 표식·힌트가 섞이면 기존 `writeToken` 그대로. ON 절도 같은 함수라 함께 고쳐짐. `-hoist` 는 영향 없음
+  - 테스트: FormatterTest +6 (WHERE `--` 1줄, 다시 정렬해도 같은 모양, `--` 2줄 연속, ON 절, `/* */` 제 줄로 / 그대로 1: 조건 뒤 주석)
+  - 검증: `./build.sh` 10종 통과 (FormatterTest 48/0, IbatisTest 29/0, Fuzz·Stress 실패 0). 기존 테스트 기대값 변경 없음. 현업 재현 쿼리 CLI 출력이 기대대로
+  - 남는 것(후속 후보 C23): WHERE 마지막 줄 `-- and …` 가 1열에 나옴
+  - 커밋: 아직 안 함
+
+## 완료 (사이클 2)
+- [C11] 함수 `)` 바로 뒤에 주석이 오면 짧은 함수도 인자마다 줄바꿈 — 요구사항 2-6 위반 · 현업(높음) · 작음~중간 · **커밋 `0bdc01a`**
   - 원인: SqlFormatter.java `renderGroup` 의 `fits = !inline.multi() && …` — 닫는 `)` 의 줄 주석이 `needNl` 을, 여러 줄 주석이 `\n` 을 만들어 '여러 줄'로 판정
   - 변경: SqlFormatter.java — 한 줄 판정 때 `g.close.trailingComments` 를 잠시 떼고 그린 뒤 되돌리고, 판정 뒤 `writeTrailing` 으로 붙임(폭·3단계 중첩 판정에서도 주석 길이 제외). `writeToken` 의 뒤 주석 출력 부분을 `writeTrailing` 으로 분리(동작 같음). 다시 그리지 않아 중첩 시 비용 증가 없음
   - 테스트: FormatterTest +7 (바뀜 4: SELECT·WHERE `--`, GROUP BY·ORDER BY, 여러 줄 `/* */`, IN 목록 / 그대로 3: 인자 안 주석, 안쪽 함수 `)` 뒤 주석, 3단계 중첩)
   - 검증: `bash build.sh` 10종 통과 (FormatterTest 42/0, Fuzz·Stress 실패 0). 기존 테스트 기대값 변경 없음. 현업 재현 쿼리가 `NVL(A.BAL_AMT, 0) -- 잔액` 한 줄로 나옴
-  - 커밋: 아직 안 함
-- [C6] 함수 인자 안 쉼표 누락 감지 — 요구사항 4 위반 · 현업(높음) · 중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: 관찰자 선택, 확인 ②: 설계안 1 승인)
+- [C6] 함수 인자 안 쉼표 누락 감지 — 요구사항 4 위반 · 현업(높음) · 중간 · **커밋 `f00add1`**
   - 변경: SqlParser.java(`checkAdjacentLiterals` 확장 + `isValueBeforeLiteral`·`LITERAL_LEAD_WORDS`), ParserTest.java(+11건: 감지 5·오탐 방지 6)
   - 검증: `./build.sh` 10종 통과(ParserTest 45/0, Fuzz·Stress 실패 0, +x 부여 후 재확인). sample/*.sql 4개 모두 "오류 없음" 유지, 기존 테스트 기대값 변경 없음
-  - 커밋: 아직 안 함. (한때 `1cba448` 에 섞여 들어갔으나 관찰자가 분리 → 지금 `800efdf` 는 build.sh 모드 변경만)
   - 범위: 괄호 인자 안 '컬럼·바인드·`)` 바로 뒤 문자열/숫자' 만. 예외 단어 LEADING·TRAILING·BOTH·PATH·TRUNCATE·DEFAULT
   - 남는 한계(후속 후보 H9): 컬럼↔컬럼(`NVL(A.SAL A.COMM)`), 리터럴→컬럼(`'1' A.Y`)
-- [H10] 빌드 시 javac `Note: ... deprecated API` 2줄 제거 — 요구사항 밖(빌드) · 진행기 '실패' 판정 대응 · 작음 · **구현 완료, 커밋 전** (관찰자 지시 "1번으로 해봐")
+- [H10] 빌드 시 javac `Note: ... deprecated API` 2줄 제거 — 요구사항 밖(빌드) · 진행기 '실패' 판정 대응 · 작음 · **커밋 `f00add1` 에 함께 들어감** (관찰자 지시 "1번으로 해봐")
   - 원인: SpecEditor.java `getMenuShortcutKeyMask()` 2곳, SqlFormatterGui.java `modelToView(int)` 2곳 (JDK 9+ deprecated, 1.8 대체 API 없음). `-nowarn`·`-Xlint:-deprecation` 으로는 안 사라짐
   - 변경: 4곳 지역 변수 선언에 `@SuppressWarnings("deprecation")` (SpecEditor 는 지역 변수 `menuMask` 로 분리). 동작 변화 없음
   - 검증: `./build.sh` 10종 통과, Note 출력 없음. `javac --release 8` 컴파일 통과
   - 진행기(단계 지시·빌드 재확인·커밋·LOG 기록 자동화)가 깨끗한 출력도 '실패'로 판정하던 문제 → 관찰자가 진행기 수정. 잔여물 `BACKLOG.md.tmp` 삭제됨
 
 ## 후보
-> 사이클 2 후보 정리 (2026-12-16). 현업 새 위반 4건(C11~C14) + UX 높음 1건(C15). 개발 담당은 이번에 CLI 재현을 못 함(실행 권한 거부) → 재현은 현업 보고 기준, 원인은 코드 확인으로 추정. 3단계 설계 전에 CLI 로 재현을 확인한다.
-> 사이클 1 후보 C7~C10 은 그대로 남김. 우선순위는 C11·C12(위반·높음) > C7·C13·C14·C8(위반·중간) > C9 > C15·C10(범위 안).
+> 사이클 3 후보 정리 (2026-12-16). 현업 새 위반 5건 + 덧붙임 1건(C16~C21), UX 3건(C22·H17·H18). 이번에도 개발 담당 CLI 실행은 권한 거부 → 재현은 현업·UX 보고 기준, 3단계 설계 전에 CLI 로 재현 확인.
+> 우선순위: C12(위반·높음) > C23 > C18·C7(같은 원인 의심, 묶음 후보) · C17 · C19 · C13 · C14 · C8 (위반·중간) > C20 · C21 · C9 (위반·낮음) > C22 · C15 · C10 (범위 안).
 
-  - 재현: `select a.acct_no, nvl(a.bal_amt,0) -- 잔액` / `where a.nm = nvl(:nm,'X') -- 이름` → `NVL(A.BAL_AMT` ↵ `, 0) -- 잔액`. `/* */` 여러 줄도 같음
-  - 추정 원인: 함수를 한 줄로 둘 수 있는지 볼 때 닫는 `)` 의 trailingComments 가 줄바꿈 조건(`needNl`·`lineHasComment`)으로 함께 잡힘 (SqlFormatter.java `writeToken` 567행 부근)
-  - 영향: SqlFormatter.java, FormatterTest(+회귀). **기존 정렬 결과가 바뀜**(이 모양이 있는 sample·기대값) → 확인 ② 필수. 주석 위치·내용은 그대로
+- [C23] WHERE·ON 마지막 조건 다음 주석 줄(`-- and …`)이 1열에 나옴 — 요구사항 2-1 위반 · 개발(C16 설계 중 발견) · 작음~중간 · 후보
+  - 재현: `where a.brnc_cd = :brnc` ↵ `and a.amt >= 100` ↵ `-- and a.st_cd = '01'` → 마지막 주석 줄이 1열 (조건 사이 주석과 처리 경로가 다름)
+- [C17] 별칭 때문에 120자를 넘는 SELECT 항목은 줄바꿈 안 함 — 요구사항 2-6 위반 · 현업(중간) · 작음~중간 · 후보
+  - 재현: `decode(a.prod_tp_cd, '01', 'ABCD', … 'AB') as prod_type_code_display_name` → 약 144자 한 줄 (함수만은 120자 안)
+  - 영향: SqlFormatter.java(한 줄 판정에 별칭 길이 포함). 120자 넘는 별칭 줄 결과가 바뀜 → 확인 ②
+- [C18] 긴 `+`·`-` 산술식이 마지막 함수 안에서 끊기고 여전히 120자 초과 — 요구사항 2-6 위반 · 현업(중간) · 중간~큼 · 후보
+  - 재현: `where a.sum_amt = nvl(a.bal_amt, 0) + nvl(a.int_amt, 0) + … + nvl(a.adj_amt, 0)` → `NVL(A.ADJ_AMT` ↵ `, 0)` 이 121열
+  - C7(`||` 식)과 같은 원인(이항 연산자 단위 끊기 없음) 의심 → 함께 설계 가능. 영향: SqlFormatter.java, 확인 ② 필수
+- [C19] 다른 인라인 뷰·WITH 안에서 행을 거르는 WHERE·GROUP BY 가 영향 조건에서 빠짐 — 요구사항 6 위반 · 현업(중간) · 중간 · 후보
+  - 재현: `-trace grd_nm` + 현업 보고 쿼리 → `A.DEL_YN = 'N'`, `T.TR_DT >= …`, `GROUP BY T.CUST_NO` 누락 (축약 쿼리에는 남아 있음)
+  - 영향: SqlLineage.java, LineageTest. 정렬 결과 그대로, 추적 결과만 바뀜. C8·C9 와 같은 파일
+- [C20] CASE 앞에 주석이 있으면 END 가 CASE 열에 안 맞음 — 요구사항 2-5 위반 · 현업(낮음) · 작음 · 후보
+  - 재현: `select a.x, /* 상태 */ case a.st_cd when '1' then 'A' else 'C' end st from tb_acct a` → WHEN·ELSE 29열, END 7열
+  - 영향: SqlFormatter.java. 확인 ②
+- [C21] 추적 결과 제목 문구 `(축약)` → `(축약 · 그대로 실행 가능)` — 출력 형식 위반 · 현업(낮음) · 작음 · 후보. C9(발췌 표시)와 묶는 게 자연스러움
+- [C22] 입력이 바뀐 뒤 [결과 복사]가 지난 결과를 복사·빈 결과도 복사 — 요구사항 3 범위 안(GUI) · UX(높음) · 작음 · 후보
+  - 근거: SqlFormatterGui.java 200행 변경 감지, 237~243행 복사 (코드 확인, 실화면 미확인)
+  - 제안: 변환 뒤 입력 변경 시 상태 줄 `입력이 바뀌었습니다. Ctrl+Enter 로 다시 변환하세요.`, 그 상태 복사 시 경고, 결과가 비면 `복사할 결과가 없습니다.` 영향: SqlFormatterGui.java 만. C3 과 같은 버튼
 - [C12] iBatis 동적 태그가 있으면 WITH 블록 사이·UNION 앞뒤 빈 줄이 사라짐 — 요구사항 2-4·2-7 위반 · 현업(높음) · 중간 · 후보
   - 재현: `<select>` 안 `with base as (… <isNotEmpty …> … </isNotEmpty>), b2 as (…) select … union all select …` → 빈 줄 없음. 태그를 빼면 정상
   - 추정 원인: IbatisFormatter.java 1349~1355행 "빈 줄 제거"가 SQL 정렬이 만든 빈 줄까지 지움
@@ -82,4 +104,7 @@
 - [H13] 정렬 옵션 체크박스 4개를 셋째 줄로 (좁은 창에서 잘림) — 범위 안(GUI) · UX(중간) · 작음 · 실화면 미확인 (270~295행)
 - [H14] 오류·예외 시 '구조·조인 분석'·'쿼리 트리' 탭 안내 문구, 예외 시 탭 비우기(`오류: null` 방지) — 처리 순서 2 범위 안 · UX(낮음) · 작음 (934~935·966~969행)
 - [H15] 오류를 종류별로 나눠 보이지 않고 한 번에 모두 보고 — 요구사항 4 범위 안(개선) · 현업(제안) · 큼
+- [H17] 경고가 있으면 상태 줄 끝 `경고 n건 — 로그 탭을 보세요` + 탭 이름 `로그 (경고 n)` — 설계 방침(원문 유지·경고) 범위 안 · UX(중간) · 작음 (SqlFormatterGui 945~961행). H11 과 함께 가능
+- [H18] 체크박스 '긴 식 읽기 쉽게' → `짧은 서브쿼리·CASE 간추리기` 등 이름 변경 — 범위 안(문구) · UX(낮음) · 작음 (84행). C5·H13 과 함께, 가이드 3-1·README 이름도 수정
+- [H19] 큰 iBatis 파일 변환이 화면 스레드(EDT)에서 돌아 멈춤 가능 — UX 미확인 항목 · 시간 측정 필요
 - [H16] ROWNUM 상위 N건 인라인 뷰의 ORDER BY·`RN = 1` 의 ROW_NUMBER 정렬 기준을 영향 조건에 표시 — 요구사항 6 범위 안(개선) · 현업(제안) · 중간

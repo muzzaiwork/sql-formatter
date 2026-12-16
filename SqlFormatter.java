@@ -1699,6 +1699,9 @@ public class SqlFormatter {
                 int cc = connLeft >= 0 ? connLeft : Math.max(0, connEnd - p.conn.text.length());
                 writeHoisted(o, hoisted.get(i), cols.get(i));
                 o.nl(cc);
+                // AND/OR 앞 주석(막아 둔 조건 줄)은 AND/OR 열에 한 줄씩, AND/OR 도 그 열에서 (C16)
+                o.cont = cc;
+                writeConnComments(o, p.conn);
                 writeToken(o, p.conn, false);
                 o.sp();
             } else if (p.conn != null) {
@@ -1728,6 +1731,24 @@ public class SqlFormatter {
     // =====================================================================
     // 식
     // =====================================================================
+
+    /**
+     * AND/OR 앞 주석을 지금 열(o.cont)에 한 줄씩 쓰고 토큰에서 뗀다 (restoreHoisted 로 되돌림).
+     * iBatis 표식·힌트가 섞이면 손대지 않고 writeToken 에 맡긴다.
+     */
+    private void writeConnComments(Out o, SqlTokenizer.Token conn) {
+        List<SqlTokenizer.Token> l = conn.leadingComments;
+        if (!plainComments(l)) {
+            return;
+        }
+        for (SqlTokenizer.Token c : l) {
+            o.tok(c.text);
+            o.lineHasComment = true;
+            o.needNl = true;
+        }
+        hoistUndo.add(new Object[]{conn, "L", l});
+        conn.leadingComments = null;
+    }
 
     private void renderParts(Out o, List<SqlParser.Node> parts, boolean leadingSpace) {
         renderParts(o, parts, leadingSpace, null);
