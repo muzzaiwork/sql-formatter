@@ -607,6 +607,10 @@ select id from t where (a = #a#
 </select>
 @@@ ib_err_missing_property err
 <select id="x" resultClass="hashmap">
+select id from t <isPropertyAvailable prepend="and">a = #a#</isPropertyAvailable>
+</select>
+@@@ ib_ok_optional_property ok
+<select id="x" resultClass="hashmap">
 select id from t <isNotEmpty prepend="and">a = #a#</isNotEmpty>
 </select>
 @@@ ib_err_unclosed_bind err

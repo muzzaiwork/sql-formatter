@@ -170,6 +170,36 @@ public class IbatisTest {
             System.out.println(r.output);
         }
 
+        // C42: iBatis 2 \uB294 isNull\u00B7isEmpty\u00B7isEqual \uB4F1\uC758 property \uB97C \uC0DD\uB7B5\uD560 \uC218 \uC788\uB2E4 (\uD30C\uB77C\uBBF8\uD130 \uAC1D\uCCB4 \uC790\uCCB4 \uAC80\uC0AC, \uC694\uAD6C\uC0AC\uD56D 4)
+        r = new IbatisFormatter().format("<select id=\"selByNo\" parameterClass=\"string\" resultClass=\"hashmap\">\n"
+                + "select a.acct_no from tb_acct a where a.use_yn = 'Y'\n"
+                + "<isNotEmpty prepend=\"and\"> a.acct_no = #value# </isNotEmpty>\n</select>");
+        String c42 = "<select id=\"selByNo\" parameterClass=\"string\" resultClass=\"hashmap\">\n"
+                + "    SELECT A.ACCT_NO\n      FROM TB_ACCT A\n     WHERE A.USE_YN  = 'Y'\n"
+                + "       <isNotEmpty prepend=\"and\">\n           A.ACCT_NO = #value#\n       </isNotEmpty>\n</select>";
+        check("C42 property \uC5C6\uB294 isNotEmpty \uC815\uB82C", !r.hasErrors && r.verified && c42.equals(r.output));
+        if (!c42.equals(r.output)) {
+            System.out.println("---- \uC2E4\uC81C:\n" + r.output + "\n" + r.issues);
+        }
+        r = new IbatisFormatter().format("<select id=\"s\" parameterClass=\"string\">select a.x from t a where 1=1"
+                + " <isNull prepend=\"and\"> a.y is null </isNull>"
+                + " <isEqual prepend=\"and\" compareValue=\"A\"> a.y = #value# </isEqual></select>");
+        check("C42 property \uC5C6\uB294 isNull\u00B7isEqual \uC815\uB82C", !r.hasErrors && r.verified && r.output.contains("<isEqual prepend=\"and\" compareValue=\"A\">"));
+        if (r.hasErrors) {
+            System.out.println("   \uC2E4\uC81C: " + r.issues);
+        }
+        expectError("<select id=\"s\">select a.x from t a where 1=1 <isPropertyAvailable prepend=\"and\"> a.y = 1 </isPropertyAvailable></select>",
+                "<isPropertyAvailable> \uC5D0 property \uC18D\uC131\uC774 \uD544\uC694");
+        expectError("<select id=\"s\">select a.x from t a where 1=1 <isEqual prepend=\"and\"> a.y = 1 </isEqual></select>",
+                "compareValue \uB610\uB294 compareProperty");
+        r = new IbatisFormatter().format("<select id=\"s\" parameterClass=\"map\">select a.acct_no from tb_acct a\n<dynamic prepend=\"where\">\n"
+                + "<iterate property=\"list\" open=\"a.acct_no in (\" close=\")\" conjunction=\",\" removeFirstPrepend=\"iterate\">#list[]#</iterate>\n"
+                + "</dynamic>\n</select>");
+        check("C42 removeFirstPrepend=\"iterate\" \uD5C8\uC6A9", !r.hasErrors && r.verified && r.output.contains("removeFirstPrepend=\"iterate\""));
+        if (r.hasErrors) {
+            System.out.println("   \uC2E4\uC81C: " + r.issues);
+        }
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

@@ -520,7 +520,8 @@ public class IbatisFormatter {
         if (n.name.equals("include") && attr(n, "refid") == null) {
             err(n.start, "\uC18D\uC131 \uB204\uB77D: <include> \uC5D0 refid \uC18D\uC131\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
         }
-        if ((UNARY_TAGS.contains(n.name) || BINARY_TAGS.contains(n.name)) && attr(n, "property") == null) {
+        // iBatis 2: isNull·isEmpty·isEqual 등은 property 를 생략하면 파라미터 객체 자체를 검사한다 (C42)
+        if ((n.name.equals("isPropertyAvailable") || n.name.equals("isNotPropertyAvailable")) && attr(n, "property") == null) {
             err(n.start, "\uC18D\uC131 \uB204\uB77D: <" + n.name + "> \uC5D0 property \uC18D\uC131\uC774 \uD544\uC694\uD569\uB2C8\uB2E4.");
         }
         if (BINARY_TAGS.contains(n.name) && attr(n, "compareValue") == null && attr(n, "compareProperty") == null) {
@@ -530,8 +531,8 @@ public class IbatisFormatter {
             if (a.name.equals("property") && a.value.trim().isEmpty()) {
                 issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: property \uAC12\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.", false));
             }
-            if (a.name.equals("removeFirstPrepend") && !a.value.equals("true") && !a.value.equals("false")) {
-                issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: removeFirstPrepend \uB294 true/false \uB9CC \uAC00\uB2A5\uD569\uB2C8\uB2E4.", false));
+            if (a.name.equals("removeFirstPrepend") && !a.value.equals("true") && !a.value.equals("false") && !a.value.equals("iterate")) {
+                issues.add(new SqlTokenizer.Issue(a.line, a.col, "\uC798\uBABB\uB41C \uC18D\uC131: removeFirstPrepend \uB294 true/false/iterate \uB9CC \uAC00\uB2A5\uD569\uB2C8\uB2E4.", false));
             }
         }
     }

@@ -4,6 +4,16 @@
 > 형식: `[ID] 제목 — 관련 요구사항 · 보고자 · 난이도 · 상태`
 
 ## 진행 중
+- [C42] iBatis 2 에서 `property` 없는 조건 태그를 '속성 누락' 오류로 보고 포매팅을 막음 — 요구사항 4 위반 · 현업(높음) · 작음 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C42 선택, 확인 ②: 승인 — 추천안 1, removeFirstPrepend="iterate" 는 모든 동적 태그에서 허용)
+  - 구현: IbatisFormatter.java 523행 property 필수를 isPropertyAvailable·isNotPropertyAvailable 만으로, 534행 removeFirstPrepend 에 `iterate` 허용(오류 문구 `true/false/iterate 만`)
+  - 설계와 달라진 점: `sample/stress_cases.txt` 의 `ib_err_missing_property`(property 없는 isNotEmpty 를 err 로 기대)가 옛 동작을 고정하고 있었음 — 설계 때 *Test.java 만 검색해 놓침. 이 케이스의 태그를 isPropertyAvailable 로 바꿔 '속성 누락' 검사 의도는 유지하고, 원래 입력은 `ib_ok_optional_property ok` 로 추가
+  - 테스트: IbatisTest +5 (30→35), StressTest 케이스 +1 (235→236)
+  - 검증: `bash build.sh` 10종 통과 (Fuzz·Stress 실패 0). CLI `/tmp/c42/b.xml`·`d.xml` 오류 없음·설계 예상과 같은 출력. GUI 도구 `.qa/20261216-222524/01_isnotempty_no_property.png` 초록 '변환 완료'
+  - 바뀐 기존 결과: 정렬 결과 없음. 기대값 1건(stress_cases `ib_err_missing_property` 입력 태그)
+  - 커밋: 아직 안 함
+  - 재현(CLI 실행 확인): `/tmp/c42/b.xml` → `Line 3, Column 1: 속성 누락: <isNotEmpty> 에 property 속성이 필요합니다.`, 종료 코드 2. `/tmp/c42/d.xml` `<iterate … removeFirstPrepend="iterate">` → `Line 4, Column 74: 잘못된 속성: removeFirstPrepend 는 true/false 만 가능합니다.`
+  - 설계: IbatisFormatter.java 523행 property 필수를 `isPropertyAvailable`·`isNotPropertyAvailable` 만으로 좁힘. 526행 isEqual 계열 compareValue/compareProperty 필수는 유지(없으면 iBatis 실행 시 오류). 534행 removeFirstPrepend 에 `iterate` 허용(범위는 확인 ②에서 선택). 1607·1620행 짝 판정은 `same()` 이 null 끼리 같다고 보므로 그대로
+  - 테스트 내용: property 없는 isNotEmpty 정렬 / isNull·isEqual(compareValue 有) 정렬 / isPropertyAvailable 은 여전히 오류 / isEqual 비교값 없으면 여전히 오류 / removeFirstPrepend="iterate" 통과
 - [C10] 입력 칸 Ctrl+Z/Y 가 색칠만 되돌림(붙여넣기 묶음·예시 기록 비우기 포함) — 요구사항 3 범위 안(문서 기능 불량) · 현업(높음)+UX(높음) · 작음 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C10 선택, 확인 ②: 승인 — 추천안 1, GUI_GUIDE 한 줄 포함)
   - 재현(바뀌기 전): `bash build.sh` 10종 통과 뒤 GUI 점검 도구 `.qa/20261216-220650/b02_pastebtn_z1.png` — [붙여넣기]로 바꾼 뒤 Ctrl+Z 해도 바꾼 쿼리 그대로
   - 구현: SqlFormatterGui.java — 중첩 클래스 `InputUndo extends UndoManager`(패키지 범위): 색칠(CHANGE) 버림, 글자 넣기·지우기는 '위치·뺀 글·넣은 글'(`TextEdit`)로 기억해 되돌릴 때 새로 지우고 넣음(앞 내용 `shadow` 로 지운 글 확보, 되풀이 중엔 기록 안 함), `group(Runnable)` 은 `CompoundEdit` 한 묶음. `undo.attach(input.getDocument())`, paste() 를 `undo.group` 으로, 예시 색칠 뒤 `discardAllEdits()`. [지우기]는 그대로. docs/GUI_GUIDE.md 425행 한 줄
@@ -78,6 +88,31 @@
   - 진행기(단계 지시·빌드 재확인·커밋·LOG 기록 자동화)가 깨끗한 출력도 '실패'로 판정하던 문제 → 관찰자가 진행기 수정. 잔여물 `BACKLOG.md.tmp` 삭제됨
 
 ## 후보
+> 사이클 9 후보 정리 (2026-12-16). 현업: 위반 3건(높음 2·중간 1), 예시 1·2 정상, build 10종 통과. UX: 3건 + 확인 못 함 1 + 참고 1(캡처 → 보류 C5). 개발 담당은 코드로 원인 위치 확인(SqlLineage 1715행, IbatisFormatter 523행, SqlFormatterGui 85·1062행). CLI 실행은 권한 거부 → 재현은 보고 기준, 설계 전에 다시 확인.
+> 사이클 9 추천: **C42**. 후보 순서: C42 > C41 > C43 > C44 > C45(+H28). 참고: C10·C22·C23 은 구현 완료·커밋 전(5단계 대기) 그대로.
+
+- [C42] → 진행 중(사이클 9 선택). 아래는 후보 때 내용
+- (C42) iBatis 2 에서 `property` 없는 `<isNotEmpty>`·`<isNull>`·`<isEqual>` 등을 '속성 누락' 오류로 보고 포매팅을 막음 — 요구사항 4 위반 · 현업(높음) · 작음
+  - 재현: `<isNotEmpty prepend="and"> a.acct_no = #value# </isNotEmpty>` (parameterClass="string") → `Line 4, Column 1: 속성 누락: <isNotEmpty> 에 property 속성이 필요합니다.`
+  - 원인: IbatisFormatter.java 523행이 UNARY_TAGS·BINARY_TAGS 모두에 property 필수. sql-map-2.dtd 는 isNull·isNotNull·isEmpty·isNotEmpty·isEqual 계열 property 가 #IMPLIED. `isPropertyAvailable`·`isNotPropertyAvailable` 은 필수로 남김. 534행 `removeFirstPrepend="iterate"`(2.3) 오류 여부는 설계 때 실행 확인
+  - 영향: IbatisFormatter.java, IbatisTest(+회귀). 기존 정렬 결과 변화 없음(오류였던 입력이 정렬됨). 기존 테스트에 이 오류 기대값 없음(grep 확인)
+- [C41] `(+)`·LEFT JOIN 이 WHERE 조건 때문에 이너 조인처럼 되어도 추적 결과는 "기준 행 유지, NULL이면 '미등록'" — 요구사항 6 위반 · 현업(높음) · 중간 · 후보
+  - 재현: `-trace cust_nm` / `where a.cust_no = c.cust_no(+) and c.use_yn = 'Y'` (ANSI `left join … where c.use_yn='Y'` 도 같음). 거꾸로 `t.acct_no = a.acct_no and a.st_cd(+) = '1'` 도 "기준 행 유지"
+  - 원인: SqlLineage.java 1715행 문구가 같은 테이블의 다른 조건을 보지 않음. '구조·조인 분석'(SqlAnalyzer 831행)은 ANSI 경우만 안내
+  - 영향: SqlLineage.java(+SqlAnalyzer 판정 재사용 검토), LineageTest. 해당 쿼리의 추적 설명 문구가 바뀜 → 확인 ② 필수. 함수·OR·서브쿼리 안 조건은 정확도 한계 설명 필요
+- [C43] 여러 줄 CDATA 블록 안 AND 줄 시작 열·비교 연산자 열이 어긋남(첫 AND 가 `<![CDATA[` 뒤로) — 요구사항 2-1·2-8 위반 · 현업(중간) · 중간 · 후보. 토큰은 같음
+  - 재현: `where a.use_yn = 'Y'` ↵ `<![CDATA[` ↵ `and a.bal_amt <= 1000` ↵ `and a.lmt_amt > a.bal_amt` ↵ `]]>`. 비교식 하나만 감싼 경우는 정상
+  - 영향: IbatisFormatter.java(CDATA 처리)·SqlFormatter.java 가능성, IbatisTest. 해당 쿼리 정렬 결과가 바뀜 → 확인 ② 필수(CDATA 표시 위치 선택지 필요)
+- [C44] GUI 스키마 붙이기 기본 켜짐인데 상태 줄은 초록 '동일성 검증 통과'만 — 요구사항 5 와 맞닿음(상태 줄 표시는 범위 안) · UX(높음) · 작음 · 후보
+  - 근거: SqlFormatterGui 85행 `schemaCk` 기본 true, 1062행 process 에 전달. 붙였다는 사실은 로그에만(Main 225행). CLI 는 `-schema` 줘야 켜짐
+  - 제안: 붙였으면 상태 줄 끝 ` · 테이블명에 스키마 n곳 붙임 (로그 참고)`, 초록 대신 주황. **기본값 끄기는 관찰자 판단**(Q6 과 같은 성격)
+  - 영향: SqlFormatterGui.java(+Main Report 에 건수), MainTest. 정렬 결과 변화 없음
+- [C45] [지우기]·빈 입력 변환 뒤에도 쿼리 트리·추적 컬럼이 남음 — 요구사항 3 범위 안 · UX(중간) · 작음 · 후보
+  - 근거: SqlFormatterGui 380~393행 `setSkeleton(null)` 없음, 1036행 빈 입력도 같음. GUI_GUIDE 31행 "모두 비웁니다"와 다름. 추적 컬럼을 비울지 / 가이드에 "추적 컬럼·옵션은 그대로" 적을지 관찰자 판단. H12 와 같은 곳
+- [H28] 맨 윗줄 버튼 4개 툴팁 + [붙여넣기] 클립보드에 글 없으면 상태 줄 `클립보드에 붙여 넣을 글이 없습니다.` — 요구사항 3 범위 안(문구) · UX(낮음) · 작음. H27 과 묶음 (351~379·1017행)
+- [H29] 큰 입력(수천 줄 매퍼)에서 타이핑 지연 측정 — 매 입력마다 전체 재색칠(706행)·C10 되돌리기용 전체 복사·전체 비교(1144행) · UX(확인 못 함) · 측정 먼저. H19(변환 시)와 별개
+- 참고: 캡처 `01_basic.png`·`03_error.png` 가 현재 화면과 다름 → 보류 C5 에 포함, GUI 점검 도구로 재촬영 권장
+
 > 사이클 8 후보 정리 (2026-12-16). 관찰자 요청 "ctrl z 안되던거 수정필요해보여" 에 답하는 C10 을 맨 앞에 둠. 현업: C10 GUI 도구로 실화면 재현(`.qa/20261216-220320/07_z1.png`·`08_z10.png`·`09_z30.png`, `.qa/20261216-220334/11_redo_x3.png`·`12_pastebtn_z1.png`) + 인라인 뷰 주석 1건(C40). UX: C10 원인 코드 확인 + 딸린 문제 4건. 개발 담당 CLI 실행은 권한 거부 → C40 재현은 현업 보고 기준, 설계 전에 다시 확인.
 > 사이클 8 추천: **C10(묶음)**. 후보 순서: C10 > C40 > H12 > H27. 참고: 우선순위 원칙상 위반 의심 C40 이 앞서지만 관찰자 요청과 심각도(높음)로 C10 추천.
 > 참고: C22·C23 은 구현 완료·커밋 전(5단계 대기) 상태 그대로.
