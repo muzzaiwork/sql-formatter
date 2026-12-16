@@ -88,6 +88,8 @@ public class SqlFormatterGui extends JFrame {
     /** 결과 창이 전체 정렬 결과를 보여 주는 중인지 (축약 쿼리·원문일 때는 행 이동을 하지 않는다) */
     private boolean outputIsFormatted;
     private final JLabel status = new JLabel(" ");
+    /** 상태 줄 기본 글자색 (처음 setStatus 때 기억) */
+    private Color statusFg;
     private final UndoManager undo = new UndoManager();
     // 테이블 명세 편집기: 테이블을 먼저 등록하고 그 테이블의 컬럼 명세를 적는 2단 구조
     private final SpecEditor specEditor;
@@ -238,7 +240,7 @@ public class SqlFormatterGui extends JFrame {
         copyBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 getToolkit().getSystemClipboard().setContents(new StringSelection(output.getText()), null);
-                status.setText("\uACB0\uACFC\uB97C \uD074\uB9BD\uBCF4\uB4DC\uC5D0 \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4.");
+                setStatus("\uACB0\uACFC\uB97C \uD074\uB9BD\uBCF4\uB4DC\uC5D0 \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4.");
             }
         });
         JButton pasteBtn = new JButton("\uBD99\uC5EC\uB123\uAE30");
@@ -258,7 +260,7 @@ public class SqlFormatterGui extends JFrame {
                 input.getHighlighter().removeAllHighlights();
                 output.getHighlighter().removeAllHighlights();
                 undo.discardAllEdits();
-                status.setText(" ");
+                setStatus(" ");
             }
         });
         row1.add(runBtn);
@@ -313,7 +315,7 @@ public class SqlFormatterGui extends JFrame {
             // 프로젝트 폴더의 명세 파일만 읽는다
             specEditor.load(SpecEditor.storeFile());
         } catch (Exception ex) {
-            status.setText("\uc800\uc7a5\ub41c \uba85\uc138\ub97c \ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex.getMessage());
+            setStatus("\uc800\uc7a5\ub41c \uba85\uc138\ub97c \ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex.getMessage());
         }
     }
 
@@ -526,11 +528,11 @@ public class SqlFormatterGui extends JFrame {
     private void jumpToLine(int target) {
         try {
             if (target <= 0) {
-                status.setText("\uc774 \uc904\uc740 \uc815\ub82c \uacb0\uacfc\uc5d0\uc11c \uc704\uce58\ub97c \ucc3e\uc9c0 \ubabb\ud574 \uc774\ub3d9\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4.");
+                setStatus("\uc774 \uc904\uc740 \uc815\ub82c \uacb0\uacfc\uc5d0\uc11c \uc704\uce58\ub97c \ucc3e\uc9c0 \ubabb\ud574 \uc774\ub3d9\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4.");
                 return;
             }
             if (!outputIsFormatted) {
-                status.setText("\uacb0\uacfc \ucc3d\uc774 \uc815\ub82c \uacb0\uacfc\uac00 \uc544\ub2c8\ub77c \uc6d0\ubb38\uc744 \ubcf4\uc5ec \uc8fc\ub294 \uc911\uc774\ub77c \uc774\ub3d9\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4(\ub85c\uadf8 \uacbd\uace0 \ucc38\uace0).");
+                setStatus("\uacb0\uacfc \ucc3d\uc774 \uc815\ub82c \uacb0\uacfc\uac00 \uc544\ub2c8\ub77c \uc6d0\ubb38\uc744 \ubcf4\uc5ec \uc8fc\ub294 \uc911\uc774\ub77c \uc774\ub3d9\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4(\ub85c\uadf8 \uacbd\uace0 \ucc38\uace0).");
                 return;
             }
             javax.swing.text.Element root = output.getDocument().getDefaultRootElement();
@@ -547,7 +549,7 @@ public class SqlFormatterGui extends JFrame {
                 r.height = Math.max(r.height, output.getVisibleRect().height / 2);
                 output.scrollRectToVisible(r);
             }
-            status.setText(target + "\uD589\uC73C\uB85C \uC774\uB3D9\uD588\uC2B5\uB2C8\uB2E4.");
+            setStatus(target + "\uD589\uC73C\uB85C \uC774\uB3D9\uD588\uC2B5\uB2C8\uB2E4.");
         } catch (javax.swing.text.BadLocationException ignore) {
             // 이동 실패는 무시
         }
@@ -692,7 +694,7 @@ public class SqlFormatterGui extends JFrame {
             {"^[^\\s\\-\\[\u25b2\u25a0(\u2192\u203b][^:]{0,30}:|^\\[[^\\]]+\\]$|^\u25a0 [^(\u2014]*", "0", "0"},
             {"\uc624\ub958 \uc5c6\uc74c|\ud1b5\uacfc", "6", "0"},
             {"\u25b2.*$|\\[\uacbd\uace0\\].*$", "4", "0"},
-            {"\\[\uc624\ub958\\].*$|\uc624\ub958 \\d+\uac74", "5", "0"},
+            {"\\[\uc624\ub958\\].*$|\uc624\ub958 \\d+\uac74|^- Line \\d+, Column \\d+:.*$", "5", "0"},
         };
         private static final java.util.regex.Pattern[] PATS = new java.util.regex.Pattern[RULES.length];
 
@@ -885,10 +887,10 @@ public class SqlFormatterGui extends JFrame {
             Transferable t = getToolkit().getSystemClipboard().getContents(null);
             if (t != null && t.isDataFlavorSupported(DataFlavor.stringFlavor)) {
                 input.setText((String) t.getTransferData(DataFlavor.stringFlavor));
-                status.setText("\uD074\uB9BD\uBCF4\uB4DC \uB0B4\uC6A9\uC744 \uBD99\uC5EC\uB123\uC5C8\uC2B5\uB2C8\uB2E4.");
+                setStatus("\uD074\uB9BD\uBCF4\uB4DC \uB0B4\uC6A9\uC744 \uBD99\uC5EC\uB123\uC5C8\uC2B5\uB2C8\uB2E4.");
             }
         } catch (Exception ex) {
-            status.setText("\uBD99\uC5EC\uB123\uAE30 \uC2E4\uD328: " + ex.getMessage());
+            setStatus("\uBD99\uC5EC\uB123\uAE30 \uC2E4\uD328: " + ex.getMessage());
         }
     }
 
@@ -901,7 +903,7 @@ public class SqlFormatterGui extends JFrame {
             output.setText("");
             output.getHighlighter().removeAllHighlights();
             input.getHighlighter().removeAllHighlights();
-            status.setText("\uC785\uB825\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
+            setStatus("\uC785\uB825\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
             return;
         }
         try {
@@ -948,26 +950,46 @@ public class SqlFormatterGui extends JFrame {
                         n++;
                     }
                 }
-                status.setText("\uC624\uB958 " + n + "\uAC74. \uB85C\uADF8\u00B7\uC785\uB825\uCE78\u00B7\uACB0\uACFC\uCC3D\uC758 \uBE68\uAC04\uC0C9 \uBD80\uBD84\uC744 \uACE0\uCE58\uC138\uC694.");
+                setStatus("\uC624\uB958 " + n + "\uAC74 \u2014 \uC785\uB825 \uCE78\uC758 \uBE68\uAC04 \uBD80\uBD84\uC744 \uACE0\uCE5C \uB4A4 Ctrl+Enter. "
+                        + "\uC6D0\uC778\uC740 \uB85C\uADF8 \uD0ED\uC5D0 \uC788\uC2B5\uB2C8\uB2E4.", STATUS_ERROR);
             } else if (!rep.verified) {
                 output.setText(rep.formatted);
                 SqlSyntax.recolor(output);
                 output.setCaretPosition(0);
-                status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).");
+                setStatus("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).", STATUS_WARN);
             } else {
                 output.setText(rep.formatted);
                 SqlSyntax.recolor(output);
                 output.setCaretPosition(0);
-                status.setText("\uBCC0\uD658 \uC644\uB8CC (\uC720\uD615: " + (rep.ibatis ? "iBatis" : "Oracle SQL") + ", \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC).");
+                setStatus("\uBCC0\uD658 \uC644\uB8CC (\uC720\uD615: " + (rep.ibatis ? "iBatis" : "Oracle SQL") + ", \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC).", STATUS_OK);
                 if (!rep.traceExtracts.isEmpty()) {
-                    status.setText(status.getText() + " \ucd95\uc57d \ucffc\ub9ac\ub294 \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.");
+                    setStatus(status.getText() + " \ucd95\uc57d \ucffc\ub9ac\ub294 \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.", STATUS_OK);
                 }
             }
         } catch (Throwable ex) {
             logArea.setText("\uBCC0\uD658 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4: " + ex);
             output.setText("");
-            status.setText("\uC624\uB958: " + ex.getMessage());
+            setStatus("\uC624\uB958: " + ex.getMessage(), STATUS_ERROR);
         }
+    }
+
+    // \uC0C1\uD0DC \uC904 \uAE00\uC790\uC0C9: \uC624\uB958 \uBE68\uAC15, \uAC80\uC99D \uC2E4\uD328 \uC8FC\uD669, \uC131\uACF5 \uCD08\uB85D (\uB85C\uADF8 \uD0ED \uC0C9\uACFC \uAC19\uC74C). \uADF8 \uBC16\uC758 \uC548\uB0B4\uB294 \uAE30\uBCF8\uC0C9.
+    static final Color STATUS_ERROR = InfoText.COLORS[5];
+    static final Color STATUS_WARN = InfoText.COLORS[4];
+    static final Color STATUS_OK = InfoText.COLORS[6];
+
+    /** \uC0C1\uD0DC \uC904 \uBB38\uAD6C\uB97C \uAE30\uBCF8\uC0C9\uC73C\uB85C \uC4F4\uB2E4. */
+    private void setStatus(String text) {
+        setStatus(text, null);
+    }
+
+    /** \uC0C1\uD0DC \uC904 \uBB38\uAD6C\uC640 \uAE00\uC790\uC0C9(null \uC774\uBA74 \uAE30\uBCF8\uC0C9)\uC744 \uD568\uAED8 \uBC14\uAFBC\uB2E4. */
+    private void setStatus(String text, Color color) {
+        if (statusFg == null) {
+            statusFg = status.getForeground();
+        }
+        status.setForeground(color == null ? statusFg : color);
+        status.setText(text);
     }
 
     // 빨간색: 오류, 주황색: 경고. 입력칸에서 해당 위치를 칠하고 첫 오류로 커서를 옮긴다.
@@ -1021,7 +1043,7 @@ public class SqlFormatterGui extends JFrame {
     }
 
     /** 오류 위치부터 같은 토큰(또는 줄 끝)까지를 칠할 끝 위치 */
-    private static int highlightEnd(String sql, int off) {
+    static int highlightEnd(String sql, int off) {
         if (off >= sql.length()) {
             return off + 1;
         }
@@ -1033,7 +1055,27 @@ public class SqlFormatterGui extends JFrame {
             }
             return e;
         }
-        return off + 1; // \uAD04\uD638/\uC27C\uD45C/\uC5F0\uC0B0\uC790 \uB4F1\uC740 \uD55C \uAE00\uC790\uB9CC
+        // \uBB38\uC790\uC5F4\u00B7\uC5F0\uC0B0\uC790\u00B7\uBC14\uC778\uB4DC \uBCC0\uC218 \uB4F1\uC740 \uADF8 \uC904 \uB098\uBA38\uC9C0\uB97C \uD1A0\uD070\uD654\uD55C \uCCAB \uD1A0\uD070 \uAE38\uC774\uB9CC\uD07C (\uC904 \uB05D\uC5D0\uC11C \uC790\uB984)
+        int lineEnd = off;
+        while (lineEnd < sql.length() && sql.charAt(lineEnd) != '\n' && sql.charAt(lineEnd) != '\r') {
+            lineEnd++;
+        }
+        if (Character.isWhitespace(c) || lineEnd == off) {
+            return off + 1;
+        }
+        try {
+            List<SqlTokenizer.Token> toks = SqlTokenizer.tokenize(sql.substring(off, lineEnd));
+            if (!toks.isEmpty()) {
+                SqlTokenizer.Token t = toks.get(0);
+                int len = (t.start == 0 && t.end > 0) ? t.end : t.text.length();
+                if (len > 0) {
+                    return Math.min(lineEnd, off + len);
+                }
+            }
+        } catch (RuntimeException ignore) {
+            // \uD1A0\uD070\uD654\uC5D0 \uC2E4\uD328\uD558\uBA74 \uD55C \uAE00\uC790\uB9CC \uCE60\uD55C\uB2E4
+        }
+        return off + 1;
     }
 
     /** (line, col) → 입력 문자열의 오프셋. 줄바꿈은 \n 기준(텍스트영역과 동일) */

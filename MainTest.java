@@ -98,6 +98,38 @@ public class MainTest {
         }
         check("iBatis \ucffc\ub9ac \ud2b8\ub9ac \ud589 \ubc88\ud638", linesOk);
 
+        // GUI \uc624\ub958 \uc704\uce58 \uce60\ud558\uae30: \ud55c \uae00\uc790\uac00 \uc544\ub2c8\ub77c \ud1a0\ud070 \uc804\uccb4 (\uc5ec\ub7ec \uc904\ub85c \uc774\uc5b4\uc9c0\ub294 \ud1a0\ud070\uc740 \uc904 \ub05d\uae4c\uc9c0)
+        String hs = "where a.st = 'NOT USE' and a.amt >= 100 and (a.emp_id = 1";
+        int q = hs.indexOf('\'');
+        check("\uc624\ub958 \uce60\ud558\uae30: \ub2eb\ud78c \ubb38\uc790\uc5f4 \uc804\uccb4", SqlFormatterGui.highlightEnd(hs, q) == q + "'NOT USE'".length());
+        int ge = hs.indexOf(">=");
+        check("\uc624\ub958 \uce60\ud558\uae30: >= \ub450 \uae00\uc790", SqlFormatterGui.highlightEnd(hs, ge) == ge + 2);
+        int lp = hs.indexOf('(');
+        check("\uc624\ub958 \uce60\ud558\uae30: \uad04\ud638\ub294 \ud55c \uae00\uc790", SqlFormatterGui.highlightEnd(hs, lp) == lp + 1);
+        int id = hs.indexOf("emp_id");
+        check("\uc624\ub958 \uce60\ud558\uae30: \uc2dd\ubcc4\uc790 \uadf8\ub300\ub85c", SqlFormatterGui.highlightEnd(hs, id) == id + "emp_id".length());
+        String us = "where a.nm = 'ABC and a.x = 1\n  and a.y = 2";
+        int uq = us.indexOf('\'');
+        check("\uc624\ub958 \uce60\ud558\uae30: \uc548 \ub2eb\ud78c \ubb38\uc790\uc5f4\uc740 \uc904 \ub05d\uae4c\uc9c0", SqlFormatterGui.highlightEnd(us, uq) == us.indexOf('\n'));
+
+        // \ub85c\uadf8 \ud0ed: \uc624\ub958 \uc904(- Line n, Column m:)\uc740 \ube68\uac15, \uacbd\uace0 \uc904\uc740 \uc8fc\ud669 \uadf8\ub300\ub85c
+        rep = SqlFormatterMain.process("select a.x\n  from tb_a a\n where a.st = 'NOT USE\n", null, null);
+        String errLine = null;
+        for (String l : rep.log.split("\n")) {
+            if (l.startsWith("- Line ") && errLine == null) {
+                errLine = l;
+            }
+        }
+        boolean allRed = errLine != null;
+        if (allRed) {
+            for (int c : SqlFormatterGui.InfoText.colors(errLine)) {
+                allRed &= c == 5;
+            }
+        }
+        check("\ub85c\uadf8 \uc624\ub958 \uc904 \ube68\uac15", rep.hasErrors && allRed);
+        int[] wc = SqlFormatterGui.InfoText.colors("- [\uacbd\uace0] Line 2, Column 5: \uc870\uc778 \uc870\uac74\uc774 \uc5c6\uc2b5\ub2c8\ub2e4.");
+        check("\ub85c\uadf8 \uacbd\uace0 \uc904 \uc8fc\ud669 \uadf8\ub300\ub85c", wc[0] != 5 && wc[2] == 4 && wc[wc.length - 1] == 4);
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
