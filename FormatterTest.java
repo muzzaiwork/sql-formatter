@@ -216,6 +216,10 @@ public class FormatterTest {
             System.out.println(d1.output + "\n" + d2.output + d2.warnings);
         }
 
+        // 괄호 뒤 주석 다음 SELECT: 쿼리를 다음 줄 괄호 다음 열에서 시작해 SELECT·FROM 열을 맞춘다
+        expect("\uad04\ud638 \ub4a4 \uc8fc\uc11d \ud558\uc704 \ucffc\ub9ac", "select x from ( /* memo */select a, b from t) v",
+                "SELECT X\n  FROM ( /* memo */\n        SELECT A\n             , B\n          FROM T) V");
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

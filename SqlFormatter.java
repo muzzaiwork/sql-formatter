@@ -881,6 +881,61 @@ public class SqlFormatter {
     // 쿼리 / WITH / 집합 연산
     // =====================================================================
 
+    /**
+     * 하위 쿼리 여는 괄호를 쓴다. 괄호 뒤(SELECT 앞)에 주석이 있으면(여는 괄호와 SELECT 사이 블록 주석)
+     * 주석은 괄호 옆에 두고 쿼리는 다음 줄 괄호 다음 열에서 시작한다.
+     * (주석 뒤에 SELECT 를 이어 쓰면 그 안의 SELECT 목록·FROM·WHERE 열이 주석 길이만큼 밀려 어긋난다)
+     */
+    private void openSubquery(Out o, SqlParser.GroupNode g) {
+        int pc = o.col;
+        writeToken(o, g.open, false);
+        boolean afterOpen = plainComments(g.open.trailingComments);
+        SqlTokenizer.Token ft = firstToken(g.query);
+        boolean beforeFirst = ft != null && plainComments(ft.leadingComments);
+        if (beforeFirst) {
+            List<SqlTokenizer.Token> l = ft.leadingComments;
+            for (SqlTokenizer.Token c : l) {
+                o.sp();
+                o.tok(c.text);
+            }
+            o.lineHasComment = true;
+            hoistUndo.add(new Object[]{ft, "L", l});
+            ft.leadingComments = null;
+        }
+        if (afterOpen || beforeFirst) {
+            o.needNl = false;
+            o.nl(pc + 1);
+        }
+        o.ensure();
+    }
+
+    private static boolean plainComments(List<SqlTokenizer.Token> l) {
+        if (l == null || l.isEmpty()) {
+            return false;
+        }
+        for (SqlTokenizer.Token c : l) {
+            if (isMarker(c.text) || c.type == SqlTokenizer.Type.HINT) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 쿼리의 첫 토큰 (WITH 또는 SELECT 또는 괄호) */
+    private static SqlTokenizer.Token firstToken(SqlParser.QueryNode q) {
+        if (q == null) {
+            return null;
+        }
+        if (q.with != null) {
+            return q.with.withTok;
+        }
+        Object b = q.branches.isEmpty() ? null : q.branches.get(0);
+        if (b instanceof SqlParser.SelectBlock) {
+            return ((SqlParser.SelectBlock) b).selectTok;
+        }
+        return b instanceof SqlParser.GroupNode ? ((SqlParser.GroupNode) b).open : null;
+    }
+
     private void renderQuery(Out o, SqlParser.QueryNode q, int b) {
         if (q.with != null) {
             renderWith(o, q.with, b);
@@ -896,9 +951,10 @@ public class SqlFormatter {
                 renderBlock(o, (SqlParser.SelectBlock) br, b);
             } else {
                 SqlParser.GroupNode g = (SqlParser.GroupNode) br;
-                writeToken(o, g.open, false);
-                o.ensure();
+                int m = hoistUndo.size();
+                openSubquery(o, g);
                 renderQuery(o, g.query, o.col);
+                restoreHoisted(m);
                 writeToken(o, g.close, false);
             }
         }
@@ -1695,12 +1751,15 @@ public class SqlFormatter {
         }
         o.ensure();
         if (g.query != null) {
-            writeToken(o, g.open, false);
-            o.ensure();
             if (singleLine) {
+                writeToken(o, g.open, false);
+                o.ensure();
                 o.tok("SELECT ...");
             } else {
+                int m = hoistUndo.size();
+                openSubquery(o, g);
                 renderQuery(o, g.query, o.col);
+                restoreHoisted(m);
             }
             writeToken(o, g.close, false);
             return;
