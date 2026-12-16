@@ -363,10 +363,50 @@ public class SpecEditor {
 
     // ---- 저장/복원 (프로그램 종료 후에도 유지) ----
 
+    static final String STORE_NAME = ".sqlformatter-spec.tsv";
+
+    /**
+     * 명세 저장 파일: 프로젝트(프로그램) 폴더의 .sqlformatter-spec.tsv.
+     * -Dsqlformatter.spec=경로 를 주면 그 파일을 쓴다.
+     */
     public static File storeFile() {
+        String p = System.getProperty("sqlformatter.spec");
+        if (p != null && !p.trim().isEmpty()) {
+            return new File(p.trim());
+        }
+        return new File(projectDir(), STORE_NAME);
+    }
+
+    /** 예전 저장 위치(사용자 폴더). 프로젝트 폴더에 파일이 아직 없을 때 한 번 읽어 온다 */
+    public static File legacyStoreFile() {
         String home = System.getProperty("user.home");
-        File dir = (home != null && !home.isEmpty()) ? new File(home) : new File(".");
-        return new File(dir, ".sqlformatter-spec.tsv");
+        return home == null || home.isEmpty() ? null : new File(home, STORE_NAME);
+    }
+
+    /**
+     * 프로젝트 폴더: 클래스가 classes·bin 폴더에 있으면 그 위 폴더, JAR 이면 JAR 가 있는 폴더.
+     * 알 수 없으면 실행 폴더(user.dir).
+     */
+    static File projectDir() {
+        try {
+            java.security.CodeSource cs = SpecEditor.class.getProtectionDomain().getCodeSource();
+            if (cs != null && cs.getLocation() != null) {
+                File loc = new File(cs.getLocation().toURI());
+                File dir = loc.isFile() ? loc.getParentFile() : loc;
+                if (dir != null && loc.isDirectory()) {
+                    String n = dir.getName().toLowerCase(Locale.ROOT);
+                    if ((n.equals("classes") || n.equals("bin")) && dir.getParentFile() != null) {
+                        dir = dir.getParentFile();
+                    }
+                }
+                if (dir != null && dir.isDirectory()) {
+                    return dir;
+                }
+            }
+        } catch (Exception ignore) {
+            // 아래 실행 폴더로
+        }
+        return new File(System.getProperty("user.dir", "."));
     }
 
     public void load(File f) throws Exception {
@@ -1144,6 +1184,9 @@ public class SpecEditor {
             tblTable.getSelectionModel().setSelectionInterval(0, 0);
         }
         refreshColTitle();
+        if (status.getText().trim().isEmpty()) {
+            status.setText("\uc800\uc7a5 \uc704\uce58: " + storeFile().getAbsolutePath());
+        }
         dlg.setVisible(true);
         dlg.toFront();
     }
