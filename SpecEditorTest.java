@@ -94,6 +94,22 @@ public class SpecEditorTest {
         f.delete();
         check("\uc800\uc7a5/\ubcf5\uc6d0: \uac74\uc218", ed2.tableCount() == ed.tableCount() && ed2.columnCount() == ed.columnCount()
                 && ed2.findTable("EMPTY_TBL") != null);
+        // 덮어쓰기 저장: 기존 파일을 바꿔치기하고 임시 파일은 남기지 않음
+        File dirF = File.createTempFile("specdir", "");
+        dirF.delete();
+        dirF.mkdirs();
+        File f2 = new File(dirF, "spec.tsv");
+        SpecEditor eo = new SpecEditor(null, null);
+        eo.getOrAddTable("FIRST_TBL");
+        eo.save(f2);
+        eo.getOrAddTable("SECOND_TBL");
+        eo.save(f2);
+        SpecEditor eoRead = new SpecEditor(null, null);
+        eoRead.load(f2);
+        String[] left = dirF.list();
+        check("\uB36E\uC5B4\uC4F0\uAE30 \uC800\uC7A5: \uC0C8 \uB0B4\uC6A9\u00B7\uC784\uC2DC \uD30C\uC77C \uC5C6\uC74C", eoRead.findTable("SECOND_TBL") != null && left != null && left.length == 1);
+        f2.delete();
+        dirF.delete();
         TableSpec spec = ed2.buildSpec();
         check("buildSpec: \uc124\uba85", spec != null && spec.getWarnings().isEmpty());
 

@@ -87,6 +87,18 @@ public class SqlFormatterGui extends JFrame {
     private List<SqlAnalyzer.Line> analysisLines = new ArrayList<SqlAnalyzer.Line>();
     /** 결과 창이 전체 정렬 결과를 보여 주는 중인지 (축약 쿼리·원문일 때는 행 이동을 하지 않는다) */
     private boolean outputIsFormatted;
+    /** 결과 칸이 오류 때문에 원문을 보여 주는 중인지 ([결과 복사]를 막는다) */
+    private boolean outputHasErrors;
+    /** 결과 칸 테두리 (제목을 상황에 따라 바꾼다) */
+    private javax.swing.border.TitledBorder resBorder;
+    private JPanel resPanel;
+    static final String RES_TITLE = "\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)";
+    static final String RES_TITLE_ERROR = "\uC6D0\uBB38 (\uC624\uB958\uAC00 \uC788\uC5B4 \uC815\uB82C\uD558\uC9C0 \uC54A\uC74C)";
+    static final String RES_TITLE_ORIGINAL = "\uC6D0\uBB38 (\uC815\uB82C \uC804\uD6C4\uAC00 \uB2EC\uB77C \uC6D0\uBCF8 \uC720\uC9C0)";
+    /** 명세 자동 저장 (바뀐 뒤 0.5초, 연달아 고치면 한 번만) */
+    private javax.swing.Timer specSaveTimer;
+    /** 시작할 때 명세를 불러오지 못했으면 자동 저장으로 파일을 덮어쓰지 않는다 */
+    private boolean specLoadFailed;
     private final JLabel status = new JLabel(" ");
     /** 상태 줄 기본 글자색 (처음 setStatus 때 기억) */
     private Color statusFg;
@@ -263,7 +275,8 @@ public class SqlFormatterGui extends JFrame {
         traceArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         logTabs.addTab(TRACE_TAB, titled("\uceec\ub7fc \ucd94\uc801 \ucd95\uc57d \ucffc\ub9ac (\ucd94\uc801 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac)", traceArea, true));
         setTraceExtracts(null);
-        JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output, true);
+        resPanel = titled(RES_TITLE, output, true);
+        resBorder = (javax.swing.border.TitledBorder) resPanel.getBorder();
 
         JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
         outSplit.setResizeWeight(0.62);
@@ -277,14 +290,18 @@ public class SqlFormatterGui extends JFrame {
         status.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
         add(status, BorderLayout.SOUTH);
 
-        // Ctrl+Enter 로도 변환
-        KeyStroke ctrlEnter = KeyStroke.getKeyStroke("control ENTER");
-        input.getInputMap(JComponent.WHEN_FOCUSED).put(ctrlEnter, "run");
-        input.getActionMap().put("run", new javax.swing.AbstractAction() {
+        // Ctrl+Enter 로 변환 (창 어디에 커서가 있어도). 추적 컬럼 칸에서는 Enter 만 눌러도 변환
+        javax.swing.AbstractAction runAction = new javax.swing.AbstractAction() {
             public void actionPerformed(ActionEvent e) {
                 run();
             }
-        });
+        };
+        KeyStroke ctrlEnter = KeyStroke.getKeyStroke("control ENTER");
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(ctrlEnter, "run");
+        getRootPane().getActionMap().put("run", runAction);
+        input.getInputMap(JComponent.WHEN_FOCUSED).put(ctrlEnter, "run");
+        input.getActionMap().put("run", runAction);
+        traceField.addActionListener(runAction);
 
         // 입력칸 실행 취소/다시 실행 (Ctrl+Z / Ctrl+Y)
         undo.attach(input.getDocument());
@@ -357,7 +374,11 @@ public class SqlFormatterGui extends JFrame {
         JButton copyBtn = new JButton("\uACB0\uACFC \uBCF5\uC0AC");
         copyBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                int st = copyState(output.getText(), lastRunInput, input.getText());
+                int st = copyState(output.getText(), lastRunInput, input.getText(), outputHasErrors);
+                if (st == COPY_ERROR) {
+                    setStatus("\uC624\uB958\uAC00 \uC788\uC5B4 \uBCF5\uC0AC\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 \uC785\uB825 \uCE78\uC758 \uBE68\uAC04 \uBD80\uBD84\uC744 \uACE0\uCE5C \uB4A4 Ctrl+Enter \uB85C \uB2E4\uC2DC \uBCC0\uD658\uD558\uC138\uC694.", STATUS_ERROR);
+                    return;
+                }
                 if (st == COPY_EMPTY) {
                     setStatus("\uBCF5\uC0AC\uD560 \uACB0\uACFC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4.");
                     return;
@@ -389,6 +410,8 @@ public class SqlFormatterGui extends JFrame {
                 undo.discardAllEdits();
                 lastRunInput = null;
                 staleShown = false;
+                outputHasErrors = false;
+                setResultTitle(RES_TITLE);
                 setStatus(" ");
             }
         });
@@ -412,6 +435,7 @@ public class SqlFormatterGui extends JFrame {
         specEditor.setOnChange(new Runnable() {
             public void run() {
                 specBtn.setText(specBtnLabel());
+                specSaveTimer.restart();
             }
         });
         row2.add(specBtn);
@@ -440,15 +464,40 @@ public class SqlFormatterGui extends JFrame {
     // ---- 명세 저장/복원 (프로그램 종료 후에도 유지) ----
 
     private void loadSpecFromDisk() {
+        specSaveTimer = new javax.swing.Timer(500, new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                autoSaveSpec();
+            }
+        });
+        specSaveTimer.setRepeats(false);
         try {
             // 프로젝트 폴더의 명세 파일만 읽는다
             specEditor.load(SpecEditor.storeFile());
         } catch (Exception ex) {
-            setStatus("\uc800\uc7a5\ub41c \uba85\uc138\ub97c \ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex.getMessage());
+            specLoadFailed = true;
+            setStatus("\uc800\uc7a5\ub41c \uba85\uc138\ub97c \ubd88\ub7ec\uc624\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex.getMessage()
+                    + " (\uD30C\uC77C\uC744 \uB36E\uC5B4\uC4F0\uC9C0 \uC54A\uB3C4\uB85D \uC790\uB3D9 \uC800\uC7A5\uC744 \uB055\uB2C8\uB2E4)", STATUS_WARN);
+        }
+    }
+
+    /** 명세가 바뀌면 바로 저장한다. 실패하면 상태 줄에 알린다. */
+    private void autoSaveSpec() {
+        if (specLoadFailed) {
+            return;
+        }
+        try {
+            synchronized (this) {
+                specEditor.save(SpecEditor.storeFile());
+            }
+        } catch (Exception ex) {
+            setStatus("\uBA85\uC138\uB97C \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: " + ex.getMessage(), STATUS_WARN);
         }
     }
 
     private synchronized void saveSpecToDisk() {
+        if (specLoadFailed) {
+            return;
+        }
         try {
             specEditor.save(SpecEditor.storeFile());
         } catch (Exception ignore) {
@@ -1042,6 +1091,8 @@ public class SqlFormatterGui extends JFrame {
             input.getHighlighter().removeAllHighlights();
             lastRunInput = null;
             staleShown = false;
+            outputHasErrors = false;
+            setResultTitle(RES_TITLE);
             setStatus("\uC785\uB825\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
             return;
         }
@@ -1078,6 +1129,12 @@ public class SqlFormatterGui extends JFrame {
             setAnalysis(rep.hasErrors ? null : rep.analysis);
             setSkeleton(rep.hasErrors ? null : rep.analysis);
             outputIsFormatted = !rep.hasErrors && rep.verified;
+            outputHasErrors = rep.hasErrors;
+            setResultTitle(resultTitle(rep.hasErrors, rep.verified));
+            if (rep.hasErrors) {
+                // 오류 원인은 로그 탭에 있으므로 그 탭을 보여 준다
+                logTabs.setSelectedIndex(0);
+            }
             setTraceExtracts(rep.hasErrors ? null : rep.traceExtracts);
 
             // 결과 창: 성공 시 정렬된 쿼리, 오류 시 원본 쿼리를 보여주고 오류 부분을 빨간색으로 칠한다.
@@ -1111,6 +1168,10 @@ public class SqlFormatterGui extends JFrame {
         } catch (Throwable ex) {
             logArea.setText("\uBCC0\uD658 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4: " + ex);
             output.setText("");
+            outputHasErrors = false;
+            outputIsFormatted = false;
+            setResultTitle(RES_TITLE);
+            logTabs.setSelectedIndex(0);
             setStatus("\uC624\uB958: " + ex.getMessage(), STATUS_ERROR);
         }
     }
@@ -1123,12 +1184,36 @@ public class SqlFormatterGui extends JFrame {
     static final int COPY_OK = 0;
     static final int COPY_EMPTY = 1;
     static final int COPY_STALE = 2;
+    static final int COPY_ERROR = 3;
+
+    /** 결과 칸 제목: 오류면 원문(정렬 안 함), 검증 실패면 원문(원본 유지), 그 밖에는 포매팅 결과 */
+    static String resultTitle(boolean hasErrors, boolean verified) {
+        if (hasErrors) {
+            return RES_TITLE_ERROR;
+        }
+        return verified ? RES_TITLE : RES_TITLE_ORIGINAL;
+    }
+
+    private void setResultTitle(String t) {
+        if (resBorder != null && !t.equals(resBorder.getTitle())) {
+            resBorder.setTitle(t);
+            resPanel.repaint();
+        }
+    }
     static final String STALE_MSG = "\uC785\uB825\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4 \u2014 Ctrl+Enter \uB85C \uB2E4\uC2DC \uBCC0\uD658\uD558\uC138\uC694. (\uC624\uB978\uCABD\uC740 \uC9C0\uB09C \uC785\uB825\uC758 \uACB0\uACFC)";
 
     /** [\uACB0\uACFC \uBCF5\uC0AC] \uD310\uC815: \uACB0\uACFC\uAC00 \uBE44\uC5C8\uC73C\uBA74 EMPTY, \uBCC0\uD658\uD55C \uC785\uB825\uACFC \uC9C0\uAE08 \uC785\uB825\uC774 \uB2E4\uB974\uBA74 STALE, \uC544\uB2C8\uBA74 OK */
     static int copyState(String output, String lastRun, String now) {
+        return copyState(output, lastRun, now, false);
+    }
+
+    /** hasErrors: 결과 칸이 오류 때문에 원문을 보여 주는 중 (복사하지 않는다) */
+    static int copyState(String output, String lastRun, String now, boolean hasErrors) {
         if (output == null || output.trim().isEmpty()) {
             return COPY_EMPTY;
+        }
+        if (hasErrors) {
+            return COPY_ERROR;
         }
         if (lastRun != null && !lastRun.equals(now)) {
             return COPY_STALE;
