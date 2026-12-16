@@ -291,6 +291,34 @@ public class FormatterTest {
         expect("C24 \uD55C\uAE00 \uC5C6\uC73C\uBA74 \uADF8\uB300\uB85C", "select decode(a.st_cd, '01', 'OK') st_nm, a.acct_no acct_no from tb_acct a",
                 "SELECT DECODE(A.ST_CD, '01', 'OK') ST_NM\n     , A.ACCT_NO" + pad(19) + "ACCT_NO\n  FROM TB_ACCT A");
 
+        // C23: \uC808 \uD0A4\uC6CC\uB4DC \uC55E \uC8FC\uC11D \uC904 \uB2E4\uC74C\uC5D0\uB3C4 \uC808 \uD0A4\uC6CC\uB4DC\uB294 \uAE30\uC900\uC120 \uC5F4 (\uC694\uAD6C\uC0AC\uD56D 2-1). \uC8FC\uC11D\uC740 \uD0A4\uC6CC\uB4DC \uC5F4\uC5D0 \uC81C \uC904\uB85C
+        String c23 = "select a.x from tb_acct a, tb_cust c\n--     , tb_old o\n where a.k = c.k and a.use_yn = 'Y'\n/* and a.del_yn = 'N' */\n order by a.x";
+        String c23Out = "SELECT A.X\n  FROM TB_ACCT A\n     , TB_CUST C\n --     , tb_old o\n WHERE A.K      = C.K\n   AND A.USE_YN = 'Y'\n"
+                + " /* and a.del_yn = 'N' */\n ORDER BY A.X";
+        expect("C23 WHERE -- \u00B7 ORDER BY /* */", c23, c23Out);
+        expect("C23 \uB2E4\uC2DC \uC815\uB82C\uD574\uB3C4 \uAC19\uC740 \uBAA8\uC591", c23Out, c23Out);
+        String c23b = "select a.k, sum(a.amt) amt from t a\nwhere a.k = 1\n-- and a.z = 2\ngroup by a.k\n/* having sum(a.amt) > 0 */\nhaving count(*) > 1\n-- order by 1\norder by a.k";
+        String c23bOut = "SELECT A.K\n     , SUM(A.AMT) AMT\n  FROM T A\n WHERE A.K = 1\n -- and a.z = 2\n GROUP BY A.K\n/* having sum(a.amt) > 0 */\n"
+                + "HAVING COUNT(*) > 1\n -- order by 1\n ORDER BY A.K";
+        expect("C23 GROUP BY -- \u00B7 HAVING /* */ \u00B7 ORDER BY --", c23b, c23bOut);
+        expect("C23 FROM \uC55E --", "select a.x\n-- , a.y\nfrom t a",
+                "SELECT A.X\n  -- , a.y\n  FROM T A");
+        expect("C23 FROM \uC55E /* */", "select a.x\n/* , a.y */ from t a",
+                "SELECT A.X\n  /* , a.y */\n  FROM T A");
+        expect("C23 \uC11C\uBE0C\uCFFC\uB9AC \uC548", "select a.x from t a where a.k = (select max(b.k) from tb_b b\n-- where b.z = 1\nwhere b.y = 2)",
+                "SELECT A.X\n  FROM T A\n WHERE A.K = (SELECT MAX(B.K)\n                FROM TB_B B\n               -- where b.z = 1\n               WHERE B.Y = 2)");
+        SqlFormatter.Options c23o = new SqlFormatter.Options();
+        c23o.leftKeywords = true;
+        r = new SqlFormatter(c23o).format("select a.x from t a\nwhere a.k = 1\n-- group by a.x\norder by a.x");
+        String c23Left = "SELECT A.X\nFROM   T A\nWHERE  A.K = 1\n-- group by a.x\nORDER BY A.X";
+        check("C23 -left", r.verified && r.output.equals(c23Left));
+        if (!r.output.equals(c23Left)) {
+            System.out.println("---- \uAE30\uB300:\n" + c23Left + "\n---- \uC2E4\uC81C:\n" + r.output);
+        }
+        // \uBC14\uB00C\uC9C0 \uC54A\uC544\uC57C \uD558\uB294 \uAC83: \uAC19\uC740 \uC904 \uC55E \uD1A0\uD070 \uB4A4 \uC8FC\uC11D
+        expect("C23 \uAC19\uC740 \uC904 \uB4A4 \uC8FC\uC11D\uC740 \uADF8\uB300\uB85C", "select a.x from t a /* c1 */ where a.k = 1 /* c2 */ order by a.x",
+                "SELECT A.X\n  FROM T A /* c1 */\n WHERE A.K = 1 /* c2 */\n ORDER BY A.X");
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

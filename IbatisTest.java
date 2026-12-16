@@ -49,6 +49,17 @@ public class IbatisTest {
         IbatisFormatter.Result r2 = new IbatisFormatter().format(r.output);
         check("iBatis \uBA71\uB4F1\uC131", r2.output.equals(r.output));
 
+        // C23: 태그 뒤 절 키워드 앞 주석 줄 — 주석은 제 줄, WHERE·ORDER BY 는 기준선 열 (요구사항 2-1)
+        r = new IbatisFormatter().format("<select id=\"q1\">\nselect a.x\n  from tb_acct a\n-- , tb_old o\n where a.k = #k#\n"
+                + "<isNotEmpty property=\"st\">\n   and a.st_cd = #st#\n</isNotEmpty>\n/* group by a.y */\n order by a.x\n</select>");
+        String c23 = "<select id=\"q1\">\n    SELECT A.X\n      FROM TB_ACCT A\n     -- , tb_old o\n     WHERE A.K     = #k#\n"
+                + "       <isNotEmpty property=\"st\">\n           AND A.ST_CD = #st#\n       </isNotEmpty>\n     /* group by a.y */\n     ORDER BY A.X\n</select>";
+        check("C23 iBatis \uC808 \uC55E \uC8FC\uC11D", r.verified && r.output.equals(c23)
+                && new IbatisFormatter().format(r.output).output.equals(c23));
+        if (!r.output.equals(c23)) {
+            System.out.println("---- \uC2E4\uC81C:\n" + r.output);
+        }
+
         // SQL 안의 비교 연산자 < 는 태그로 오인하지 않는다
         r = new IbatisFormatter().format("<select id=\"a\">select a from t where a<b and c <= #d#</select>");
         check("< \uC5F0\uC0B0\uC790 \uCC98\uB9AC", r.verified && r.output.contains("WHERE A < B") && r.output.contains("C <= #d#"));

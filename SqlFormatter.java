@@ -1404,11 +1404,52 @@ public class SqlFormatter {
 
     private void renderClauses(Out o, SqlParser.SelectBlock blk, int b, boolean afterSomething) {
         int saved = annoUnit;
+        int undoMark = hoistUndo.size();
         try {
             renderClauses0(o, blk, b, afterSomething);
         } finally {
             annoUnit = saved;
+            restoreHoisted(undoMark);
         }
+    }
+
+    /**
+     * 절 키워드 앞 주석(줄 주석·블록 주석)을 키워드 열(kc)에 한 줄씩 쓰고 토큰에서 뗀다 (restoreHoisted 로 되돌림).
+     * 키워드는 다음 줄 kc 에서 시작한다. iBatis 표식은 제자리에 두고, 힌트가 섞이면 writeToken 에 맡긴다.
+     */
+    private void writeClauseComments(Out o, SqlParser.Clause c, int kc) {
+        if (c.keywords.isEmpty()) {
+            return;
+        }
+        SqlTokenizer.Token kw = c.keywords.get(0);
+        List<SqlTokenizer.Token> l = kw.leadingComments;
+        if (l == null || l.isEmpty()) {
+            return;
+        }
+        boolean plain = false;
+        for (SqlTokenizer.Token t : l) {
+            if (t.type == SqlTokenizer.Type.HINT) {
+                return;
+            }
+            if (!isMarker(t.text)) {
+                plain = true;
+            }
+        }
+        if (!plain) {
+            return;
+        }
+        for (SqlTokenizer.Token t : l) {
+            if (isMarker(t.text)) {
+                o.mark(t.text);
+                continue;
+            }
+            o.padTo(kc);
+            o.tok(t.text);
+            o.lineHasComment = true;
+            o.nl(kc);
+        }
+        hoistUndo.add(new Object[]{kw, "L", l});
+        kw.leadingComments = null;
     }
 
     private void renderClauses0(Out o, SqlParser.SelectBlock blk, int b, boolean afterSomething) {
@@ -1424,6 +1465,7 @@ public class SqlFormatter {
             } else {
                 o.nl(kc);
             }
+            writeClauseComments(o, c, kc);
             first = false;
             o.cont = b + 7;
             switch (c.kind) {
