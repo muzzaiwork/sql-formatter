@@ -154,28 +154,29 @@ ORDER BY A.ACCT_NO
 ![명세 적용 후](images/10_spec_after.png)
 
 ```sql
-SELECT A.ACCT_NO              -- 계좌번호
-     , C.CUST_NM              -- 고객명
-     , A.BAL                  -- 잔액
-     , SUM(T.TX_AMT) TX_SUM   -- 거래금액
+SELECT A.ACCT_NO             -- 계좌번호
+     , C.CUST_NM             -- 고객명
+     , A.BAL                 -- 잔액
+     , SUM(T.TX_AMT) TX_SUM  -- 거래금액
 FROM   BIZSB.TB_ACCT A        -- 계좌 원장
 JOIN   BIZSB.TB_CUST C        -- 고객 기본
     ON C.CUST_NO = A.CUST_NO  -- 고객번호
 LEFT JOIN BIZSB.TB_TX_HIST T  -- 거래 내역
     ON T.ACCT_NO = A.ACCT_NO  -- 계좌번호
    AND T.TX_DT   >= :fromDt   -- 거래일자
-WHERE  A.BR_CD = :brCd        -- 지점코드
-GROUP BY A.ACCT_NO            -- 계좌번호
-     , C.CUST_NM              -- 고객명
-     , A.BAL                  -- 잔액
-ORDER BY A.ACCT_NO            -- 계좌번호
+WHERE  A.BR_CD = :brCd  -- 지점코드
+GROUP BY A.ACCT_NO  -- 계좌번호
+     , C.CUST_NM    -- 고객명
+     , A.BAL        -- 잔액
+ORDER BY A.ACCT_NO  -- 계좌번호
 ```
 
 달라진 점
 - FROM·JOIN 의 테이블 옆에 **테이블 설명**(`-- 계좌 원장`)이 붙었습니다.
 - SELECT 항목, ON·WHERE 조건, GROUP BY·ORDER BY 항목 옆에 **컬럼 설명**이 붙었습니다. `SUM(T.TX_AMT)` 처럼 함수로 감싼 컬럼도 컬럼이 하나면 붙습니다.
 - 명세에 스키마가 있어서 `TB_ACCT` 가 `BIZSB.TB_ACCT` 로 바뀌었습니다. 로그 칸 둘째 줄에 `스키마 붙임(명세 기준): TB_ACCT → BIZSB.TB_ACCT, …` 로 무엇을 바꿨는지 나옵니다. 체크를 끄면 테이블명은 그대로 두고 설명만 붙입니다.
-- 설명 주석은 이어진 줄끼리 같은 열로 맞춥니다. 60자보다 긴 줄은 열 맞춤에서 빼고 그 줄 끝에 바로 붙여, 짧은 줄의 설명이 멀리 밀려나지 않게 합니다.
+- 설명 주석은 **같은 단위끼리 같은 열**로 맞춥니다. SELECT 컬럼 목록, FROM·JOIN 절(테이블과 ON 조건), WHERE 절, GROUP BY·ORDER BY 절이 각각 한 단위이고, 하위 쿼리는 그 안에서 따로 맞춥니다. 100자보다 긴 줄만 그 줄 끝에 바로 붙입니다.
+- 테이블 뒤에 이미 주석이 있는 줄(`FROM TB_ACCT A /* 계좌 */`)에는 설명을 덧붙이지 않습니다. **주석은 항목 위 줄로** 를 켜면 그 주석이 위 줄로 옮겨지고 테이블 옆에 설명이 붙습니다.
 
 ## 예시 2. 설명을 붙이는 곳과 붙이지 않는 곳
 
@@ -243,11 +244,11 @@ select a.acct_no, c.cust_nm, a.bal
 
 ```xml
 <select id="selectAcctList" parameterClass="map" resultClass="hashmap">
-    SELECT A.ACCT_NO              -- 계좌번호
-         , C.CUST_NM              -- 고객명
-         , A.BAL                  -- 잔액
-    FROM   BIZSB.TB_ACCT A        -- 계좌 원장
-         , BIZSB.TB_CUST C        -- 고객 기본
+    SELECT A.ACCT_NO  -- 계좌번호
+         , C.CUST_NM  -- 고객명
+         , A.BAL      -- 잔액
+    FROM   BIZSB.TB_ACCT A  -- 계좌 원장
+         , BIZSB.TB_CUST C  -- 고객 기본
     WHERE  A.CUST_NO = C.CUST_NO  -- 고객번호
        <isNotEmpty prepend="AND" property="brCd">
            A.BR_CD   = #brCd#     -- 지점코드

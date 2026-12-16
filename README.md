@@ -119,12 +119,12 @@ WHERE  A.CUST_NO = C.CUST_NO
 적용 결과 (명세 등록 + **테이블명에 스키마 붙이기** 켬). 전체 예시와 화면은 **[명세 등록·적용 예시](docs/SPEC_EXAMPLES.md)** 에 있습니다.
 ```sql
 -- 명세 없이                     -- 명세 적용 후
-SELECT A.ACCT_NO                 SELECT A.ACCT_NO              -- 계좌번호
-     , C.CUST_NM                      , C.CUST_NM              -- 고객명
+SELECT A.ACCT_NO                 SELECT A.ACCT_NO  -- 계좌번호
+     , C.CUST_NM                      , C.CUST_NM  -- 고객명
 FROM   TB_ACCT A                 FROM   BIZSB.TB_ACCT A        -- 계좌 원장
 JOIN   TB_CUST C                 JOIN   BIZSB.TB_CUST C        -- 고객 기본
     ON C.CUST_NO = A.CUST_NO         ON C.CUST_NO = A.CUST_NO  -- 고객번호
-WHERE  A.BR_CD = :brCd           WHERE  A.BR_CD = :brCd        -- 지점코드
+WHERE  A.BR_CD = :brCd           WHERE  A.BR_CD = :brCd  -- 지점코드
 ```
 
 ![명세 적용 후 화면](docs/images/10_spec_after.png)

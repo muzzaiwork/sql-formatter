@@ -217,8 +217,10 @@ public class SqlFormatter {
     // =====================================================================
 
     static final char ANNO_MARK = '\u0001';
-    /** 명세 설명 열 맞춤에 넣는 줄의 최대 폭. 이보다 긴 줄(긴 DECODE 등)은 제 줄 끝에 붙여 다른 줄의 설명 열을 밀지 않는다 */
-    static final int ANNO_ALIGN_MAX = 60;
+    /** 명세 설명 열 맞춤에 넣는 줄의 최대 폭. 이보다 긴 줄은 제 줄 끝에 붙여 다른 줄의 설명 열을 밀지 않는다 */
+    static final int ANNO_ALIGN_MAX = 100;
+    /** 설명 표식 안에서 맞춤 단위 번호와 설명을 가르는 글자 */
+    static final char ANNO_SEP = '\u0002';
     /** 줄 끝의 iBatis 태그 표식들 (IbatisFormatter 가 넣는 주석 모양 표식) */
     static final java.util.regex.Pattern TRAIL_MARKS = java.util.regex.Pattern.compile("(\\s*/\\*~[TDC]\\d+[<>{}\\[\\]]\\*/)+\\s*$");
 
@@ -231,6 +233,7 @@ public class SqlFormatter {
         int cont;             // 강제 줄바꿈 시 들여쓰기
         boolean lineHasComment;
         String pendingAnno;   // 이 줄 끝에 붙일 명세 설명
+        int pendingUnit;      // 그 설명의 열 맞춤 단위 (SELECT 목록, FROM 절, WHERE 절 ...)
         final List<String> annos = new ArrayList<String>();
 
         final int startCol;   // 첫 줄이 시작하는 열 (첫 줄 앞 공백은 호출한 쪽이 붙인다)
@@ -326,7 +329,7 @@ public class SqlFormatter {
         void flushAnno() {
             if (pendingAnno != null && !lineHasComment) {
                 trim();
-                raw(String.valueOf(ANNO_MARK) + pendingAnno);
+                raw(String.valueOf(ANNO_MARK) + pendingUnit + ANNO_SEP + pendingAnno);
                 annos.add("-- " + pendingAnno);
                 protect = sb.length();
             }
@@ -358,9 +361,10 @@ public class SqlFormatter {
             col = n;
         }
 
-        void annotate(String desc) {
+        void annotate(String desc, int unit) {
             if (desc != null && !desc.isEmpty() && pendingAnno == null) {
                 pendingAnno = desc.replace('\n', ' ').replace('\r', ' ');
+                pendingUnit = unit;
             }
         }
 
@@ -399,8 +403,10 @@ public class SqlFormatter {
             if (s.sb.indexOf("\n") >= 0) {
                 // 하위 버퍼가 줄을 바꿨다면 내 대기 주석은 이미 앞 줄에 붙었어야 하지만, 단순화를 위해 하위 것을 따른다.
                 pendingAnno = s.pendingAnno;
+                pendingUnit = s.pendingUnit;
             } else if (pendingAnno == null) {
                 pendingAnno = s.pendingAnno;
+                pendingUnit = s.pendingUnit;
             }
             annos.addAll(s.annos);
         }
@@ -418,6 +424,12 @@ public class SqlFormatter {
             return n;
         }
 
+        /** 설명 표식의 맞춤 단위 번호 */
+        static String unitOf(String line, int m) {
+            int sep = line.indexOf(ANNO_SEP, m);
+            return sep < 0 ? "" : line.substring(m + 1, sep);
+        }
+
         /** 마지막 정리: 대기 주석 출력, 끝 공백 제거, 명세 주석 열 맞춤 */
         String finish() {
             flushAnno();
@@ -427,61 +439,51 @@ public class SqlFormatter {
                 return text;
             }
             String[] lines = text.split("\n", -1);
-            int i = 0;
-            while (i < lines.length) {
-                if (lines[i].indexOf(ANNO_MARK) < 0) {
-                    i++;
+            // 1) 맞춤 단위(같은 SELECT 목록, 같은 FROM 절, 같은 WHERE 절 ...)마다 설명을 붙일 열을 정한다.
+            //    줄이 떨어져 있어도(사이에 하위 쿼리·주석 줄이 있어도) 같은 단위면 같은 열로 맞춘다.
+            java.util.Map<String, Integer> unitMax = new java.util.HashMap<String, Integer>();
+            for (int k = 0; k < lines.length; k++) {
+                int m = lines[k].indexOf(ANNO_MARK);
+                if (m < 0) {
                     continue;
                 }
-                int j = i, max = 0;
-                while (j < lines.length) {
-                    if (lines[j].indexOf(ANNO_MARK) < 0) {
-                        // 원래 주석이 달린 줄(/* 기존 */, 항목 위로 올린 주석 줄)은 건너뛰고 앞뒤 설명 주석을 같은 열로 맞춘다
-                        int k = j;
-                        while (k < lines.length && lines[k].indexOf(ANNO_MARK) < 0
-                                && (lines[k].contains("/*") || lines[k].contains("--"))) {
-                            k++;
-                        }
-                        if (k > j && k < lines.length && lines[k].indexOf(ANNO_MARK) >= 0) {
-                            j = k;
-                            continue;
-                        }
-                        break;
-                    }
-                    int w = visualLen(TRAIL_MARKS.matcher(lines[j].substring(0, lines[j].indexOf(ANNO_MARK))).replaceFirst(""))
-                            + (j == 0 ? startCol : 0);
-                    if (w <= ANNO_ALIGN_MAX) {
-                        max = Math.max(max, w);
-                    }
-                    j++;
+                int w = visualLen(TRAIL_MARKS.matcher(lines[k].substring(0, m)).replaceFirst(""))
+                        + (k == 0 ? startCol : 0);
+                if (w <= ANNO_ALIGN_MAX) {
+                    String u = unitOf(lines[k], m);
+                    Integer cur = unitMax.get(u);
+                    unitMax.put(u, cur == null ? w : Math.max(cur, w));
                 }
-                for (int k = i; k < j; k++) {
-                    int m = lines[k].indexOf(ANNO_MARK);
-                    if (m < 0) {
-                        continue;
-                    }
-                    // iBatis 표식(/*~T3>*/ 등)이 줄 끝에 붙어 있으면 설명 주석을 그 앞에 둔다.
-                    // 그래야 </isNotEmpty> 를 다음 줄로 되돌릴 때 설명이 태그 밖 빈 줄로 밀려나지 않는다.
-                    String head = lines[k].substring(0, m);
-                    String tail = "";
-                    java.util.regex.Matcher tm = TRAIL_MARKS.matcher(head);
-                    if (tm.find() && tm.start() > 0 && !head.substring(0, tm.start()).trim().isEmpty()) {
-                        tail = " " + head.substring(tm.start()).trim();
-                        head = head.substring(0, tm.start());
-                        while (head.endsWith(" ")) {
-                            head = head.substring(0, head.length() - 1);
-                        }
-                    }
-                    StringBuilder b = new StringBuilder(head);
-                    int vm = visualLen(b.toString()) + (k == 0 ? startCol : 0);
-                    int target = vm <= ANNO_ALIGN_MAX ? max : vm;
-                    for (int pad = vm; pad < target; pad++) {
-                        b.append(' ');
-                    }
-                    b.append("  -- ").append(lines[k].substring(m + 1)).append(tail);
-                    lines[k] = b.toString();
+            }
+            // 2) 설명을 붙인다.
+            for (int k = 0; k < lines.length; k++) {
+                int m = lines[k].indexOf(ANNO_MARK);
+                if (m < 0) {
+                    continue;
                 }
-                i = j;
+                int sep = lines[k].indexOf(ANNO_SEP, m);
+                String desc = sep < 0 ? lines[k].substring(m + 1) : lines[k].substring(sep + 1);
+                // iBatis 표식(/*~T3>*/ 등)이 줄 끝에 붙어 있으면 설명 주석을 그 앞에 둔다.
+                // 그래야 </isNotEmpty> 를 다음 줄로 되돌릴 때 설명이 태그 밖 빈 줄로 밀려나지 않는다.
+                String head = lines[k].substring(0, m);
+                String tail = "";
+                java.util.regex.Matcher tm = TRAIL_MARKS.matcher(head);
+                if (tm.find() && tm.start() > 0 && !head.substring(0, tm.start()).trim().isEmpty()) {
+                    tail = " " + head.substring(tm.start()).trim();
+                    head = head.substring(0, tm.start());
+                    while (head.endsWith(" ")) {
+                        head = head.substring(0, head.length() - 1);
+                    }
+                }
+                StringBuilder b = new StringBuilder(head);
+                int vm = visualLen(b.toString()) + (k == 0 ? startCol : 0);
+                Integer um = unitMax.get(unitOf(lines[k], m));
+                int target = vm <= ANNO_ALIGN_MAX && um != null ? um : vm;
+                for (int pad = vm; pad < target; pad++) {
+                    b.append(' ');
+                }
+                b.append("  -- ").append(desc).append(tail);
+                lines[k] = b.toString();
             }
             StringBuilder out = new StringBuilder();
             for (int k = 0; k < lines.length; k++) {
@@ -558,6 +560,7 @@ public class SqlFormatter {
 
     private void renderStatement(Out o, SqlParser.Statement st, int b) {
         o.cont = b;
+        annoUnit = ++annoUnitSeq;
         switch (st.kind) {
             case QUERY:
                 renderQuery(o, st.query, b);
@@ -641,7 +644,7 @@ public class SqlFormatter {
         renderParts(o, st.target.parts, true);
         String table = tableOf(st.target);
         if (opt.spec != null && table != null) {
-            o.annotate(opt.spec.tableDesc(table));
+            ann(o, opt.spec.tableDesc(table));
         }
         if (st.insertColumns != null) {
             o.nl(b + 5);
@@ -699,7 +702,7 @@ public class SqlFormatter {
             renderParts(o, m.target.parts, true);
             String table = tableOf(m.target);
             if (opt.spec != null && table != null) {
-                o.annotate(opt.spec.tableDesc(table));
+                ann(o, opt.spec.tableDesc(table));
             }
             if (m.columns != null) {
                 renderGroup(o, m.columns, true);
@@ -740,7 +743,7 @@ public class SqlFormatter {
                 List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
                 SqlParser.findColumnRefs(g.args.get(i), refs);
                 if (refs.size() == 1) {
-                    o.annotate(opt.spec.columnDesc(table, refs.get(0).column));
+                    ann(o, opt.spec.columnDesc(table, refs.get(0).column));
                 }
             }
         }
@@ -788,7 +791,7 @@ public class SqlFormatter {
         renderParts(o, st.target.parts, true);
         String table = tableOf(st.target);
         if (opt.spec != null && table != null) {
-            o.annotate(opt.spec.tableDesc(table));
+            ann(o, opt.spec.tableDesc(table));
         }
         o.nl(b);
         writeToken(o, st.usingTok, false);
@@ -841,7 +844,7 @@ public class SqlFormatter {
                 scope.put(SqlParser.identName(lastT), table);
             }
             if (opt.spec != null) {
-                o.annotate(opt.spec.tableDesc(table));
+                ann(o, opt.spec.tableDesc(table));
             }
         }
         scopes.push(scope);
@@ -935,12 +938,22 @@ public class SqlFormatter {
     }
 
     private void renderSelectList(Out o, SqlParser.SelectBlock blk, int b) {
+        int saved = annoUnit;
+        annoUnit = ++annoUnitSeq;
+        try {
+            renderSelectItems(o, blk, b);
+        } finally {
+            annoUnit = saved;
+        }
+    }
+
+    private void renderSelectItems(Out o, SqlParser.SelectBlock blk, int b) {
         // 주석을 항목 위 줄로: 첫 항목의 주석은 SELECT 위로 (SELECT 가 줄 첫머리일 때만)
         int undoMark = hoistUndo.size();
         // SELECT 앞 주석도 SELECT 와 같은 줄에 두지 않고 위 줄로 (다시 정렬해도 같은 모양)
         List<SqlTokenizer.Token> before = new ArrayList<SqlTokenizer.Token>();
         if (opt.hoistComments && o.atLineStart() && blk.selectTok.leadingComments != null) {
-            before = hoistItem(null, blk.selectTok, null);
+            before = hoistItem((SqlTokenizer.Token) null, blk.selectTok, null);
         }
         List<List<SqlTokenizer.Token>> hoisted = new ArrayList<List<SqlTokenizer.Token>>();
         for (int i = 0; i < blk.items.size(); i++) {
@@ -1046,6 +1059,14 @@ public class SqlFormatter {
     // ---- 주석을 항목 위 줄로 올리기 ----
 
     /** 떼어 낸 주석 원위치: {토큰, "L"(앞)/"T"(뒤), 주석 목록} */
+    /** 명세 설명 열 맞춤 단위: 지금 그리는 SELECT 목록·절의 번호 */
+    private int annoUnit;
+    private int annoUnitSeq;
+
+    private void ann(Out o, String desc) {
+        o.annotate(desc, annoUnit);
+    }
+
     private final List<Object[]> hoistUndo = new ArrayList<Object[]>();
 
     /**
@@ -1053,12 +1074,27 @@ public class SqlFormatter {
      * iBatis 표식이 섞여 있으면 태그 위치가 바뀌므로 건드리지 않는다(빈 목록).
      */
     private List<SqlTokenizer.Token> hoistItem(SqlTokenizer.Token comma, SqlTokenizer.Token first, SqlTokenizer.Token last) {
+        List<SqlTokenizer.Token> seps = new ArrayList<SqlTokenizer.Token>();
+        seps.add(comma);
+        return hoistItem(seps, first, last);
+    }
+
+    /** seps: 항목 앞 구분 토큰들(쉼표, 또는 LEFT OUTER JOIN 처럼 여러 단어) */
+    private List<SqlTokenizer.Token> hoistItem(List<SqlTokenizer.Token> seps, SqlTokenizer.Token first, SqlTokenizer.Token last) {
         List<SqlTokenizer.Token> out = new ArrayList<SqlTokenizer.Token>();
         if (!opt.hoistComments) {
             return out;
         }
-        SqlTokenizer.Token[] owners = {comma, comma, first, last};
-        boolean[] lead = {true, false, true, false};
+        SqlTokenizer.Token[] owners = new SqlTokenizer.Token[seps.size() * 2 + 2];
+        boolean[] lead = new boolean[owners.length];
+        for (int k = 0; k < seps.size(); k++) {
+            owners[k * 2] = seps.get(k);
+            lead[k * 2] = true;
+            owners[k * 2 + 1] = seps.get(k);
+        }
+        owners[owners.length - 2] = first;
+        lead[owners.length - 2] = true;
+        owners[owners.length - 1] = last;
         for (int k = 0; k < owners.length; k++) {
             List<SqlTokenizer.Token> l = owners[k] == null ? null : lead[k] ? owners[k].leadingComments : owners[k].trailingComments;
             if (l != null) {
@@ -1113,6 +1149,16 @@ public class SqlFormatter {
         }
     }
 
+    private static boolean noComments(List<SqlTokenizer.Token> ts) {
+        for (SqlTokenizer.Token t : ts) {
+            if ((t.leadingComments != null && !t.leadingComments.isEmpty())
+                    || (t.trailingComments != null && !t.trailingComments.isEmpty())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** 식(항목)의 첫 토큰과 끝 토큰 */
     private static SqlTokenizer.Token firstOf(List<SqlParser.Node> parts) {
         return parts.isEmpty() ? null : parts.get(0).first();
@@ -1132,8 +1178,18 @@ public class SqlFormatter {
     }
 
     private void renderClauses(Out o, SqlParser.SelectBlock blk, int b, boolean afterSomething) {
+        int saved = annoUnit;
+        try {
+            renderClauses0(o, blk, b, afterSomething);
+        } finally {
+            annoUnit = saved;
+        }
+    }
+
+    private void renderClauses0(Out o, SqlParser.SelectBlock blk, int b, boolean afterSomething) {
         boolean first = !afterSomething;
         for (SqlParser.Clause c : blk.clauses) {
+            annoUnit = ++annoUnitSeq;
             int kc = kwCol(b, c);
             if (c.kind == SqlParser.ClauseKind.COND_FRAGMENT || c.kind == SqlParser.ClauseKind.LIST_FRAGMENT) {
                 kc = b;
@@ -1234,15 +1290,37 @@ public class SqlFormatter {
     // =====================================================================
 
     private void renderFrom(Out o, SqlParser.Clause c, int b) {
+        int undoMark = hoistUndo.size();
+        // 주석을 항목 위 줄로: 첫 항목의 주석은 FROM 위로 (FROM 이 줄 첫머리이고 FROM 에 주석이 없을 때만)
+        //   FROM 앞 주석도 FROM 과 같은 줄에 두지 않고 위 줄로 (다시 정렬해도 같은 모양)
+        if (opt.hoistComments && !c.from.isEmpty() && o.atLineStart() && !o.needNl
+                && c.keywords.get(0).trailingComments == null && noComments(c.keywords.subList(1, c.keywords.size()))) {
+            SqlParser.FromItem f0 = c.from.get(0);
+            boolean kwLead = c.keywords.get(0).leadingComments != null && !c.keywords.get(0).leadingComments.isEmpty();
+            List<SqlTokenizer.Token> h = hoistItem((SqlTokenizer.Token) null, c.keywords.get(0), null);
+            // FROM 앞에 iBatis 태그 표식이 있으면(옮길 수 없음) 첫 항목 주석도 그대로 둔다
+            if (!kwLead || !h.isEmpty()) h.addAll(hoistItem((SqlTokenizer.Token) null, firstOf(f0.body.parts),
+                    f0.alias != null ? f0.alias : lastOf(f0.body.parts)));
+            int sc = o.col;
+            for (SqlTokenizer.Token t : h) {
+                o.tok(t.text);
+                o.lineHasComment = true;
+                o.nl(sc);
+            }
+        }
         writeTokens(o, c.keywords, false);
         kwGap(o, b);
-        int undoMark = hoistUndo.size();
         for (int i = 0; i < c.from.size(); i++) {
             SqlParser.FromItem fi = c.from.get(i);
             if (i > 0) {
-                SqlTokenizer.Token sep = fi.comma != null ? fi.comma : fi.joinWords.isEmpty() ? null : fi.joinWords.get(0);
+                List<SqlTokenizer.Token> seps = new ArrayList<SqlTokenizer.Token>();
+                if (fi.comma != null) {
+                    seps.add(fi.comma);
+                } else {
+                    seps.addAll(fi.joinWords);
+                }
                 SqlTokenizer.Token last = fi.alias != null ? fi.alias : lastOf(fi.body.parts);
-                writeHoisted(o, hoistItem(sep, firstOf(fi.body.parts), last),
+                writeHoisted(o, hoistItem(seps, firstOf(fi.body.parts), last),
                         fi.comma != null ? b + 7 : opt.leftKeywords ? b : b + 2);
                 if (fi.comma != null) {
                     o.nl(b + 5);
@@ -1264,7 +1342,7 @@ public class SqlFormatter {
             writeToken(o, fi.asTok, true);
             writeToken(o, fi.alias, true);
             if (fi.kind == SqlParser.FromKind.TABLE && opt.spec != null) {
-                o.annotate(opt.spec.tableDesc(fi.tableName));
+                ann(o, opt.spec.tableDesc(fi.tableName));
             }
             if (fi.onTok != null) {
                 o.nl(b + 4);
@@ -1748,7 +1826,7 @@ public class SqlFormatter {
         SqlParser.ColumnRef r = refs.get(0);
         String table = resolveTable(r);
         if (table != null) {
-            o.annotate(opt.spec.columnDesc(table, r.column));
+            ann(o, opt.spec.columnDesc(table, r.column));
         }
     }
 

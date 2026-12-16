@@ -97,7 +97,25 @@ public class FormatterTest {
         o.spec = spec;
         SqlFormatter.Result r = new SqlFormatter(o).format("select a.emp_id, a.emp_nm from emp a");
         check("\uBA85\uC138 \uC8FC\uC11D", r.verified && r.output.equals(
-                "SELECT A.EMP_ID  -- \uC0AC\uC6D0ID\n     , A.EMP_NM  -- \uC0AC\uC6D0\uBA85\n  FROM EMP A     -- \uC0AC\uC6D0"));
+                "SELECT A.EMP_ID  -- \uC0AC\uC6D0ID\n     , A.EMP_NM  -- \uC0AC\uC6D0\uBA85\n  FROM EMP A  -- \uC0AC\uC6D0"));
+        // 단위별 열 맞춤: 떨어진 줄도 같은 SELECT 목록이면 같은 열, 하위 쿼리는 따로
+        TableSpec spec2 = TableSpec.fromString("T,,\uD0C0\nT,A,\uAC00\nT,BB,\uB098\nU,,\uC720\nU,A,\uAC00\n");
+        SqlFormatter.Options o2 = new SqlFormatter.Options();
+        o2.spec = spec2;
+        o2.leftKeywords = true;
+        o2.hoistComments = true;
+        r = new SqlFormatter(o2).format("select t.a, case when t.bb = 1 then 2 else 3 end x, t.bb from t inner /* c */ join u on u.a = t.a");
+        check("\uC124\uBA85 \uB2E8\uC704 \uB9DE\uCDA4", r.verified && r.output.equals(
+                "SELECT T.A    -- \uAC00\n"
+                + "     , CASE WHEN T.BB = 1 THEN 2\n            ELSE 3\n       END X  -- \uB098\n"
+                + "     , T.BB   -- \uB098\n"
+                + "FROM   T          -- \uD0C0\n"
+                + "/* c */\n"
+                + "INNER JOIN U      -- \uC720\n"
+                + "    ON U.A = T.A  -- \uAC00"));
+        if (!r.output.startsWith("SELECT T.A    --")) {
+            System.out.println(r.output);
+        }
         if (!r.verified || !r.output.contains("-- \uC0AC\uC6D0ID")) {
             System.out.println(r.output + "\n" + r.warnings);
         }

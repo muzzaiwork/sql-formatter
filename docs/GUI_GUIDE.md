@@ -123,18 +123,18 @@ ORDER BY A.EMP_NM
 
 주석을 옮기는 규칙
 - 대상: SELECT 항목, FROM/JOIN 항목, WHERE·ON·HAVING 의 `AND`/`OR` 조건, GROUP BY·ORDER BY·SET 항목.
-- 쉼표 뒤 주석(`, /* 심사방식 */ A.PRD_CD`), 항목 끝 주석(`A.CUST_NO -- 고객`), 막아 둔 옛 코드(`-- decode(...)`)가 모두 그 항목 위 줄로 갑니다. 첫 항목의 주석은 `SELECT` 위로 갑니다.
+- 쉼표 뒤 주석(`, /* 심사방식 */ A.PRD_CD`), 항목 끝 주석(`A.CUST_NO -- 고객`), 막아 둔 옛 코드(`-- decode(...)`)가 모두 그 항목 위 줄로 갑니다. 첫 항목의 주석은 `SELECT` 위로, FROM 첫 테이블의 주석은 `FROM` 위로 갑니다. `INNER /* 주석 */ JOIN`, `JOIN /* 주석 */ 테이블` 처럼 조인 단어 사이 주석도 그 JOIN 위 줄로 갑니다.
 - 주석 내용과 순서는 그대로입니다. 위치만 바뀌고, 동일성 검증(주석 순서 포함)을 거칩니다.
 - 첫 조건(`WHERE` 바로 뒤)처럼 위로 올릴 자리가 없는 주석, 식 안쪽(함수 괄호 안) 주석, iBatis 태그와 맞붙은 주석은 그대로 둡니다.
-- 명세 설명(`-- 상품코드`)은 항목 오른쪽 끝에 붙고, 위로 올린 주석 줄이 사이에 있어도 앞뒤 항목과 같은 열로 맞춥니다. 60자보다 긴 줄(예시의 `DECODE(...)`)은 열 맞춤에서 빼고 그 줄 끝에 붙입니다.
+- 명세 설명(`-- 상품코드`)은 항목 오른쪽 끝에 붙고, **같은 단위끼리 같은 열**로 맞춥니다. 단위는 SELECT 컬럼 목록, FROM·JOIN 절(테이블과 ON 조건), WHERE 절, GROUP BY·ORDER BY 절이고, 하위 쿼리는 그 안에서 따로 맞춥니다. 사이에 위로 올린 주석 줄이나 설명 없는 줄(CASE 등)이 있어도 같은 단위면 같은 열입니다. 100자보다 긴 줄만 열 맞춤에서 빼고 그 줄 끝에 붙입니다.
 
 예시 ([`sample/style_demo.sql`](../sample/style_demo.sql), 명세 [`sample/style_spec.csv`](../sample/style_spec.csv))
 ```sql
 SELECT ''          AS COL01
        /* 심사방식 */
-     , RQ.PRD_CD   AS COL02  -- 상품코드
+     , RQ.PRD_CD   AS COL02                                                    -- 상품코드
        /* 상품코드 */
-     , RQ.LOAN_DCD AS COL03  -- 대출구분코드
+     , RQ.LOAN_DCD AS COL03                                                    -- 대출구분코드
        /* 대출구분코드 */
        -- decode(rq.rqst_path_cd, '03', '1', '2') as col04, /* 채널구분 */
      , DECODE(RQ.RQST_PATH_CD, '03', '1', '23', '1', '24', '3', '2') AS COL04  -- 신청경로코드
@@ -144,11 +144,11 @@ SELECT ''          AS COL01
             ELSE ''
        END AS COL05
        -- 고객
-     , RQ.CUST_NO  AS COL06       -- 고객번호
-FROM   TB_LOAN_RQST RQ            -- 대출 신청
+     , RQ.CUST_NO  AS COL06                                                    -- 고객번호
+FROM   TB_LOAN_RQST RQ          -- 대출 신청
 -- 기본정보
-JOIN   TB_CUST_BSIC BS            -- 고객 기본
-    ON BS.CUST_NO = RQ.CUST_NO    -- 고객번호
+JOIN   TB_CUST_BSIC BS          -- 고객 기본
+    ON BS.CUST_NO = RQ.CUST_NO  -- 고객번호
 WHERE  RQ.LOAN_RQST_NO = :rqstNo  -- 대출신청번호
        /* 진행중만 */
    AND RQ.STTS_CD      <> '99'    -- 진행상태코드
