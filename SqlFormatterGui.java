@@ -80,6 +80,7 @@ public class SqlFormatterGui extends JFrame {
     /** 항목 앞뒤 주석을 그 항목 위 줄로 올리기 */
     private final javax.swing.JCheckBox hoistCk = new javax.swing.JCheckBox("\uc8fc\uc11d\uc740 \ud56d\ubaa9 \uc704 \uc904\ub85c", true);
     private final javax.swing.JCheckBox schemaCk = new javax.swing.JCheckBox("\uD14C\uC774\uBE14\uBA85\uC5D0 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30(\uBA85\uC138 \uAE30\uC900)", true);
+    private final javax.swing.JTree skeletonTree = new javax.swing.JTree(new javax.swing.tree.DefaultMutableTreeNode(""));
     private List<SqlAnalyzer.Line> analysisLines = new ArrayList<SqlAnalyzer.Line>();
     /** 결과 창이 전체 정렬 결과를 보여 주는 중인지 (축약 쿼리·원문일 때는 행 이동을 하지 않는다) */
     private boolean outputIsFormatted;
@@ -138,6 +139,7 @@ public class SqlFormatterGui extends JFrame {
         JPanel anaPanel = titled("\uAD6C\uC870 \uAC1C\uC694 \u00B7 \uC870\uC778 \uC694\uC57D \u00B7 \uC870\uC778 \uC704\uD5D8 (\uC904 \uB354\uBE14\uD074\uB9AD \u2192 \uACB0\uACFC \uC704\uCE58\uB85C \uC774\uB3D9)", analysisArea);
         logTabs.addTab("\uB85C\uADF8", logPanel);
         logTabs.addTab(ANALYSIS_TAB, anaPanel);
+        logTabs.addTab("\ubf08\ub300", buildSkeletonPanel(mono));
         JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output, true);
 
         JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
@@ -348,6 +350,100 @@ public class SqlFormatterGui extends JFrame {
         }
     }
 
+    // ---- 뼈대 탭: SELECT / FROM·JOIN / WHERE / 하위 쿼리를 트리로
+
+    private JPanel buildSkeletonPanel(Font mono) {
+        skeletonTree.setRootVisible(false);
+        skeletonTree.setShowsRootHandles(true);
+        skeletonTree.setFont(mono);
+        skeletonTree.setRowHeight(0);
+        skeletonTree.setToolTipText("\ub9c8\ub514\ub97c \ub354\ube14\ud074\ub9ad\ud558\uba74 \ud3ec\ub9e4\ud305 \uacb0\uacfc\uc758 \ud574\ub2f9 \uc704\uce58\ub85c \uc774\ub3d9\ud569\ub2c8\ub2e4. \uc870\uac74 \ubaa9\ub85d\uc740 \uc811\ud600 \uc788\uc2b5\ub2c8\ub2e4.");
+        javax.swing.tree.DefaultTreeCellRenderer r = new javax.swing.tree.DefaultTreeCellRenderer();
+        r.setLeafIcon(null);
+        r.setOpenIcon(null);
+        r.setClosedIcon(null);
+        skeletonTree.setCellRenderer(r);
+        skeletonTree.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    javax.swing.tree.TreePath p = skeletonTree.getPathForLocation(e.getX(), e.getY());
+                    if (p != null) {
+                        Object u = ((javax.swing.tree.DefaultMutableTreeNode) p.getLastPathComponent()).getUserObject();
+                        if (u instanceof SqlAnalyzer.Node) {
+                            jumpToLine(((SqlAnalyzer.Node) u).line);
+                        }
+                    }
+                }
+            }
+        });
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBorder(BorderFactory.createTitledBorder("\ucffc\ub9ac \ubf08\ub300 (\u25b6 \ud3bc\uce58\uae30/\uc811\uae30, \ub354\ube14\ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58\ub85c \uc774\ub3d9)"));
+        panel.add(new JScrollPane(skeletonTree), BorderLayout.CENTER);
+        JPanel bar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 2));
+        JButton ex = new JButton("\ubaa8\ub450 \ud3bc\uce58\uae30");
+        ex.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                for (int i = 0; i < skeletonTree.getRowCount(); i++) {
+                    skeletonTree.expandRow(i);
+                }
+            }
+        });
+        JButton fold = new JButton("\ud558\uc704 \ucffc\ub9ac\ub9cc \ubcf4\uae30");
+        fold.setToolTipText("\uc870\uac74 \ubaa9\ub85d\uc740 \uc811\uace0 SELECT\u00b7FROM\u00b7\ud558\uc704 \ucffc\ub9ac \uad6c\uc870\ub9cc \ud3bc\uce69\ub2c8\ub2e4.");
+        fold.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                expandSkeleton();
+            }
+        });
+        bar.add(ex);
+        bar.add(fold);
+        panel.add(bar, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private void setSkeleton(SqlAnalyzer.Result a) {
+        javax.swing.tree.DefaultMutableTreeNode root = new javax.swing.tree.DefaultMutableTreeNode("");
+        if (a != null) {
+            for (SqlAnalyzer.Node k : a.skeleton.kids) {
+                root.add(treeOf(k));
+            }
+        }
+        skeletonTree.setModel(new javax.swing.tree.DefaultTreeModel(root));
+        expandSkeleton();
+    }
+
+    private static javax.swing.tree.DefaultMutableTreeNode treeOf(SqlAnalyzer.Node n) {
+        javax.swing.tree.DefaultMutableTreeNode t = new javax.swing.tree.DefaultMutableTreeNode(n);
+        for (SqlAnalyzer.Node k : n.kids) {
+            t.add(treeOf(k));
+        }
+        return t;
+    }
+
+    /** 접어 둘 마디(조건 목록)만 빼고 모두 펼친다 */
+    private void expandSkeleton() {
+        javax.swing.tree.DefaultMutableTreeNode root = (javax.swing.tree.DefaultMutableTreeNode) skeletonTree.getModel().getRoot();
+        java.util.Enumeration<?> en = root.depthFirstEnumeration();
+        List<javax.swing.tree.DefaultMutableTreeNode> all = new ArrayList<javax.swing.tree.DefaultMutableTreeNode>();
+        while (en.hasMoreElements()) {
+            all.add((javax.swing.tree.DefaultMutableTreeNode) en.nextElement());
+        }
+        // 깊은 마디부터 처리되므로, 부모를 펼칠 때 자식 상태가 유지된다
+        for (int i = all.size() - 1; i >= 0; i--) {
+            javax.swing.tree.DefaultMutableTreeNode t = all.get(i);
+            if (t.isLeaf()) {
+                continue;
+            }
+            javax.swing.tree.TreePath p = new javax.swing.tree.TreePath(t.getPath());
+            Object u = t.getUserObject();
+            if (u instanceof SqlAnalyzer.Node && ((SqlAnalyzer.Node) u).collapsed) {
+                skeletonTree.collapsePath(p);
+            } else {
+                skeletonTree.expandPath(p);
+            }
+        }
+    }
+
     /** 분석 창에서 더블클릭한 줄의 행 번호로 결과 창 커서를 옮기고 그 줄을 칠한다 */
     private void jumpFromAnalysis() {
         try {
@@ -355,7 +451,15 @@ public class SqlFormatterGui extends JFrame {
             if (row < 0 || row >= analysisLines.size()) {
                 return;
             }
-            int target = analysisLines.get(row).line;
+            jumpToLine(analysisLines.get(row).line);
+        } catch (javax.swing.text.BadLocationException ignore) {
+            // 이동 실패는 무시
+        }
+    }
+
+    /** 결과 창의 target 행으로 커서를 옮기고 그 줄을 칠한다 */
+    private void jumpToLine(int target) {
+        try {
             if (target <= 0) {
                 status.setText("\uC774 \uC904\uC740 \uC774\uB3D9\uD560 \uC704\uCE58\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4(iBatis \uB294 \uD589 \uBC88\uD638\uB97C \uD45C\uC2DC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4).");
                 return;
@@ -608,6 +712,7 @@ public class SqlFormatterGui extends JFrame {
             logArea.setText(logText.toString());
             logArea.setCaretPosition(0);
             setAnalysis(rep.hasErrors ? null : rep.analysis);
+            setSkeleton(rep.hasErrors ? null : rep.analysis);
             outputIsFormatted = !rep.hasErrors && rep.verified && rep.traceExtracts.isEmpty();
 
             // 결과 창: 성공 시 정렬된 쿼리, 오류 시 원본 쿼리를 보여주고 오류 부분을 빨간색으로 칠한다.

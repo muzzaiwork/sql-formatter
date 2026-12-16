@@ -35,8 +35,53 @@ public class SqlAnalyzer {
         }
     }
 
+    /** 뼈대 트리의 마디. line 은 정렬 결과의 행 번호(없으면 0) */
+    public static class Node {
+        public final String text;
+        public final int line;
+        /** 처음에 접어 둘 마디 (조건 목록처럼 길기만 한 것) */
+        public boolean collapsed;
+        public final List<Node> kids = new ArrayList<Node>();
+
+        public Node(String text, int line) {
+            this.text = text;
+            this.line = line;
+        }
+
+        Node add(Node k) {
+            kids.add(k);
+            return k;
+        }
+
+        public String toString() {
+            return text;
+        }
+
+        /** 글자 트리 (├ └ │) */
+        public String toTree() {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < kids.size(); i++) {
+                if (i > 0) {
+                    sb.append('\n');
+                }
+                kids.get(i).tree(sb, "", true, true);
+            }
+            return sb.toString();
+        }
+
+        private void tree(StringBuilder sb, String pre, boolean last, boolean top) {
+            sb.append(top ? "" : pre + (last ? "\u2514 " : "\u251c ")).append(text).append('\n');
+            String np = top ? "" : pre + (last ? "   " : "\u2502  ");
+            for (int i = 0; i < kids.size(); i++) {
+                kids.get(i).tree(sb, np, i == kids.size() - 1, false);
+            }
+        }
+    }
+
     public static class Result {
         public final List<Line> lines = new ArrayList<Line>();
+        /** 쿼리 뼈대: 자식 하나가 문장 하나 */
+        public final Node skeleton = new Node("", 0);
         public int riskCount;
         public int blockCount;
         public int tableCount;
@@ -86,6 +131,11 @@ public class SqlAnalyzer {
                 add("", 0, false);
             }
             statement(st, prefix);
+            try {
+                skStatement(st, prefix, res.skeleton);
+            } catch (RuntimeException ex) {
+                res.skeleton.add(new Node(prefix + "\ubf08\ub300\ub97c \ub9cc\ub4e4\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4: " + ex, 0));
+            }
         }
         if (res.lines.isEmpty()) {
             add("\ubd84\uc11d\ud560 SELECT/INSERT/UPDATE/DELETE/MERGE \ubb38\uc774 \uc5c6\uc2b5\ub2c8\ub2e4.", 0, false);
@@ -276,6 +326,281 @@ public class SqlAnalyzer {
                 subqueries(c.elseExpr, where, level);
             }
         }
+    }
+
+    // =====================================================================
+    // 뼈대 트리: SELECT / FROM·JOIN / WHERE / GROUP BY ... 와 하위 쿼리
+    // =====================================================================
+
+    private void skStatement(SqlParser.Statement st, String prefix, Node parent) {
+        switch (st.kind) {
+            case QUERY:
+                skQuery(st.query, parent, prefix + "\uba54\uc778 \ucffc\ub9ac");
+                break;
+            case INSERT: {
+                Node n = parent.add(new Node(prefix + "INSERT " + targetText(st), lineOf(st.verbTok)));
+                if (st.query != null) {
+                    skQuery(st.query, n, null);
+                } else if (st.values != null) {
+                    skSubs(groupExpr(st.values), n);
+                }
+                break;
+            }
+            case UPDATE:
+            case DELETE: {
+                Node n = parent.add(new Node(prefix + st.verbTok.display().toUpperCase() + " " + targetText(st), lineOf(st.verbTok)));
+                if (st.block != null) {
+                    skClauses(st.block, n);
+                }
+                break;
+            }
+            case MERGE: {
+                Node n = parent.add(new Node(prefix + "MERGE " + targetText(st), lineOf(st.verbTok)));
+                Node u = n.add(new Node("USING " + cut(flat(st.source), 80), lineOf(st.source)));
+                skSubs(st.source, u);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    /** 쿼리(WITH, UNION 갈래 포함)를 parent 아래에 붙인다. label 이 있으면 그 이름의 마디로 한 번 감싼다 */
+    private void skQuery(SqlParser.QueryNode q, Node parent, String label) {
+        if (q == null) {
+            return;
+        }
+        Node at = label == null ? parent : parent.add(new Node(label, 0));
+        if (q.with != null) {
+            for (SqlParser.Cte c : q.with.ctes) {
+                Node w = at.add(new Node("WITH " + c.name.display().toUpperCase(), lineOf(c.name)));
+                if (c.body != null && c.body.query != null) {
+                    skQuery(c.body.query, w, null);
+                }
+            }
+        }
+        int nb = q.branches.size();
+        for (int i = 0; i < nb; i++) {
+            Object b = q.branches.get(i);
+            Node bp = at;
+            if (nb > 1) {
+                String op = setOpText(q, i).trim();
+                bp = at.add(new Node((op.isEmpty() ? "" : op + " ") + "\uac08\ub798 " + (i + 1), 0));
+            }
+            if (b instanceof SqlParser.SelectBlock) {
+                skBlock((SqlParser.SelectBlock) b, bp);
+            } else if (((SqlParser.GroupNode) b).query != null) {
+                skQuery(((SqlParser.GroupNode) b).query, bp, null);
+            }
+        }
+    }
+
+    private void skBlock(SqlParser.SelectBlock blk, Node parent) {
+        // SELECT: 결과 컬럼 이름들
+        StringBuilder cols = new StringBuilder("SELECT ");
+        for (SqlTokenizer.Token t : blk.quantifier) {
+            cols.append(t.upper()).append(' ');
+        }
+        int shown = 0;
+        for (int i = 0; i < blk.items.size(); i++) {
+            SqlParser.Item it = blk.items.get(i);
+            String nm = it.outputName();
+            if (nm == null) {
+                nm = cut(flat(it.expr), 30);
+            }
+            if (shown < 8) {
+                cols.append(shown > 0 ? ", " : "").append(nm);
+                shown++;
+            }
+        }
+        if (blk.items.size() > shown) {
+            cols.append(" \uc678 ").append(blk.items.size() - shown).append("\uac1c");
+        }
+        if (blk.items.size() > 1) {
+            cols.append("  (").append(blk.items.size()).append("\uac1c)");
+        }
+        Node sel = parent.add(new Node(cols.toString(), lineOf(blk.selectTok)));
+        for (int i = 0; i < blk.items.size(); i++) {
+            SqlParser.Item it = blk.items.get(i);
+            if (hasSub(it.expr)) {
+                String nm = it.outputName();
+                subLabel = "\uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac" + (nm != null ? " \u2192 " + nm : "");
+                try {
+                    skSubs(it.expr, sel);
+                } finally {
+                    subLabel = null;
+                }
+            }
+        }
+        skClauses(blk, parent);
+    }
+
+    private void skClauses(SqlParser.SelectBlock blk, Node parent) {
+        for (SqlParser.Clause c : blk.clauses) {
+            int ln = c.keywords.isEmpty() ? 0 : lineOf(c.keywords.get(0));
+            String kw = c.keywordText().toUpperCase();
+            if (c.kind == SqlParser.ClauseKind.FROM) {
+                Node f = parent.add(new Node("FROM", ln));
+                for (SqlParser.FromItem fi : c.from) {
+                    skFromItem(fi, f);
+                }
+            } else if (c.cond != null && (c.kind == SqlParser.ClauseKind.WHERE || c.kind == SqlParser.ClauseKind.HAVING
+                    || c.kind == SqlParser.ClauseKind.START_WITH || c.kind == SqlParser.ClauseKind.CONNECT_BY)) {
+                List<SqlParser.Expr> conds = topLevelAnd(c.cond);
+                Node w = parent.add(new Node(kw + "  \uc870\uac74 " + conds.size() + "\uac1c", ln));
+                boolean sub = false;
+                for (SqlParser.Expr e : conds) {
+                    Node k = w.add(new Node(cut(flat(e), 100), lineOf(e)));
+                    if (hasSub(e)) {
+                        skSubs(e, k);
+                        sub = true;
+                    }
+                }
+                w.collapsed = !sub;
+            } else if (!c.items.isEmpty()) {
+                StringBuilder sb = new StringBuilder(kw).append(' ');
+                for (int i = 0; i < c.items.size(); i++) {
+                    sb.append(i > 0 ? ", " : "").append(flat(c.items.get(i).expr));
+                }
+                Node k = parent.add(new Node(cut(sb.toString(), 100), ln));
+                for (SqlParser.Item it : c.items) {
+                    skSubs(it.expr, k);
+                }
+            } else if (c.cond != null) {
+                Node k = parent.add(new Node(cut(kw + " " + flat(c.cond), 100), ln));
+                skSubs(c.cond, k);
+            }
+        }
+    }
+
+    private void skFromItem(SqlParser.FromItem fi, Node parent) {
+        StringBuilder sb = new StringBuilder();
+        if (fi.isJoin()) {
+            sb.append(fi.joinText().toUpperCase()).append(' ');
+        }
+        String a = fi.refName();
+        int ln = lineOf(fi.isJoin() ? fi.joinWords.get(0) : fi.body == null ? null : fi.body.firstToken());
+        if (fi.kind == SqlParser.FromKind.SUBQUERY && fi.subquery != null) {
+            sb.append(a != null ? a : "(\ubcc4\uce6d \uc5c6\uc74c)").append("  \uc778\ub77c\uc778 \ubdf0");
+        } else if (fi.kind == SqlParser.FromKind.TABLE && fi.tableName != null) {
+            sb.append(fi.tableName);
+            if (fi.alias != null) {
+                sb.append(' ').append(SqlParser.identName(fi.alias));
+            }
+        } else {
+            sb.append(cut(flat(fi.body), 60));
+        }
+        if (fi.on != null) {
+            sb.append("  ON ").append(cut(flat(fi.on), 80));
+        }
+        String d = spec == null || fi.kind != SqlParser.FromKind.TABLE || fi.tableName == null ? null : spec.tableDesc(fi.tableName);
+        if (d != null && !d.isEmpty()) {
+            sb.append("  -- ").append(d);
+        }
+        Node n = parent.add(new Node(sb.toString(), ln));
+        if (fi.kind == SqlParser.FromKind.SUBQUERY && fi.subquery != null) {
+            skQuery(fi.subquery, n, null);
+        } else {
+            skSubs(fi.body, n);
+        }
+        skSubs(fi.on, n);
+    }
+
+    /** 다음에 만드는 서브쿼리 마디의 이름 (스칼라 서브쿼리 → 결과 컬럼) */
+    private String subLabel;
+
+    /** 식 안의 서브쿼리를 parent 아래에 "서브쿼리" 마디로 붙인다 */
+    private void skSubs(SqlParser.Expr e, Node parent) {
+        if (e == null) {
+            return;
+        }
+        List<SqlParser.Node> ps = e.parts;
+        for (int i = 0; i < ps.size(); i++) {
+            SqlParser.Node n = ps.get(i);
+            if (n instanceof SqlParser.GroupNode) {
+                SqlParser.GroupNode g = (SqlParser.GroupNode) n;
+                if (g.query != null) {
+                    String kind = "";
+                    if (i > 0 && ps.get(i - 1) instanceof SqlParser.TokNode) {
+                        SqlTokenizer.Token pt = ((SqlParser.TokNode) ps.get(i - 1)).tok;
+                        if (pt.is("EXISTS") || pt.is("IN") || pt.is("ANY") || pt.is("ALL") || pt.is("SOME")) {
+                            kind = (i > 1 && ps.get(i - 2) instanceof SqlParser.TokNode
+                                    && ((SqlParser.TokNode) ps.get(i - 2)).tok.is("NOT") ? "NOT " : "") + pt.upper() + " ";
+                        }
+                    }
+                    String lb = subLabel != null ? subLabel : kind + "\uc11c\ube0c\ucffc\ub9ac";
+                    subLabel = null;
+                    skQuery(g.query, parent, lb);
+                    Node made = parent.kids.get(parent.kids.size() - 1);
+                    if (made.line == 0 && lineOf(g.open) > 0) {
+                        // 서브쿼리 마디도 결과 줄로 이동할 수 있게 행 번호를 단다
+                        Node withLine = new Node(made.text, lineOf(g.open));
+                        withLine.kids.addAll(made.kids);
+                        parent.kids.set(parent.kids.size() - 1, withLine);
+                    }
+                } else {
+                    for (SqlParser.Expr a : g.args) {
+                        skSubs(a, parent);
+                    }
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                skSubs(c.subject, parent);
+                for (SqlParser.When w : c.whens) {
+                    skSubs(w.cond, parent);
+                    skSubs(w.result, parent);
+                }
+                skSubs(c.elseExpr, parent);
+            }
+        }
+    }
+
+    /** 식 안에 서브쿼리가 있는지 */
+    private static boolean hasSub(SqlParser.Expr e) {
+        if (e == null) {
+            return false;
+        }
+        for (SqlParser.Node n : e.parts) {
+            if (n instanceof SqlParser.GroupNode) {
+                SqlParser.GroupNode g = (SqlParser.GroupNode) n;
+                if (g.query != null) {
+                    return true;
+                }
+                for (SqlParser.Expr a : g.args) {
+                    if (hasSub(a)) {
+                        return true;
+                    }
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                if (hasSub(c.subject) || hasSub(c.elseExpr)) {
+                    return true;
+                }
+                for (SqlParser.When w : c.whens) {
+                    if (hasSub(w.cond) || hasSub(w.result)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 한 줄 식 글자. 서브쿼리는 (SELECT …) 로 줄인다 */
+    private String flat(SqlParser.Expr e) {
+        if (e == null) {
+            return "";
+        }
+        SqlParser.Expr c = new SqlParser.Expr();
+        for (SqlParser.Node n : e.parts) {
+            if (n instanceof SqlParser.GroupNode && ((SqlParser.GroupNode) n).query != null) {
+                SqlTokenizer.Token o = ((SqlParser.GroupNode) n).open;
+                c.parts.add(new SqlParser.TokNode(new SqlTokenizer.Token(SqlTokenizer.Type.WORD, "(SELECT \u2026)", o.line, o.col)));
+            } else {
+                c.parts.add(n);
+            }
+        }
+        return text(c).replaceAll("\\s+", " ");
     }
 
     // =====================================================================

@@ -80,6 +80,23 @@ public class AnalyzerTest {
         r = run("update t a set a.v = (select max(v) from u b, c where b.id = a.id) where exists (select 1 from d where d.id = a.id)");
         check("UPDATE \ud558\uc704 \uc11c\ube0c\ucffc\ub9ac", has(r, "UPDATE T A") && has(r, "SET") && r.riskCount == 1);
 
+        // ---- 뼈대 트리
+        r = run("select a.x, (select max(y) from u where u.k = a.k) my from (select k, x from t) a join v on v.k = a.k where a.x in (select x from w) order by 1");
+        String tree = r.skeleton.toTree();
+        check("\ubf08\ub300 \ud2b8\ub9ac", tree.startsWith("\uba54\uc778 \ucffc\ub9ac\n\u251c SELECT X, MY  (2\uac1c)\n\u2502  \u2514 \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac \u2192 MY\n")
+                && tree.contains("\u251c FROM\n\u2502  \u251c A  \uc778\ub77c\uc778 \ubdf0\n\u2502  \u2502  \u251c SELECT K, X  (2\uac1c)")
+                && tree.contains("\u2502  \u2514 JOIN V  ON V.K = A.K\n")
+                && tree.contains("\u251c WHERE  \uc870\uac74 1\uac1c\n\u2502  \u2514 A.X IN (SELECT \u2026)\n\u2502     \u2514 IN \uc11c\ube0c\ucffc\ub9ac\n")
+                && tree.endsWith("\u2514 ORDER BY 1\n"));
+        if (!tree.startsWith("\uba54\uc778 \ucffc\ub9ac")) {
+            System.out.println(tree);
+        }
+        SqlFormatterMain.Report rp = SqlFormatterMain.process("<select id=\"q\">select a from t <isNotEmpty property=\"p\">where b = #p#</isNotEmpty></select>", null, null, false);
+        String itree = rp.analysis.skeleton.toTree();
+        check("iBatis \ubf08\ub300", itree.contains("q") && itree.contains("\u251c FROM") && itree.contains("B = #p#"));
+        if (!itree.contains("B = #p#")) {
+            System.out.println(itree);
+        }
         System.out.println("AnalyzerTest: \uc131\uacf5 " + pass + " / \uc2e4\ud328 " + fail);
         if (fail > 0) {
             System.exit(1);

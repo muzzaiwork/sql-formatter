@@ -261,6 +261,65 @@ SELECT가 길고 조인이 많아 한눈에 안 들어올 때 씁니다. 변환�
 > iBatis 는 문장 태그마다 동적 조건을 모두 참으로 펼쳐 분석합니다. 이때는 행 번호가 표시되지 않습니다.
 > 컬럼을 추적 중이면 결과 창에 축약 쿼리가 떠 있어 줄 이동을 하지 않습니다(추적 컬럼을 비우고 변환).
 
+### 6-1. 쿼리 뼈대 (트리 개요)
+
+SELECT 가 복잡해서 어디가 어디 안인지 헷갈릴 때 씁니다. 변환하면 **뼈대** 탭에 쿼리 구조가 트리로 나옵니다.
+
+![쿼리 뼈대](images/17_skeleton.png)
+
+- 마디 순서는 쿼리와 같습니다: `SELECT`(결과 컬럼 이름) → `FROM`(테이블·조인·인라인 뷰) → `WHERE`(조건) → `GROUP BY`·`ORDER BY`.
+- 인라인 뷰, 스칼라 서브쿼리(`스칼라 서브쿼리 → 결과 컬럼`), WHERE 안의 `IN`·`EXISTS` 서브쿼리, WITH 절, UNION 갈래가 각각 하위 마디로 들어갑니다.
+- 조건은 한 줄에 하나씩 보여 주고, 서브쿼리는 `(SELECT …)` 로 줄여 적은 뒤 그 아래에 펼칩니다. 서브쿼리가 없는 조건 목록은 처음에 접혀 있습니다.
+- 마디를 **더블클릭**하면 포매팅 결과의 그 줄로 이동합니다. **모두 펼치기** 는 전부 펼치고, **하위 쿼리만 보기** 는 처음 모양(조건 목록 접힘)으로 돌립니다.
+- 명세가 있으면 테이블 옆에 테이블 설명(`-- 계좌 원장`)도 붙습니다.
+- iBatis 는 동적 조건이 모두 참이라고 가정하고 문장(`<select id=…>`)마다 뼈대를 만듭니다. 이때는 행 번호가 없어 더블클릭 이동은 되지 않습니다.
+- 콘솔에서는 `-skeleton` 옵션으로 같은 트리를 글자로 출력합니다.
+
+예시 ([`sample/skeleton_demo.sql`](../sample/skeleton_demo.sql), `-skeleton` 출력)
+```text
+메인 쿼리
+├ SELECT DM_BAN_YN, TX_CNT  (2개)
+│  └ 스칼라 서브쿼리 → TX_CNT
+│     ├ SELECT COUNT(*)
+│     ├ FROM
+│     │  └ TB_TX_HIST T
+│     └ WHERE  조건 1개
+│        └ T.ACCT_NO = A.ACCT_NO
+├ FROM
+│  ├ A  인라인 뷰
+│  │  ├ SELECT ACCT_NO, DM_BAN_YN  (2개)
+│  │  ├ FROM
+│  │  │  ├ TB_CUST_INFO INFO
+│  │  │  └ LEFT OUTER JOIN TB_ACCT_BAL BAL  ON INFO.CUST_NO = BAL.CUST_NO
+│  │  └ WHERE  조건 1개
+│  │     └ BAL.ACCT_NO = :acctNo
+│  └ LEFT OUTER JOIN B  인라인 뷰  ON A.ACCT_NO = B.ACCT_NO
+│     ├ SELECT ACCT_NO, RCVY_STTS_CD  (2개)
+│     ├ FROM
+│     │  ├ TB_DEBT_RGLT DR
+│     │  └ INNER JOIN TB_CRDT_RCVY RC  ON (RC.CUST_NO = DR.CUST_NO AND RC.RGLT_SEQ = DR.RGLT_SEQ)
+│     └ WHERE  조건 3개
+│        ├ DR.ACCT_NO = :acctNo
+│        ├ DR.RGLT_DCD = '02'
+│        └ DR.RGLT_SEQ = (SELECT …)
+│           └ 서브쿼리
+│              ├ SELECT MAX(X.RGLT_SEQ)
+│              ├ FROM
+│              │  └ TB_DEBT_RGLT X
+│              └ WHERE  조건 2개
+│                 ├ X.CUST_NO = DR.CUST_NO
+│                 └ X.ACCT_NO = DR.ACCT_NO
+└ WHERE  조건 1개
+   └ EXISTS (SELECT …)
+      └ EXISTS 서브쿼리
+         ├ SELECT 1
+         ├ FROM
+         │  └ TB_ACCT C
+         └ WHERE  조건 2개
+            ├ C.ACCT_NO = A.ACCT_NO
+            └ C.STAT_CD = '01'
+```
+
 ## 7. 테이블 명세 (정렬 결과에 컬럼 설명 달기)
 
 명세를 등록해 두면 정렬 결과에서 테이블·컬럼 옆에 `-- 설명` 주석이 붙고, 컬럼 추적 설명에도 `거래금액(TX_AMT)`처럼 쓰입니다.
