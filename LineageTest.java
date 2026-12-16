@@ -177,6 +177,25 @@ public class LineageTest {
         r = trace("select v.a from (select x.a, x.b from tb_log_$ym$ x) v", "a", null);
         check("\uD14C\uC774\uBE14\uBA85 $\uCE58\uD658$ \uC740 \uBB34\uAD00", r.executable != null && !r.executable.contains("X.B"));
 
+        // ---- C41: (+)\u00B7LEFT JOIN \uCABD\uC5D0 (+) \uC5C6\uB294 WHERE \uC870\uAC74\uC774 \uC788\uC73C\uBA74 \uC2E4\uC81C\uB85C\uB294 \uC774\uB108 \uC870\uC778
+        String c41 = "select a.acct_no, nvl(c.cust_nm,'\uBBF8\uB4F1\uB85D') cust_nm from tb_acct a, tb_cust c where a.cust_no = c.cust_no(+) and ";
+        t = trace(c41 + "c.use_yn = 'Y'", "cust_nm", null).traces.get(0);
+        check("C41 (+) \uB204\uB77D \u2192 \uC774\uB108 \uC870\uC778", t.conditions.get(0).contains("\uC2E4\uC81C\uB85C\uB294 \uC77C\uBC18(\uC774\uB108) \uC870\uC778")
+                && t.conditions.get(0).contains("'\uBBF8\uB4F1\uB85D'\uC774 \uB418\uB294 \uACBD\uC6B0\uB294 \uC0DD\uAE30\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4")
+                && !t.conditions.get(0).contains("\uAE30\uC900 \uD589\uC740 \uC720\uC9C0")
+                && t.conditions.get(1).contains("(+) \uAC00 \uC5C6\uC5B4 C \uC9DD\uC774 \uC5C6\uB294 \uD589\uB3C4 \uC5EC\uAE30\uC11C \uBE60\uC9D1\uB2C8\uB2E4"));
+        t = trace("select a.acct_no, nvl(c.cust_nm,'\uBBF8\uB4F1\uB85D') cust_nm from tb_acct a left join tb_cust c on a.cust_no = c.cust_no where c.use_yn = 'Y'",
+                "cust_nm", null).traces.get(0);
+        check("C41 LEFT JOIN + WHERE \u2192 \uC774\uB108 \uC870\uC778", t.conditions.get(0).contains("LEFT JOIN \uC774\uC9C0\uB9CC WHERE \uC870\uAC74")
+                && !t.conditions.get(0).contains("NULL\uC774 \uB429\uB2C8\uB2E4")
+                && t.conditions.get(1).contains("WHERE \uC870\uAC74\uC774\uB77C C \uC9DD\uC774 \uC5C6\uB294 \uD589\uB3C4"));
+        String[] keep = {"c.use_yn(+) = 'Y'", "(c.use_yn = 'Y' or c.use_yn is null)", "nvl(c.use_yn, 'N') = 'N'"};
+        for (String k : keep) {
+            t = trace(c41 + k, "cust_nm", null).traces.get(0);
+            check("C41 \uC544\uC6B0\uD130 \uC720\uC9C0: " + k, t.conditions.get(0).contains("\uAE30\uC900 \uD589\uC740 \uC720\uC9C0")
+                    && !t.conditions.get(1).contains("\uC774\uB108") && !t.conditions.get(1).contains("\uC5EC\uAE30\uC11C \uBE60\uC9D1\uB2C8\uB2E4"));
+        }
+
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

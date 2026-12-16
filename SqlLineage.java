@@ -1613,6 +1613,8 @@ public class SqlLineage {
     private void collectConditions(Visit v, List<String[]> out) {
         SqlParser.SelectBlock b = v.block;
         SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
+        Map<String, String> innerBy = new LinkedHashMap<String, String>();
+        Map<String, String> inner = innerizedOuter(b, innerBy);
         if (f != null) {
             for (SqlParser.FromItem fi : f.from) {
                 if (!fi.isJoin()) {
@@ -1631,7 +1633,12 @@ public class SqlLineage {
                 String name = fi.kind == SqlParser.FromKind.TABLE ? fi.tableName : fi.refName();
                 boolean used = v.usedQualifiers.contains(fi.refName());
                 String note;
-                if (jt.startsWith("LEFT") || jt.startsWith("RIGHT") || jt.startsWith("FULL")) {
+                if (jt.startsWith("LEFT") && inner.containsKey(fi.refName())) {
+                    // WHERE 조건 때문에 실제로는 이너 조인 (C41)
+                    note = "LEFT JOIN 이지만 WHERE 조건 '" + inner.get(fi.refName())
+                            + "' 때문에 실제로는 이너 조인입니다. 짝이 없는 행은 빠집니다."
+                            + (used ? innerNvlNote(v, fi.refName()) : "");
+                } else if (jt.startsWith("LEFT") || jt.startsWith("RIGHT") || jt.startsWith("FULL")) {
                     boolean nullable = jt.startsWith("LEFT") || jt.startsWith("FULL");
                     if (used && nullable) {
                         note = "\uC870\uC778 \uC870\uAC74\uC5D0 \uB9DE\uB294 " + name + " \uD589\uC774 \uC5C6\uC73C\uBA74 " + name + " \uCABD \uAC12\uC774 NULL\uC774 \uB429\uB2C8\uB2E4."
@@ -1654,7 +1661,14 @@ public class SqlLineage {
                         if (isConstantPredicate(p)) {
                             continue; // 1 = 1 같은 항상 참인 조건은 생략
                         }
-                        out.add(new String[]{v.location, "WHERE " + exprFmt.renderExprText(p), " \u2192 " + whereNote(p, v)});
+                        String note = whereNote(p, v, inner);
+                        String q = innerBy.get(exprFmt.renderExprText(p));
+                        if (q != null) {
+                            note += isAnsiLeft(b, q)
+                                    ? " WHERE \uc870\uac74\uc774\ub77c " + q + " \uc9dd\uc774 \uc5c6\ub294 \ud589\ub3c4 \uc5ec\uae30\uc11c \ube60\uc9d1\ub2c8\ub2e4."
+                                    : " (+) \uac00 \uc5c6\uc5b4 " + q + " \uc9dd\uc774 \uc5c6\ub294 \ud589\ub3c4 \uc5ec\uae30\uc11c \ube60\uc9d1\ub2c8\ub2e4.";
+                        }
+                        out.add(new String[]{v.location, "WHERE " + exprFmt.renderExprText(p), " \u2192 " + note});
                     }
                     break;
                 case START_WITH:
@@ -1683,7 +1697,93 @@ public class SqlLineage {
         }
     }
 
-    private String whereNote(SqlParser.Expr p, Visit v) {
+    /**
+     * (+)·LEFT JOIN 으로 NULL 이 될 수 있는 별칭 중, (+) 없는 WHERE 최상위 AND 조건 때문에
+     * 짝 없는 행이 빠져 실제로는 이너 조인이 된 것 (SqlAnalyzer '(+) 누락' 위험과 같은 기준).
+     * 결과: 별칭 → 그 조건 글. byCond 에는 조건 글 → 별칭.
+     */
+    private Map<String, String> innerizedOuter(SqlParser.SelectBlock b, Map<String, String> byCond) {
+        Map<String, String> res = new LinkedHashMap<String, String>();
+        SqlParser.Clause w = b.get(SqlParser.ClauseKind.WHERE);
+        if (w == null) {
+            return res;
+        }
+        List<SqlParser.Expr> preds = topLevelAnd(w.cond);
+        Set<String> outerQ = new LinkedHashSet<String>();
+        for (SqlParser.Expr p : preds) {
+            List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+            SqlParser.findColumnRefs(p, refs);
+            for (SqlParser.ColumnRef r : refs) {
+                if (r.outerJoinMark && r.qualifier != null) {
+                    outerQ.add(r.qualifier);
+                }
+            }
+        }
+        SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
+        if (f != null) {
+            for (SqlParser.FromItem fi : f.from) {
+                if (fi.isJoin() && fi.joinText().startsWith("LEFT") && fi.refName() != null) {
+                    outerQ.add(fi.refName());
+                }
+            }
+        }
+        if (outerQ.isEmpty()) {
+            return res;
+        }
+        for (SqlParser.Expr p : preds) {
+            if (isConstantPredicate(p) || SqlAnalyzer.nullSafe(p)) {
+                continue;
+            }
+            List<SqlTokenizer.Token> ts = new ArrayList<SqlTokenizer.Token>();
+            SqlParser.collectTokens(p, ts);
+            boolean skip = false;
+            for (SqlTokenizer.Token t : ts) {
+                if (t.is("SELECT") || t.type == SqlTokenizer.Type.OUTER_JOIN) {
+                    skip = true; // 서브쿼리 조건·(+) 가 붙은 조건은 판정하지 않음
+                }
+            }
+            List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+            SqlParser.findColumnRefs(p, refs);
+            for (SqlParser.ColumnRef r : refs) {
+                skip |= r.outerJoinMark;
+            }
+            if (skip) {
+                continue;
+            }
+            for (SqlParser.ColumnRef r : refs) {
+                if (r.qualifier != null && outerQ.contains(r.qualifier)) {
+                    String text = exprFmt.renderExprText(p);
+                    if (!res.containsKey(r.qualifier)) {
+                        res.put(r.qualifier, text);
+                    }
+                    if (!byCond.containsKey(text)) {
+                        byCond.put(text, r.qualifier);
+                    }
+                }
+            }
+        }
+        return res;
+    }
+
+    private static boolean isAnsiLeft(SqlParser.SelectBlock b, String q) {
+        SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
+        if (f != null) {
+            for (SqlParser.FromItem fi : f.from) {
+                if (fi.isJoin() && fi.joinText().startsWith("LEFT") && q.equals(fi.refName())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 이너 조인이 된 쪽 값을 NVL 로 감쌌을 때: 짝이 없어 기본값이 되는 경우는 없다 */
+    private String innerNvlNote(Visit v, String qualifier) {
+        String d = nvlDefault(v, qualifier);
+        return d == null ? "" : " 짝이 없어서 " + d + "이 되는 경우는 생기지 않습니다.";
+    }
+
+    private String whereNote(SqlParser.Expr p, Visit v, Map<String, String> inner) {
         List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
         SqlParser.findColumnRefs(p, refs);
         Set<String> quals = new LinkedHashSet<String>();
@@ -1712,6 +1812,13 @@ public class SqlLineage {
         }
         if (outer) {
             boolean used = outerQual != null && v.usedQualifiers.contains(outerQual);
+            if (outerQual != null && inner.containsKey(outerQual)) {
+                // (+) 없는 다른 조건 때문에 실제로는 이너 조인 (C41)
+                return "아우터 조인(+)으로 적었지만 조건 '" + inner.get(outerQual)
+                        + "' 에 (+) 가 없어 실제로는 일반(이너) 조인입니다. "
+                        + outerQual + " 짝이 없는 행은 빠집니다."
+                        + (used ? innerNvlNote(v, outerQual) : "");
+            }
             return "\uC544\uC6B0\uD130 \uC870\uC778(+): \uC9DD\uC774 \uC5C6\uC5B4\uB3C4 \uAE30\uC900 \uD589\uC740 \uC720\uC9C0\uB418\uACE0, " + (used ? "\uCD94\uC801 \uC911\uC778 \uAC12\uC774 \uC624\uB294 " : "")
                     + "(+) \uCABD(" + (outerQual == null ? "?" : outerQual) + ") \uCEEC\uB7FC\uC740 NULL\uC774 \uB429\uB2C8\uB2E4."
                     + (used ? nvlNote(v, outerQual) : "");
@@ -1746,8 +1853,22 @@ public class SqlLineage {
 
     /** 추적 식에서 해당 별칭 컬럼을 NVL 류로 감쌌다면 그 설명 */
     private String nvlNote(Visit v, String qualifier) {
-        if (v.item == null) {
+        String[] fd = nvlCall(v, qualifier);
+        if (fd == null) {
             return "";
+        }
+        return " 이때 " + fd[0] + "에 의해 " + fd[1] + ro(fd[1]) + " 처리됩니다.";
+    }
+
+    private String nvlDefault(Visit v, String qualifier) {
+        String[] fd = nvlCall(v, qualifier);
+        return fd == null ? null : fd[1];
+    }
+
+    /** 추적 식에서 해당 별칭 컬럼을 NVL·COALESCE 로 감쌌다면 {함수 이름, 기본값 글} */
+    private String[] nvlCall(Visit v, String qualifier) {
+        if (v.item == null) {
+            return null;
         }
         List<SqlParser.GroupNode> calls = new ArrayList<SqlParser.GroupNode>();
         findCalls(v.item.expr, calls);
@@ -1758,13 +1879,12 @@ public class SqlLineage {
                 SqlParser.findColumnRefs(g.args.get(0), refs);
                 for (SqlParser.ColumnRef r : refs) {
                     if (qualifier.equals(r.qualifier)) {
-                        String d = exprFmt.renderExprText(g.args.get(1));
-                        return " \uC774\uB54C " + fn + "\uC5D0 \uC758\uD574 " + d + ro(d) + " \uCC98\uB9AC\uB429\uB2C8\uB2E4.";
+                        return new String[]{fn, exprFmt.renderExprText(g.args.get(1))};
                     }
                 }
             }
         }
-        return "";
+        return null;
     }
 
     private static void findCalls(SqlParser.Expr e, List<SqlParser.GroupNode> out) {

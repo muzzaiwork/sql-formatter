@@ -4,6 +4,18 @@
 > 형식: `[ID] 제목 — 관련 요구사항 · 보고자 · 난이도 · 상태`
 
 ## 진행 중
+- [C41] 조건 때문에 이너 조인이 된 `(+)`·LEFT JOIN 을 "기준 행 유지·'미등록'" 으로 설명 — 요구사항 6 위반 · 현업(높음) · 중간 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C41 선택, 확인 ②: 승인 — 추천안 1)
+  - 재현(CLI 실행 확인): `/tmp/c41/a.sql`(`(+)` + `c.use_yn = 'Y'`)·`b.sql`(LEFT JOIN + WHERE) → "기준 행은 유지 … '미등록'으로 처리". `c.sql`(`c.use_yn(+) = 'Y'`)·`d.sql`(`OR … IS NULL`)은 아우터 조인 유지가 맞음
+  - 설계: SqlLineage.java `collectConditions` 에서 WHERE 최상위 AND 조건을 먼저 훑어, `(+)` 가 하나도 없고 NULL 안전(NVL·CASE·IS NULL·OR 등, SqlAnalyzer `nullSafe` 와 같은 기준)이 아닌 조건이 아우터 쪽 별칭을 쓰면 그 별칭을 '이너 조인이 됨'으로 표시. `whereNote` 의 `(+)` 문구·LEFT JOIN 문구와 해당 WHERE 조건 문구를 바꿈. `SqlAnalyzer.nullSafe` 는 private → 패키지 범위로(같은 기준을 한 곳에서)
+  - 테스트(예정): LineageTest +5 (바뀜 2: `(+)`·LEFT JOIN / 그대로 3: `(+)` 붙은 조건·`OR … IS NULL`·NVL 감싼 조건)
+  - 바뀌는 기존 결과: 정렬 결과 없음. 테스트 기대값 없음(LineageTest 53행 케이스는 다른 E 조건 없음, AnalyzerTest 는 그대로)
+  - **상태 갱신: 4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ②: 승인 — 추천안 1)
+  - 구현: SqlLineage.java — `innerizedOuter`(WHERE 최상위 AND 에서 `(+)` 별칭·LEFT JOIN 별칭을 모으고, `(+)`·서브쿼리·상수 조건·`SqlAnalyzer.nullSafe` 가 아닌 조건이 그 별칭을 쓰면 이너 조인으로 표시), `isAnsiLeft`, `innerNvlNote`, `nvlCall`(기존 nvlNote 를 함수 이름·기본값 반환으로 나눔, 문구 동일). `collectConditions` LEFT JOIN 문구·WHERE 조건 덧붙임, `whereNote` `(+)` 문구. SqlAnalyzer.java `nullSafe` private → 패키지 범위(동작 같음)
+  - 설계와 달라진 점: 문구에서 '아래' 를 뺌(조건이 위에 올 수도 있어서). FULL JOIN 은 WHERE 조건이 있어도 이너가 아닌 한쪽 아우터가 되므로 판정 안 함
+  - 테스트: LineageTest +5 (41→46)
+  - 검증: `./build.sh` 10종 통과 (다른 테스트 기대값 변경 없음, Fuzz·Stress 실패 0). CLI `/tmp/c41/a~d.sql` 설계 예시와 같음(a·b 바뀜, c·d 그대로). GUI 도구 `.qa/20261216-223929/01_plus_log.png` — 로그 탭 영향 조건 문구 바뀜, '구조·조인 분석' ▲ 경고와 결론 일치
+  - 한계: 로그 탭이 줄을 접지 않아(C36) 긴 설명 뒷부분이 화면 오른쪽에서 잘림. OR 갈래·서브쿼리·다른 블록의 조건은 판정 안 함. 거꾸로 단 `(+)`(`a.st_cd(+) = '1'`)는 범위 밖
+  - 커밋: 아직 안 함
 - [C42] iBatis 2 에서 `property` 없는 조건 태그를 '속성 누락' 오류로 보고 포매팅을 막음 — 요구사항 4 위반 · 현업(높음) · 작음 · **4단계 구현·검증 완료, 5단계 결과 검토 대기** (확인 ①: C42 선택, 확인 ②: 승인 — 추천안 1, removeFirstPrepend="iterate" 는 모든 동적 태그에서 허용)
   - 구현: IbatisFormatter.java 523행 property 필수를 isPropertyAvailable·isNotPropertyAvailable 만으로, 534행 removeFirstPrepend 에 `iterate` 허용(오류 문구 `true/false/iterate 만`)
   - 설계와 달라진 점: `sample/stress_cases.txt` 의 `ib_err_missing_property`(property 없는 isNotEmpty 를 err 로 기대)가 옛 동작을 고정하고 있었음 — 설계 때 *Test.java 만 검색해 놓침. 이 케이스의 태그를 isPropertyAvailable 로 바꿔 '속성 누락' 검사 의도는 유지하고, 원래 입력은 `ib_ok_optional_property ok` 로 추가
@@ -88,6 +100,22 @@
   - 진행기(단계 지시·빌드 재확인·커밋·LOG 기록 자동화)가 깨끗한 출력도 '실패'로 판정하던 문제 → 관찰자가 진행기 수정. 잔여물 `BACKLOG.md.tmp` 삭제됨
 
 ## 후보
+> 사이클 10 후보 정리 (2026-12-16). 관찰자 요청 "지금까지 나온 것 중 우선순위 높은 것 몇 개" 에 답함. 현업: 남은 위반 5건 재현(C41·C12·C14·C19·C43) + 덧붙임 C21, C40 일부 남음. UX: C15·C27·C44(높음), C32·C35(중간) + "커밋 전 4건(C10·C22·C23·C42) 검토·확인 ③ 먼저" 제안. 개발 담당 CLI 실행은 권한 거부 → 재현은 보고 기준, 원인 위치는 코드로 확인(SqlLineage 1715행, IbatisFormatter 1354행).
+> 사이클 10 추천: **C41**. 후보 순서: C41 > C12 > C14 > C15 > C44. 그다음 C19 > C43 > C27 > C32(+C1) > C35. C21 은 C9 와 묶어 나중에.
+> 참고: C41 은 SqlLineage.java 만 고쳐서 커밋 전 4건(SqlFormatter·SqlFormatterGui·IbatisFormatter)과 파일이 겹치지 않음. C12(IbatisFormatter, C42 와 같은 파일)·C15·C44(SqlFormatterGui, C10·C22 와 같은 파일)는 4건 커밋 뒤에 하는 게 안전.
+
+- [C41] (사이클 9 후보, 현업 재확인) `(+)`·LEFT JOIN 이 WHERE 조건 때문에 이너 조인처럼 되어도 "기준 행 유지, NULL이면 '미등록'" 으로 설명 — 요구사항 6 위반 · 현업(높음) · 중간 · **사이클 10 추천**
+  - 재현: `-trace cust_nm` / `where a.cust_no = c.cust_no(+) and c.use_yn = 'Y'`
+  - 원인: SqlLineage.java 1715행 문구가 같은 테이블의 `(+)` 없는 다른 조건을 보지 않음
+  - 영향: SqlLineage.java, LineageTest. 해당 쿼리의 추적 설명 문구가 바뀜 → 확인 ② 필수. 정렬 결과 그대로. 함수·OR·서브쿼리 안 조건은 정확도 한계 설명 필요
+- [C12] iBatis 태그가 있으면 WITH 블록 사이·UNION ALL 앞뒤 빈 줄이 사라짐 — 요구사항 2-4·2-7 위반 · 현업(높음) · 중간 · 후보 (사이클 3 내용 아래)
+  - 원인(코드 확인): IbatisFormatter.java 1350~1356행 "빈 줄 제거"가 SQL 정렬이 만든 빈 줄까지 지움
+  - 영향: 기존 iBatis 정렬 결과가 바뀜 → 확인 ② 필수. C42 커밋 뒤가 안전
+- [C14] 조건 사이 AND 누락을 "오류 없음" — 요구사항 4 위반 · 현업(중간→**높음** 상향 의견) · 중간~큼 · 후보 (사이클 3 내용 아래). 오탐 방지(BETWEEN … AND, IS NULL, LIKE … ESCAPE, (+)) 테스트 필요
+- [C15] 명세 저장 실패를 알리지 않음 — 요구사항 3 범위 안 · UX(높음) · 작음 · 후보. 근거 위치 갱신: SqlFormatterGui 220~228·451~457행. Eclipse [Terminate] 때 저장 안 됨은 추정(미실험)
+- [C44] 스키마 붙이기 신호 없음 — 요구사항 5 와 맞닿음 · UX(높음) · 작음 · 후보 (사이클 9 내용 아래). 근거 위치 갱신: 85·1106행
+- [C19]·[C43]·[C27]·[C32]·[C35]·[C21] — 내용은 아래 기존 항목 그대로, 이번 보고에서 재현·재확인. C40 은 `) T` 열만 남음
+
 > 사이클 9 후보 정리 (2026-12-16). 현업: 위반 3건(높음 2·중간 1), 예시 1·2 정상, build 10종 통과. UX: 3건 + 확인 못 함 1 + 참고 1(캡처 → 보류 C5). 개발 담당은 코드로 원인 위치 확인(SqlLineage 1715행, IbatisFormatter 523행, SqlFormatterGui 85·1062행). CLI 실행은 권한 거부 → 재현은 보고 기준, 설계 전에 다시 확인.
 > 사이클 9 추천: **C42**. 후보 순서: C42 > C41 > C43 > C44 > C45(+H28). 참고: C10·C22·C23 은 구현 완료·커밋 전(5단계 대기) 그대로.
 

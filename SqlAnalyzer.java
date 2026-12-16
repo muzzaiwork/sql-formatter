@@ -856,8 +856,8 @@ public class SqlAnalyzer {
         }
     }
 
-    /** NVL·COALESCE·DECODE·CASE·IS NULL 이 들어간 조건은 NULL 행을 남길 수 있으므로 위험으로 보지 않는다 */
-    private static boolean nullSafe(SqlParser.Expr e) {
+    /** NVL·COALESCE·DECODE·CASE·IS NULL 이 들어간 조건은 NULL 행을 남길 수 있으므로 위험으로 보지 않는다 (SqlLineage 도 같은 기준) */
+    static boolean nullSafe(SqlParser.Expr e) {
         if (e == null) {
             return false;
         }
