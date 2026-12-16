@@ -238,6 +238,7 @@ public class SpecEditor {
             return;
         }
         Tbl t = getOrAddTable(table);
+        col = col == null ? null : nullToEmpty(col);
         if (col == null || col.trim().isEmpty()) {
             if (desc != null && !desc.trim().isEmpty()) {
                 t.desc = desc.trim();
@@ -612,7 +613,7 @@ public class SpecEditor {
                 }
                 continue;
             }
-            String tn = g.table >= 0 && g.table < r.length ? r[g.table] : "";
+            String tn = g.table >= 0 && g.table < r.length ? nullToEmpty(r[g.table]) : "";
             if (tn.isEmpty() && name.indexOf('.') > 0 && !name.startsWith("\"")) {
                 // TABLE.COLUMN 형식
                 tn = name.substring(0, name.lastIndexOf('.'));
@@ -1287,25 +1288,124 @@ public class SpecEditor {
     private void importFile() {
         stopEdits();
         JFileChooser fc = new JFileChooser();
+        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("CSV / TSV / TXT", "csv", "tsv", "txt"));
         if (fc.showOpenDialog(dlg) != JFileChooser.APPROVE_OPTION) {
             return;
         }
-        File f = fc.getSelectedFile();
+        final File f = fc.getSelectedFile();
         try {
-            TableSpec s = TableSpec.fromFile(f, "UTF-8");
-            int n = 0;
-            for (String[] r : s.toRows()) {
-                addRow(r[0], r[1], r[2]);
-                n++;
-            }
+            int[] c = importFileData(f);
             refreshAll(selectedTable());
-            StringBuilder msg = new StringBuilder(f.getName() + "\uc5d0\uc11c " + n + "\ud589\uc744 \ubd88\ub7ec\uc654\uc2b5\ub2c8\ub2e4.");
-            for (String w : s.getWarnings()) {
-                msg.append(" / ").append(w);
-            }
-            status.setText(msg.toString());
+            status.setText(f.getName() + ": \ud14c\uc774\ube14 +" + c[0] + ", \uceec\ub7fc +" + c[1] + ", \ub36e\uc5b4\uc4f4 \uc124\uba85 " + c[2]
+                    + " (" + c[3] + "\uc904, " + (c[4] == 1 ? "UTF-8" : "MS949") + ")");
         } catch (Exception ex) {
             status.setText("\uba85\uc138 \ubd88\ub7ec\uc624\uae30 \uc2e4\ud328: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * 파일(DB 툴에서 내보낸 CSV, 탭 구분 TXT, 명세 파일)을 읽어 명세에 합친다.
+     * 붙여넣기와 같은 규칙: 열(테이블명·컬럼명·설명)과 제목줄을 추측하고, 컬럼명이 빈 줄은 테이블 설명,
+     * 이미 있는 테이블·컬럼은 설명을 새 값으로 덮어쓴다(새 값이 비어 있으면 기존 설명 유지).
+     * 반환: [추가된 테이블, 추가된 컬럼, 덮어쓴 설명, 읽은 줄 수, 1=UTF-8/0=MS949]
+     */
+    int[] importFileData(File f) throws java.io.IOException {
+        byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+        boolean[] utf8 = new boolean[1];
+        String text = decodeAuto(b, utf8);
+        List<String[]> rows = text.indexOf('\t') < 0 && text.indexOf(',') >= 0 ? parseCsv(text) : splitCells(text);
+        Guess g = guess(rows, false);
+        int[] c;
+        if (g.col >= 0 && (g.table >= 0 || rows.isEmpty())) {
+            c = apply(rows, g, false, null);
+        } else {
+            // 열을 못 정하면 명세 파일 형식(TABLE,COLUMN,DESC / TABLE.COLUMN 설명)으로 읽는다
+            TableSpec s = TableSpec.fromString(text);
+            c = new int[3];
+            for (String[] r : s.toRows()) {
+                Tbl t = r[0] == null || r[0].trim().isEmpty() ? null : findTable(r[0]);
+                boolean had = t != null;
+                addRow(r[0], r[1], r[2]);
+                if (!had && r[0] != null && !r[0].trim().isEmpty()) {
+                    c[0]++;
+                }
+                c[1]++;
+            }
+        }
+        return new int[]{c[0], c[1], c[2], rows.size(), utf8[0] ? 1 : 0};
+    }
+
+    /** BOM 이 있으면 그대로, 없으면 UTF-8 로 엄격히 읽어 보고 깨지면 MS949(한글 윈도우 기본) */
+    static String decodeAuto(byte[] b, boolean[] utf8Out) {
+        if (b.length >= 3 && (b[0] & 0xFF) == 0xEF && (b[1] & 0xFF) == 0xBB && (b[2] & 0xFF) == 0xBF) {
+            utf8Out[0] = true;
+            return new String(b, 3, b.length - 3, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        try {
+            String t = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                    .decode(java.nio.ByteBuffer.wrap(b)).toString();
+            utf8Out[0] = true;
+            return t;
+        } catch (java.nio.charset.CharacterCodingException e) {
+            utf8Out[0] = false;
+            String cs = java.nio.charset.Charset.isSupported("MS949") ? "MS949" : "EUC-KR";
+            return new String(b, java.nio.charset.Charset.forName(cs));
+        }
+    }
+
+    /** CSV 전체 읽기: 따옴표 안의 쉼표·줄바꿈(여러 줄 코멘트)도 한 칸으로. 칸 안 줄바꿈은 공백으로 바꾼다 */
+    static List<String[]> parseCsv(String text) {
+        List<String[]> out = new ArrayList<String[]>();
+        List<String> row = new ArrayList<String>();
+        StringBuilder sb = new StringBuilder();
+        boolean q = false;
+        int n = text.length();
+        for (int i = 0; i < n; i++) {
+            char ch = text.charAt(i);
+            if (q) {
+                if (ch == '"' && i + 1 < n && text.charAt(i + 1) == '"') {
+                    sb.append('"');
+                    i++;
+                } else if (ch == '"') {
+                    q = false;
+                } else if (ch == '\r' || ch == '\n') {
+                    if (ch == '\r' && i + 1 < n && text.charAt(i + 1) == '\n') {
+                        i++;
+                    }
+                    sb.append(' ');
+                } else {
+                    sb.append(ch);
+                }
+            } else if (ch == '"') {
+                q = true;
+            } else if (ch == ',') {
+                row.add(sb.toString().trim());
+                sb.setLength(0);
+            } else if (ch == '\r' || ch == '\n') {
+                if (ch == '\r' && i + 1 < n && text.charAt(i + 1) == '\n') {
+                    i++;
+                }
+                row.add(sb.toString().trim());
+                sb.setLength(0);
+                addCsvRow(out, row);
+                row = new ArrayList<String>();
+            } else {
+                sb.append(ch);
+            }
+        }
+        row.add(sb.toString().trim());
+        addCsvRow(out, row);
+        return out;
+    }
+
+    private static void addCsvRow(List<String[]> out, List<String> row) {
+        for (String v : row) {
+            if (!v.isEmpty()) {
+                out.add(row.toArray(new String[0]));
+                return;
+            }
         }
     }
 

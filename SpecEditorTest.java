@@ -118,6 +118,23 @@ public class SpecEditorTest {
         int[] nc = en.apply(nrows, ng, false, null);
         check("\uc81c\ubaa9\uc904 \uc5c6\uc774 \ubd99\uc5ec\ub123\uae30", !ng.header && ng.table == 0 && ng.col == 1 && nc[0] == 1 && nc[1] == 1
                 && "\uacc4\uc88c \uc6d0\uc7a5".equals(en.findTable("TB_ACCT").desc) && "BIZSB".equals(en.findTable("TB_ACCT").schema));
+        // CSV 파일 불러오기: MS949, 따옴표 안 쉼표·줄바꿈, 컬럼명 빈 줄=테이블 설명, 겹치면 덮어쓰기(빈 값은 유지)
+        File cf = File.createTempFile("spec", ".csv");
+        java.io.OutputStream co = new java.io.FileOutputStream(cf);
+        co.write(("\"TABLE_NAME\",\"COLUMN_NAME\",\"COMMENTS\"\r\n\"BIZSB.TB_ACCT\",,\"\uacc4\uc88c \uc6d0\uc7a5\"\r\n"
+                + "\"BIZSB.TB_ACCT\",\"ACCT_NO\",\"\uacc4\uc88c\ubc88\ud638, \uc2e0\uaddc\"\r\n\"BIZSB.TB_ACCT\",\"BAL\",\"\uc794\uc561\n(\uc6d0)\"\r\n\"BIZSB.TB_ACCT\",\"BR_CD\",\r\n")
+                .getBytes(java.nio.charset.Charset.forName("MS949")));
+        co.close();
+        SpecEditor ef = new SpecEditor(null, null);
+        ef.addRow("TB_ACCT", "", "\uc61b \uc124\uba85");
+        ef.addRow("TB_ACCT", "ACCT_NO", "\uc61b \uacc4\uc88c");
+        ef.addRow("TB_ACCT", "BR_CD", "\uc9c0\uc810");
+        int[] fc = ef.importFileData(cf);
+        cf.delete();
+        SpecEditor.Tbl ft = ef.findTable("TB_ACCT");
+        check("CSV \ud30c\uc77c \ubd88\ub7ec\uc624\uae30(MS949, \ub36e\uc5b4\uc4f0\uae30)", fc[4] == 0 && "\uacc4\uc88c \uc6d0\uc7a5".equals(ft.desc) && "BIZSB".equals(ft.schema)
+                && "\uacc4\uc88c\ubc88\ud638, \uc2e0\uaddc".equals(ft.findCol("ACCT_NO")[1]) && "\uc794\uc561 (\uc6d0)".equals(ft.findCol("BAL")[1])
+                && "\uc9c0\uc810".equals(ft.findCol("BR_CD")[1]) && ef.tableCount() == 1);
         // 스키마: OWNER.TABLE_NAME 결과를 붙여넣으면 스키마를 기억하고, 저장·복원·명세에 이어진다
         SpecEditor es = new SpecEditor(null, null);
         List<String[]> srows = SpecEditor.splitCells("TABLE_NAME\tCOLUMN_NAME\tCOMMENTS\nBIZSB.TB_ACCT\tACCT_NO\t\uacc4\uc88c\nBIZSB.TB_ACCT\tBAL\t\uc794\uc561\nTB_X\tC\t\uc124\uba85\n");
