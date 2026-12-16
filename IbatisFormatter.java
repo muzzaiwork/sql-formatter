@@ -1096,7 +1096,73 @@ public class IbatisFormatter {
         } catch (RuntimeException e) {
             return null;
         }
-        return restoreTags(out, em.tags, base);
+        return restoreTags(cdataCloseBeforeAnno(out, local), em.tags, base);
+    }
+
+    private static final Pattern CDATA_CLOSE_MARK = Pattern.compile("\\s*/\\*~C\\d+\\]\\*/");
+    private static final Pattern LEAD_CDATA_CLOSE = Pattern.compile("^(\\s*)(/\\*~C\\d+\\]\\*/)");
+
+    /**
+     * 명세 설명 주석(-- 설명)이 CDATA 닫는 표식 앞에 붙은 줄은 닫는 표식을 주석 앞으로 옮긴다.
+     * 그대로 두면 설명이 CDATA 안에 들어가 문서 검증에 걸리고, 문장 전체 정렬을 포기하게 된다.
+     * 예: A.REG_DT &lt;= #dt#  -- 등록일 [CDATA 닫음]  →  A.REG_DT &lt;= #dt# [CDATA 닫음]  -- 등록일
+     */
+    static String cdataCloseBeforeAnno(String out, List<String> added) {
+        if (added.isEmpty() || out.indexOf("/*~C") < 0) {
+            return out;
+        }
+        String[] lines = out.split("\n", -1);
+        // 줄 맨 앞의 닫는 표식: 앞 줄이 설명 주석으로 끝나면 주석 앞으로 옮긴다
+        // (restoreTags 는 줄 맨 앞 닫는 표식을 앞 줄 끝에 붙이므로, 그대로 두면 설명 뒤에 붙는다)
+        for (int i = 1; i < lines.length; i++) {
+            java.util.regex.Matcher m = LEAD_CDATA_CLOSE.matcher(lines[i]);
+            if (!m.find()) {
+                continue;
+            }
+            int j = i - 1;
+            while (j > 0 && lines[j].trim().isEmpty()) {
+                j--;
+            }
+            String prev = trimEnd(lines[j]);
+            for (String a : added) {
+                if (prev.endsWith("  " + a)) {
+                    String head = trimEnd(prev.substring(0, prev.length() - a.length()));
+                    lines[j] = head + " " + m.group(2) + "  " + a;
+                    lines[i] = m.group(1) + lines[i].substring(m.end());
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < lines.length; i++) {
+            String ln = lines[i];
+            for (String a : added) {
+                int at = ln.lastIndexOf("  " + a);
+                if (at < 0) {
+                    continue;
+                }
+                String tail = ln.substring(at + 2 + a.length());
+                java.util.regex.Matcher m = CDATA_CLOSE_MARK.matcher(tail);
+                StringBuilder marks = new StringBuilder();
+                int p = 0;
+                while (m.find() && m.start() == p) {
+                    marks.append(m.group().trim());
+                    p = m.end();
+                }
+                if (marks.length() == 0) {
+                    continue;
+                }
+                lines[i] = trimEnd(ln.substring(0, at)) + " " + marks + "  " + a + tail.substring(p);
+                break;
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                sb.append('\n');
+            }
+            sb.append(lines[i]);
+        }
+        return sb.toString();
     }
 
     /** 문장 태그 없이 붙여넣은 쿼리(안쪽 SQL + 동적 태그)를 통째로 정렬. 할 수 없으면 null */

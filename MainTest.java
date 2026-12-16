@@ -183,6 +183,41 @@ public class MainTest {
             check("\uB418\uB3CC\uB9AC\uAE30 \uC608\uC678: " + ue, false);
         }
 
+        // [점검 1] 식별자에 붙은 $param$ 은 대소문자 원문 유지, 뒤에 붙은 글자와 사이에 공백이 끼지 않음
+        rep = SqlFormatterMain.process("<select id=\"d1\">select a.amt_$mm$ amt from tb_$yyyy$_hist a, $t2$_hist b where a.k = b.k and v = $v$</select>",
+                null, null, false);
+        check("$param$ 원문 유지", rep.verified && rep.formatted.contains("A.AMT_$mm$ AMT") && rep.formatted.contains("TB_$yyyy$_HIST A")
+                && rep.formatted.contains("$t2$_HIST B") && rep.formatted.contains("V   = $v$"));
+        check("V$SESSION 은 그대로 대문자", SqlFormatterMain.process("select sid from v$session", null, null, false).formatted.contains("FROM V$SESSION"));
+
+        // [점검 2] MyBatis 형 #{x}·${x} 는 바인드 변수로 원문 유지, 닫는 } 가 없으면 오류
+        rep = SqlFormatterMain.process("select a from tb_${yy}_hist where x = #{userId} and y = #{b, jdbcType=VARCHAR} and z = ${col}", null, null, false);
+        check("#{x} 원문 유지", rep.verified && rep.formatted.contains("FROM TB_${yy}_HIST") && rep.formatted.contains("WHERE X = #{userId}")
+                && rep.formatted.contains("#{b, jdbcType=VARCHAR}") && rep.formatted.contains("Z = ${col}"));
+        rep = SqlFormatterMain.process("select a from t where x = #{userId", null, null, false);
+        check("#{ 닫힘 없음 오류", rep.formatted == null || rep.log.contains("#{...") );
+
+        // [점검 3] SELECT X.* 로 전달되는 추적은 (...) 대신 실행 가능한 문장 전체
+        java.util.List<String> tc = new ArrayList<String>();
+        tc.add("nm");
+        rep = SqlFormatterMain.process("select x.* from (select id, nm from cust) x for update", null, tc, false);
+        String exq2 = rep.traceExtracts.isEmpty() ? "" : rep.traceExtracts.get(0);
+        check("X.* 추적 축약: X.NM 만 꺼냄", exq2.contains("SELECT X.NM\n  FROM (SELECT NM\n          FROM CUST) X\n")
+                && !exq2.contains("(...)") && exq2.contains("-- FOR UPDATE") && !exq2.contains("FOR UPDATE\n"));
+        rep = SqlFormatterMain.process("select x.*, y.amt from (select id, nm from cust) x, ord y where x.id = y.id", null, tc, false);
+        exq2 = rep.traceExtracts.isEmpty() ? "" : rep.traceExtracts.get(0);
+        check("X.* 와 다른 항목: 문장 전체 그대로", exq2.contains("SELECT X.*\n     , Y.AMT\n  FROM (SELECT ID\n             , NM\n          FROM CUST) X\n")
+                && !exq2.contains("(...)") && exq2.contains("-- SELECT * "));
+
+        // [점검 4] iBatis CDATA + 명세: 문장 전체 정렬 유지, 설명은 CDATA 밖 줄 끝
+        TableSpec cspec = TableSpec.fromString("CUST,,고객\nCUST,ID,아이디\nCUST,NM,이름\nCUST,REG_DT,등록일\n");
+        rep = SqlFormatterMain.process("<select id=\"q6\">\n  select a.id\n  <isNotNull property=\"w\" prepend=\",\">a.nm</isNotNull>\n  from cust a\n  where 1=1\n"
+                + "  <isNotNull property=\"dt\" prepend=\"and\"><![CDATA[ a.reg_dt <= #dt# ]]></isNotNull>\n</select>", cspec, null, false);
+        check("CDATA+명세 문맥 정렬", rep.verified && rep.formatted.contains("    SELECT A.ID  -- 아이디\n         <isNotNull property=\"w\" prepend=\",\">\n             A.NM  -- 이름\n")
+                && rep.formatted.contains("           <![CDATA[ A.REG_DT <= #dt# ]]>  -- 등록일\n"));
+        rep = SqlFormatterMain.process("<select id=\"o1\">\n  select a.id from cust a where a.st = 'Y' and <![CDATA[ a.reg_dt <= #dt# ]]> and a.nm = #nm#\n</select>", cspec, null, false);
+        check("한 줄 CDATA+명세 문맥 정렬", rep.verified && rep.formatted.contains("       AND <![CDATA[ A.REG_DT <= #dt# ]]>  -- 등록일\n       AND A.NM     = #nm#   -- 이름\n"));
+
         System.out.println("MainTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

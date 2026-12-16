@@ -199,3 +199,15 @@
 - Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요? (푸시까지 하면 🧑‍💻 개발 담당이 origin 에 올려요)
   A 👤: 커밋 + 푸시
 - 결과: 커밋 + 푸시
+
+## 2026-12-17 기능 점검 1~4번 수정 (프로젝트 스레드 "기능 오류와 이상한 동작 정리")
+- 점검 보고: `/mnt/project-files/reviews/functional-issues-2026-12-16.md` (새 문제 16건)
+  A 👤: 1,2,3,4 수정하고 before after를 보여줘. 예시들며
+- 🧑‍💻 개발: 구현·검증 완료. `bash build.sh` 10종 통과(MainTest 28→36, 나머지 기대값 변경 없음), `javac --release 8` 컴파일 확인
+  - 1 SqlTokenizer `upperKeepBinds`: 식별자에 붙은 `$param$` 은 대소문자 원문 유지, `addBindOrWord`: `$tbl$_hist` 를 한 식별자로(사이 공백 방지)
+  - 2 SqlTokenizer `readBraceBind`·`braceClose`: `#{x}`·`${x}`(같은 줄 닫는 `}` 까지)를 바인드 변수로 원문 유지, 닫힘 없으면 오류
+  - 3 SqlLineage: 최종 `SELECT X.*` 한 항목이면 `X.컬럼` 으로 축약, 그래도 못 만들면 `executableWhole` — `(...)` 발췌 대신 실행 가능한 문장 전체 + 이유 한 줄
+  - 4 IbatisFormatter `cdataCloseBeforeAnno`: 명세 설명이 CDATA 닫는 표식 앞에 붙지 않게 옮김 → 문장 전체 정렬 유지
+- Q 🧑‍💻 개발 → 👤: *확인 ③* 커밋할까요?
+  A 👤: 커밋 + 푸시
+- 결과: 커밋 + 푸시
