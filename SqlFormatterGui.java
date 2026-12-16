@@ -62,7 +62,7 @@ public class SqlFormatterGui extends JFrame {
             return p instanceof javax.swing.JViewport && getUI().getPreferredSize(this).width < p.getWidth();
         }
     };
-    private final JTextArea logArea = new JTextArea();   // 로그(입력 유형·오류·경고·검증 상태·추적)
+    private final JTextPane logArea = new InfoText.Pane();   // 로그(입력 유형·오류·경고·검증 상태·추적)
     private final JTextPane output = new JTextPane() {    // 포매팅 결과(정렬된 쿼리)
         public boolean getScrollableTracksViewportWidth() {
             // 내용이 창보다 좁으면 창 너비에 맞춰 흰 바탕을 끝까지 채우고, 넓으면 가로 스크롤
@@ -72,7 +72,7 @@ public class SqlFormatterGui extends JFrame {
     };
     private final JTextField traceField = new JTextField();
     // 구조·조인 분석 (로그 옆 탭). 줄을 더블클릭하면 결과 창의 해당 행으로 이동한다.
-    private final JTextArea analysisArea = new JTextArea();
+    private final JTextPane analysisArea = new InfoText.Pane();
     private final JTabbedPane logTabs = new JTabbedPane();
     /** 명세에 스키마가 있으면 테이블명 앞에 스키마를 붙여 정렬 */
     /** 절 키워드(SELECT/FROM/WHERE/JOIN) 왼쪽 정렬. 끄면 키워드 끝을 맞추는 오른쪽 정렬 */
@@ -126,7 +126,6 @@ public class SqlFormatterGui extends JFrame {
         output.setFont(mono);
         logArea.setEditable(false);
         output.setEditable(false);
-        logArea.setTabSize(4);
         input.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         logArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         output.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
@@ -320,7 +319,7 @@ public class SqlFormatterGui extends JFrame {
 
     private void setAnalysis(SqlAnalyzer.Result a) {
         analysisLines = a == null ? new ArrayList<SqlAnalyzer.Line>() : a.lines;
-        analysisArea.setText(a == null ? "" : a.toText());
+        InfoText.show(analysisArea, a == null ? "" : a.toText());
         analysisArea.getHighlighter().removeAllHighlights();
         if (a != null) {
             // 위험 줄은 주황색으로 칠한다
@@ -351,7 +350,18 @@ public class SqlFormatterGui extends JFrame {
         skeletonTree.setFont(mono);
         skeletonTree.setRowHeight(0);
         skeletonTree.setToolTipText("\ub9c8\ub514\ub97c \ub354\ube14\ud074\ub9ad\ud558\uba74 \ud3ec\ub9e4\ud305 \uacb0\uacfc\uc758 \ud574\ub2f9 \uc704\uce58\ub85c \uc774\ub3d9\ud569\ub2c8\ub2e4. \uc870\uac74 \ubaa9\ub85d\uc740 \uc811\ud600 \uc788\uc2b5\ub2c8\ub2e4.");
-        javax.swing.tree.DefaultTreeCellRenderer r = new javax.swing.tree.DefaultTreeCellRenderer();
+        javax.swing.tree.DefaultTreeCellRenderer r = new javax.swing.tree.DefaultTreeCellRenderer() {
+            public java.awt.Component getTreeCellRendererComponent(javax.swing.JTree tree, Object value, boolean sel,
+                    boolean expanded, boolean leaf, int row, boolean hasFocus) {
+                super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
+                Object u = value instanceof javax.swing.tree.DefaultMutableTreeNode
+                        ? ((javax.swing.tree.DefaultMutableTreeNode) value).getUserObject() : null;
+                if (u instanceof SqlAnalyzer.Node && !sel) {
+                    setText(InfoText.html(((SqlAnalyzer.Node) u).text));
+                }
+                return this;
+            }
+        };
         r.setLeafIcon(null);
         r.setOpenIcon(null);
         r.setClosedIcon(null);
@@ -463,15 +473,11 @@ public class SqlFormatterGui extends JFrame {
 
     /** 분석 창에서 더블클릭한 줄의 행 번호로 결과 창 커서를 옮기고 그 줄을 칠한다 */
     private void jumpFromAnalysis() {
-        try {
-            int row = analysisArea.getLineOfOffset(analysisArea.getCaretPosition());
-            if (row < 0 || row >= analysisLines.size()) {
-                return;
-            }
-            jumpToLine(analysisLines.get(row).line);
-        } catch (javax.swing.text.BadLocationException ignore) {
-            // 이동 실패는 무시
+        int row = analysisArea.getDocument().getDefaultRootElement().getElementIndex(analysisArea.getCaretPosition());
+        if (row < 0 || row >= analysisLines.size()) {
+            return;
         }
+        jumpToLine(analysisLines.get(row).line);
     }
 
     /** 결과 창의 target 행으로 커서를 옮기고 그 줄을 칠한다 */
@@ -603,6 +609,152 @@ public class SqlFormatterGui extends JFrame {
      * SQL 토큰 종류에 맞춰 글자 색을 입힌다(키워드·문자열·숫자·주석·바인드 변수·식별자 등).
      * 토크나이저는 닫히지 않은 따옴표 등 깨진 입력에서도 예외 없이 토큰을 돌려주므로 타이핑 중에도 안전하다.
      */
+    /**
+     * 로그·구조·조인 분석·쿼리 트리 글자 색.
+     * 줄마다 규칙(머리줄, SQL 키워드, 쿼리 종류, 건수·행 번호, 위험·오류, 문자열·설명)을 차례로 칠한다(뒤 규칙이 앞 규칙을 덮음).
+     */
+    static final class InfoText {
+        static final Color[] COLORS = {
+            new Color(20, 40, 120),   // 0 머리줄
+            new Color(0, 0, 200),     // 1 SQL 키워드
+            new Color(120, 30, 150),  // 2 쿼리 종류(메인 쿼리, 인라인 뷰, 서브쿼리)
+            new Color(125, 125, 125), // 3 보조 정보(건수, 행 번호, 선)
+            new Color(200, 90, 0),    // 4 위험·경고
+            new Color(200, 0, 0),     // 5 오류
+            new Color(0, 130, 0),     // 6 정상·통과
+            new Color(0, 130, 0),     // 7 문자열
+            new Color(40, 120, 90),   // 8 설명 주석
+            new Color(150, 90, 0),    // 9 iBatis 태그
+            new Color(160, 0, 160),   // 10 바인드 변수
+            new Color(0, 0, 0),       // 11 테이블명(굵게)
+        };
+        static final boolean[] BOLD = {true, true, true, false, true, true, true, false, false, true, false, true};
+        static final boolean[] ITALIC = {false, false, false, false, false, false, false, false, true, false, false, false};
+
+        private static final String[][] RULES = {
+            // {정규식, 색 번호, 그룹} 순서대로 칠하고 뒤 규칙이 덮는다
+            {"[\u2502\u251c\u2514\u2500\u2014\u00b7\u2192]", "3", "0"},
+            {"\\b(SELECT|FROM|WHERE|GROUP BY|ORDER BY|HAVING|CONNECT BY|START WITH|UNION ALL|UNION|MINUS|INTERSECT|"
+                    + "LEFT OUTER JOIN|RIGHT OUTER JOIN|FULL OUTER JOIN|LEFT JOIN|RIGHT JOIN|FULL JOIN|INNER JOIN|CROSS JOIN|JOIN|ON|"
+                    + "INSERT|UPDATE|DELETE|MERGE|USING|SET|WITH|AND|OR|IN|EXISTS|NOT EXISTS|NOT IN)\\b", "1", "0"},
+            {"(\uba54\uc778 \ucffc\ub9ac|\uc778\ub77c\uc778 \ubdf0|\uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac|[A-Z]* ?\uc11c\ube0c\ucffc\ub9ac|"
+                    + "\uac08\ub798 \\d+|\uae30\uc900)", "2", "0"},
+            {"\\(\\d+\ud589\\)|\\(\\d+\uac1c\\)|\uc678 \\d+\uac1c|\uc870\uac74 \\d+(\uac1c)?|FROM \\d+|\\(\ud589 \ubc88\ud638[^)]*\\)", "3", "0"},
+            {"'[^']*'", "7", "0"},
+            {"#[A-Za-z0-9_.\\[\\]]+#|\\$[A-Za-z0-9_.]+\\$|:[A-Za-z_][A-Za-z0-9_]*", "10", "0"},
+            {"--.*$|/\\*.*?\\*/", "8", "0"},
+            {"<[/!?]?[A-Za-z_][^<>]*>", "9", "0"},
+            {"\\[[^\\]]*(\ucffc\ub9ac|\ubdf0)[^\\]]*\\]", "2", "0"},
+            {"^[^\\s\\-\\[\u25b2\u25a0(\u2192\u203b][^:]{0,30}:|^\\[[^\\]]+\\]$|^\u25a0 [^(\u2014]*", "0", "0"},
+            {"\uc624\ub958 \uc5c6\uc74c|\ud1b5\uacfc", "6", "0"},
+            {"\u25b2.*$|\\[\uacbd\uace0\\].*$", "4", "0"},
+            {"\\[\uc624\ub958\\].*$|\uc624\ub958 \\d+\uac74", "5", "0"},
+        };
+        private static final java.util.regex.Pattern[] PATS = new java.util.regex.Pattern[RULES.length];
+
+        static {
+            for (int i = 0; i < RULES.length; i++) {
+                PATS[i] = java.util.regex.Pattern.compile(RULES[i][0]);
+            }
+        }
+
+        private InfoText() {
+        }
+
+        /** 줄 글자마다 색 번호(-1 = 기본) */
+        static int[] colors(String line) {
+            int[] c = new int[line.length()];
+            java.util.Arrays.fill(c, -1);
+            for (int i = 0; i < PATS.length; i++) {
+                int color = Integer.parseInt(RULES[i][1]);
+                java.util.regex.Matcher m = PATS[i].matcher(line);
+                while (m.find()) {
+                    for (int k = m.start(); k < m.end(); k++) {
+                        c[k] = color;
+                    }
+                }
+            }
+            return c;
+        }
+
+        /** 쿼리 트리 마디용 HTML */
+        static String html(String text) {
+            int[] c = colors(text);
+            StringBuilder sb = new StringBuilder("<html><nobr>");
+            int i = 0;
+            while (i < text.length()) {
+                int j = i;
+                while (j < text.length() && c[j] == c[i]) {
+                    j++;
+                }
+                String part = text.substring(i, j).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace(" ", "&nbsp;");
+                if (c[i] < 0) {
+                    sb.append(part);
+                } else {
+                    Color col = COLORS[c[i]];
+                    sb.append("<font color='#").append(String.format("%02x%02x%02x", col.getRed(), col.getGreen(), col.getBlue())).append("'>");
+                    if (BOLD[c[i]]) {
+                        sb.append("<b>");
+                    }
+                    if (ITALIC[c[i]]) {
+                        sb.append("<i>");
+                    }
+                    sb.append(part);
+                    if (ITALIC[c[i]]) {
+                        sb.append("</i>");
+                    }
+                    if (BOLD[c[i]]) {
+                        sb.append("</b>");
+                    }
+                    sb.append("</font>");
+                }
+                i = j;
+            }
+            return sb.append("</nobr></html>").toString();
+        }
+
+        /** 글을 넣고 줄마다 색을 칠한다 */
+        static void show(JTextPane pane, String text) {
+            pane.setText(text);
+            StyledDocument doc = pane.getStyledDocument();
+            SimpleAttributeSet[] at = new SimpleAttributeSet[COLORS.length];
+            for (int i = 0; i < COLORS.length; i++) {
+                at[i] = new SimpleAttributeSet();
+                StyleConstants.setForeground(at[i], COLORS[i]);
+                StyleConstants.setBold(at[i], BOLD[i]);
+                StyleConstants.setItalic(at[i], ITALIC[i]);
+            }
+            int off = 0;
+            for (String line : text.split("\n", -1)) {
+                int[] c = colors(line);
+                int i = 0;
+                while (i < line.length()) {
+                    int j = i;
+                    while (j < line.length() && c[j] == c[i]) {
+                        j++;
+                    }
+                    if (c[i] >= 0) {
+                        doc.setCharacterAttributes(off + i, j - i, at[c[i]], false);
+                    }
+                    i = j;
+                }
+                off += line.length() + 1;
+            }
+            pane.setCaretPosition(0);
+        }
+
+        /** 줄을 접지 않는(가로 스크롤) 읽기 전용 글 창 */
+        static final class Pane extends JTextPane {
+            Pane() {
+                setEditable(false);
+            }
+
+            public boolean getScrollableTracksViewportWidth() {
+                return getParent() == null || getUI().getPreferredSize(this).width <= getParent().getSize().width;
+            }
+        }
+    }
+
     static final class SqlSyntax {
         private static final SimpleAttributeSet DEF = attr(new Color(30, 30, 30), false, false);
         private static final SimpleAttributeSet KEYWORD = attr(new Color(0, 0, 200), true, false);
@@ -726,7 +878,7 @@ public class SqlFormatterGui extends JFrame {
             for (String t : rep.traces) {
                 logText.append("\n[\uCEEC\uB7FC \uCD94\uC801 \uACB0\uACFC]\n").append(t);
             }
-            logArea.setText(logText.toString());
+            InfoText.show(logArea, logText.toString());
             logArea.setCaretPosition(0);
             setAnalysis(rep.hasErrors ? null : rep.analysis);
             setSkeleton(rep.hasErrors ? null : rep.analysis);
