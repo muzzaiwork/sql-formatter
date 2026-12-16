@@ -73,6 +73,8 @@ public class SqlFormatterGui extends JFrame {
     private final JTextField traceField = new JTextField();
     // 구조·조인 분석 (로그 옆 탭). 줄을 더블클릭하면 결과 창의 해당 행으로 이동한다.
     private final JTextPane analysisArea = new InfoText.Pane();
+    /** 컬럼 추적 탭: 추적한 컬럼에 영향을 주는 부분만 남긴 축약 쿼리 */
+    private final JTextPane traceArea = new InfoText.Pane();
     private final JTabbedPane logTabs = new JTabbedPane();
     /** 명세에 스키마가 있으면 테이블명 앞에 스키마를 붙여 정렬 */
     /** 절 키워드(SELECT/FROM/WHERE/JOIN) 왼쪽 정렬. 끄면 키워드 끝을 맞추는 오른쪽 정렬 */
@@ -139,6 +141,10 @@ public class SqlFormatterGui extends JFrame {
         logTabs.addTab("\uB85C\uADF8", logPanel);
         logTabs.addTab(ANALYSIS_TAB, anaPanel);
         logTabs.addTab("\ucffc\ub9ac \ud2b8\ub9ac", buildSkeletonPanel(mono));
+        traceArea.setFont(mono);
+        traceArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        logTabs.addTab(TRACE_TAB, titled("\uceec\ub7fc \ucd94\uc801 \ucd95\uc57d \ucffc\ub9ac (\ucd94\uc801 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac)", traceArea, true));
+        setTraceExtracts(null);
         JPanel resPanel = titled("\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)", output, true);
 
         JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
@@ -246,6 +252,7 @@ public class SqlFormatterGui extends JFrame {
                 input.setText("");
                 logArea.setText("");
                 setAnalysis(null);
+                setTraceExtracts(null);
                 output.setText("");
                 input.getHighlighter().removeAllHighlights();
                 output.getHighlighter().removeAllHighlights();
@@ -312,6 +319,38 @@ public class SqlFormatterGui extends JFrame {
             specEditor.save(SpecEditor.storeFile());
         } catch (Exception ignore) {
             // 저장 실패는 조용히 넘어간다(다음 실행에 이전 내용 유지)
+        }
+    }
+
+    private static final String TRACE_TAB = "\uceec\ub7fc \ucd94\uc801";
+
+    /** 컬럼 추적 탭 채우기. 축약 쿼리가 있으면 그 탭을 앞으로 */
+    private void setTraceExtracts(List<String> extracts) {
+        int idx = logTabs.indexOfTab(TRACE_TAB);
+        for (int i = 0; i < logTabs.getTabCount(); i++) {
+            if (logTabs.getTitleAt(i).startsWith(TRACE_TAB)) {
+                idx = i;
+            }
+        }
+        if (extracts == null || extracts.isEmpty()) {
+            traceArea.setText("-- \uc704 '\ucd94\uc801 \uceec\ub7fc' \uce78\uc5d0 \uceec\ub7fc\uba85(\uc5ec\ub7ec \uac1c\uba74 \uc27c\ud45c)\uc744 \ub123\uace0 \ubcc0\ud658\ud558\uba74, \uadf8 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac\uac00 \uc5ec\uae30\uc5d0 \ub098\uc635\ub2c8\ub2e4.\n-- \ucd94\uc801 \uacbd\ub85c\u00b7\uc6d0\ucc9c\u00b7\uac00\uacf5 \ub85c\uc9c1 \uc124\uba85\uc740 '\ub85c\uadf8' \ud0ed\uc5d0 \ub098\uc635\ub2c8\ub2e4.\n");
+            SqlSyntax.recolor(traceArea);
+            if (idx >= 0) {
+                logTabs.setTitleAt(idx, TRACE_TAB);
+            }
+            return;
+        }
+        StringBuilder rb = new StringBuilder(
+                "-- [\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac] \uceec\ub7fc\ub9c8\ub2e4 \uadf8 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac\uc785\ub2c8\ub2e4. \uc804\uccb4 \ucffc\ub9ac\ub294 \uc704 \uacb0\uacfc \ucc3d\uc5d0 \uadf8\ub300\ub85c \uc788\uc2b5\ub2c8\ub2e4.\n\n");
+        for (String ex : extracts) {
+            rb.append(ex).append('\n');
+        }
+        traceArea.setText(rb.toString());
+        SqlSyntax.recolor(traceArea);
+        traceArea.setCaretPosition(0);
+        if (idx >= 0) {
+            logTabs.setTitleAt(idx, TRACE_TAB + " (" + extracts.size() + ")");
+            logTabs.setSelectedIndex(idx);
         }
     }
 
@@ -488,7 +527,7 @@ public class SqlFormatterGui extends JFrame {
                 return;
             }
             if (!outputIsFormatted) {
-                status.setText("\uACB0\uACFC \uCC3D\uC774 \uC804\uCCB4 \uC815\uB82C \uACB0\uACFC\uB97C \uBCF4\uC5EC \uC8FC\uB294 \uC911\uC774 \uC544\uB2C8\uB77C \uC774\uB3D9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4(\uCD94\uC801 \uCEEC\uB7FC\uC744 \uBE44\uC6B0\uACE0 \uBCC0\uD658).");
+                status.setText("\uacb0\uacfc \ucc3d\uc774 \uc815\ub82c \uacb0\uacfc\uac00 \uc544\ub2c8\ub77c \uc6d0\ubb38\uc744 \ubcf4\uc5ec \uc8fc\ub294 \uc911\uc774\ub77c \uc774\ub3d9\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4(\ub85c\uadf8 \uacbd\uace0 \ucc38\uace0).");
                 return;
             }
             javax.swing.text.Element root = output.getDocument().getDefaultRootElement();
@@ -853,6 +892,7 @@ public class SqlFormatterGui extends JFrame {
         if (sql.trim().isEmpty()) {
             logArea.setText("");
             setAnalysis(null);
+            setTraceExtracts(null);
             output.setText("");
             output.getHighlighter().removeAllHighlights();
             input.getHighlighter().removeAllHighlights();
@@ -876,13 +916,19 @@ public class SqlFormatterGui extends JFrame {
             // 로그 창: 입력 유형·오류·경고·검증 상태 + 컬럼 추적 결과
             StringBuilder logText = new StringBuilder(rep.log == null ? "" : rep.log);
             for (String t : rep.traces) {
+                // 축약 쿼리 본문은 '컬럼 추적' 탭에 따로 보여 주므로 로그에서는 뺀다
+                int cut = t.indexOf("\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucffc\ub9ac(\ucd95\uc57d):");
+                if (cut >= 0 && !rep.traceExtracts.isEmpty()) {
+                    t = t.substring(0, cut) + "\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucffc\ub9ac(\ucd95\uc57d): \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.\n";
+                }
                 logText.append("\n[\uCEEC\uB7FC \uCD94\uC801 \uACB0\uACFC]\n").append(t);
             }
             InfoText.show(logArea, logText.toString());
             logArea.setCaretPosition(0);
             setAnalysis(rep.hasErrors ? null : rep.analysis);
             setSkeleton(rep.hasErrors ? null : rep.analysis);
-            outputIsFormatted = !rep.hasErrors && rep.verified && rep.traceExtracts.isEmpty();
+            outputIsFormatted = !rep.hasErrors && rep.verified;
+            setTraceExtracts(rep.hasErrors ? null : rep.traceExtracts);
 
             // 결과 창: 성공 시 정렬된 쿼리, 오류 시 원본 쿼리를 보여주고 오류 부분을 빨간색으로 칠한다.
             if (rep.hasErrors) {
@@ -902,24 +948,14 @@ public class SqlFormatterGui extends JFrame {
                 SqlSyntax.recolor(output);
                 output.setCaretPosition(0);
                 status.setText("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).");
-            } else if (!rep.traceExtracts.isEmpty()) {
-                // 추적 컬럼이 있으면 결과 창에는 '영향 요소만 남긴 축약 쿼리'를 보여준다.
-                // (전체 쿼리는 추적 컬럼을 비우면 다시 나온다. 전체 정렬·검증은 로그 창에 그대로 있다.)
-                StringBuilder rb = new StringBuilder(
-                        "-- [\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac] \uceec\ub7fc\ub9c8\ub2e4 \uadf8 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac\uc785\ub2c8\ub2e4.\n"
-                        + "-- \uc804\uccb4 \ucffc\ub9ac\ub97c \ubcf4\ub824\uba74 \ucd94\uc801 \uceec\ub7fc\uc744 \ube44\uc6b0\uace0 \ub2e4\uc2dc \ubcc0\ud658\ud558\uc138\uc694.\n\n");
-                for (String ex : rep.traceExtracts) {
-                    rb.append(ex).append('\n');
-                }
-                output.setText(rb.toString());
-                SqlSyntax.recolor(output);
-                output.setCaretPosition(0);
-                status.setText("\uCD95\uC57D \uCFFC\uB9AC \uD45C\uC2DC \uC911 (\uCD94\uC801 \uCEEC\uB7FC \uC9C0\uC815). \uC804\uCCB4 \uCFFC\uB9AC\uB294 \uCD94\uC801 \uCEEC\uB7FC\uC744 \uBE44\uC6B0\uACE0 \uBCC0\uD658\uD558\uC138\uC694.");
             } else {
                 output.setText(rep.formatted);
                 SqlSyntax.recolor(output);
                 output.setCaretPosition(0);
                 status.setText("\uBCC0\uD658 \uC644\uB8CC (\uC720\uD615: " + (rep.ibatis ? "iBatis" : "Oracle SQL") + ", \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC).");
+                if (!rep.traceExtracts.isEmpty()) {
+                    status.setText(status.getText() + " \ucd95\uc57d \ucffc\ub9ac\ub294 \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.");
+                }
             }
         } catch (Throwable ex) {
             logArea.setText("\uBCC0\uD658 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4: " + ex);
