@@ -40,7 +40,12 @@ public class SqlFormatter {
         public int funcNestBreak = 3;
         public TableSpec spec;                 // 있으면 테이블/컬럼 옆에 -- 설명 주석
         public boolean abbreviateInlineViews;  // 컬럼 추적 발췌용: FROM 의 인라인 뷰를 (...) 로 줄임
+        /** 절 키워드 왼쪽 정렬: SELECT/FROM/WHERE/JOIN 을 왼쪽 끝에 두고 내용은 같은 열(b+7)에서 시작 */
+        public boolean leftKeywords = defaultLeftKeywords;
     }
+
+    /** 새 Options 의 leftKeywords 기본값 (GUI 체크박스·CLI -left 가 바꾼다) */
+    public static volatile boolean defaultLeftKeywords = false;
 
     public static class Result {
         public String output;                  // 최종 출력 (검증 실패 시 원본)
@@ -908,7 +913,7 @@ public class SqlFormatter {
         writeToken(o, blk.selectTok, false);
         writeToken(o, blk.hint, true);
         writeTokens(o, blk.quantifier, true);
-        o.sp();
+        kwGap(o, b);
         o.ensure();
         int itemCol = b + 7;
         List<SqlParser.Item> items = blk.items;
@@ -972,12 +977,21 @@ public class SqlFormatter {
     }
 
     /** 절 키워드를 b+6 에서 끝나게 배치할 시작 열 */
-    private static int kwCol(int b, SqlParser.Clause c) {
-        if (c.keywords.isEmpty()) {
+    private int kwCol(int b, SqlParser.Clause c) {
+        if (c.keywords.isEmpty() || opt.leftKeywords) {
             return b;
         }
         int len = c.keywords.get(0).text.length();
         return Math.max(b, b + 6 - len);
+    }
+
+    /** 키워드 뒤 한 칸. 왼쪽 정렬이면 내용이 b+7 에서 시작하도록 채운다 (FROM   TB_A) */
+    private void kwGap(Out o, int b) {
+        if (opt.leftKeywords && o.col < b + 7 && !o.needNl) {
+            o.padTo(b + 7);
+        } else {
+            o.sp();
+        }
     }
 
     private void renderClauses(Out o, SqlParser.SelectBlock blk, int b, boolean afterSomething) {
@@ -1003,7 +1017,7 @@ public class SqlFormatter {
                 case START_WITH:
                 case CONNECT_BY:
                     writeTokens(o, c.keywords, false);
-                    o.sp();
+                    kwGap(o, b);
                     renderCondition(o, c.cond, b + 6, -1);
                     break;
                 case COND_FRAGMENT:
@@ -1015,14 +1029,14 @@ public class SqlFormatter {
                     break;
                 case SET:
                     writeTokens(o, c.keywords, false);
-                    o.sp();
+                    kwGap(o, b);
                     renderList(o, c.items, b + 5, b, true);
                     break;
                 case GROUP_BY:
                 case ORDER_BY:
                 case INTO:
                     writeTokens(o, c.keywords, false);
-                    o.sp();
+                    kwGap(o, b);
                     renderList(o, c.items, b + 5, b, false);
                     break;
                 default:
@@ -1075,7 +1089,7 @@ public class SqlFormatter {
 
     private void renderFrom(Out o, SqlParser.Clause c, int b) {
         writeTokens(o, c.keywords, false);
-        o.sp();
+        kwGap(o, b);
         for (int i = 0; i < c.from.size(); i++) {
             SqlParser.FromItem fi = c.from.get(i);
             if (i > 0) {
@@ -1084,9 +1098,9 @@ public class SqlFormatter {
                     writeToken(o, fi.comma, false);
                     o.sp();
                 } else {
-                    o.nl(b + 2);
+                    o.nl(opt.leftKeywords ? b : b + 2);
                     writeTokens(o, fi.joinWords, false);
-                    o.sp();
+                    kwGap(o, b);
                 }
             }
             o.ensure();

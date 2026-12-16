@@ -75,6 +75,8 @@ public class SqlFormatterGui extends JFrame {
     private final JTextArea analysisArea = new JTextArea();
     private final JTabbedPane logTabs = new JTabbedPane();
     /** 명세에 스키마가 있으면 테이블명 앞에 스키마를 붙여 정렬 */
+    /** 절 키워드(SELECT/FROM/WHERE/JOIN) 왼쪽 정렬. 끄면 키워드 끝을 맞추는 오른쪽 정렬 */
+    private final javax.swing.JCheckBox leftCk = new javax.swing.JCheckBox("\ud0a4\uc6cc\ub4dc \uc67c\ucabd \uc815\ub82c", true);
     private final javax.swing.JCheckBox schemaCk = new javax.swing.JCheckBox("\uD14C\uC774\uBE14\uBA85\uC5D0 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30(\uBA85\uC138 \uAE30\uC900)", true);
     private List<SqlAnalyzer.Line> analysisLines = new ArrayList<SqlAnalyzer.Line>();
     /** 결과 창이 전체 정렬 결과를 보여 주는 중인지 (축약 쿼리·원문일 때는 행 이동을 하지 않는다) */
@@ -273,6 +275,8 @@ public class SqlFormatterGui extends JFrame {
         row2.add(specBtn);
         schemaCk.setToolTipText("\uBA85\uC138\uC5D0 \uC2A4\uD0A4\uB9C8\uAC00 \uC788\uB294 \uD14C\uC774\uBE14\uC740 FROM/JOIN/INTO/UPDATE \uC758 \uD14C\uC774\uBE14\uBA85 \uC55E\uC5D0 \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC5EC \uC815\uB82C\uD569\uB2C8\uB2E4.");
         row2.add(schemaCk);
+        leftCk.setToolTipText("SELECT/FROM/WHERE/JOIN \uc744 \uc67c\ucabd \ub05d\uc5d0 \ub9de\ucda5\ub2c8\ub2e4. \ub044\uba74 \ud0a4\uc6cc\ub4dc \ub05d\uc744 \ub9de\ucd94\ub294 \uc624\ub978\ucabd \uc815\ub82c(  FROM /  WHERE)\ub85c \ubc14\uafc9\ub2c8\ub2e4.");
+        row2.add(leftCk);
         p.add(row2);
         return p;
     }
@@ -578,6 +582,7 @@ public class SqlFormatterGui extends JFrame {
                     traces.add(c.trim());
                 }
             }
+            SqlFormatter.defaultLeftKeywords = leftCk.isSelected();
             SqlFormatterMain.Report rep = SqlFormatterMain.process(sql, spec, traces, schemaCk.isSelected());
             output.getHighlighter().removeAllHighlights();
             highlightInput(sql, rep);

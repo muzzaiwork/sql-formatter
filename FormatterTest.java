@@ -156,6 +156,15 @@ public class FormatterTest {
                     && r1.output.equals(r2.output));
         }
 
+        // 키워드 왼쪽 정렬 옵션: SELECT/FROM/JOIN/WHERE 가 왼쪽 끝, 내용은 같은 열
+        SqlFormatter.Options lo = new SqlFormatter.Options();
+        lo.leftKeywords = true;
+        SqlFormatter.Result lr = new SqlFormatter(lo).format("select a.x, b.y from ta a join tb b on b.k = a.k where a.z = 1 and b.w = 2 order by a.x");
+        check("\ud0a4\uc6cc\ub4dc \uc67c\ucabd \uc815\ub82c", lr.verified && lr.output.equals("SELECT A.X\n     , B.Y\nFROM   TA A\nJOIN   TB B\n    ON B.K = A.K\nWHERE  A.Z = 1\n   AND B.W = 2\nORDER BY A.X"));
+        if (!lr.verified || !lr.output.startsWith("SELECT A.X\n     , B.Y\nFROM")) {
+            System.out.println(lr.output);
+        }
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

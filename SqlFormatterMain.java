@@ -437,7 +437,7 @@ public class SqlFormatterMain {
         } else if (!rep.verified) {
             log.append("\u2192 \uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4.\n");
         } else {
-            log.append("\u2192 \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC (\uACF5\uBC31\u00B7\uC904\uBC14\uAEC8\uC744 \uBE80 \uD1A0\uD070\uC774 \uC6D0\uBCF8\uACFC \uAC19\uC2B5\uB2C8\uB2E4).\n");
+            log.append("\u2192 \uB3D9\uC77C\uC131 \uAC80\uC99D \uD1B5\uACFC (\uACF5\uBC31\u00B7\uC904\uBC14\uAFC8\uC744 \uBE80 \uD1A0\uD070\uC774 \uC6D0\uBCF8\uACFC \uAC19\uC2B5\uB2C8\uB2E4).\n");
         }
         rep.log = log.toString();
 
@@ -518,6 +518,8 @@ public class SqlFormatterMain {
             String a = args[i];
             if (a.equals("-analyze")) {
                 analyze = true;
+            } else if (a.equals("-left")) {
+                SqlFormatter.defaultLeftKeywords = true;
             } else if (a.equals("-schema")) {
                 schema = true;
             } else if (a.equals("-spec") && i + 1 < args.length) {
@@ -560,8 +562,9 @@ public class SqlFormatterMain {
     }
 
     private static void usage() {
-        System.out.println("\uC0AC\uC6A9\uBC95: java SqlFormatterMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-analyze] [-schema] [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
+        System.out.println("\uC0AC\uC6A9\uBC95: java SqlFormatterMain [-spec \uBA85\uC138.csv] [-trace \uCEEC\uB7FC\uBA85]... [-analyze] [-schema] [-left] [-encoding UTF-8] [-o \uACB0\uACFC\uD30C\uC77C] [SQL\uD30C\uC77C]");
         System.out.println("  -analyze : \uAD6C\uC870 \uAC1C\uC694\u00B7\uC870\uC778 \uC694\uC57D\u00B7\uC870\uC778 \uC704\uD5D8\uC744 \uB4A4\uC5D0 \uBD99\uC785\uB2C8\uB2E4.");
+        System.out.println("  -left    : SELECT/FROM/WHERE/JOIN \ud0a4\uc6cc\ub4dc\ub97c \uc67c\ucabd \ub05d\uc5d0 \ub9de\ucda5\ub2c8\ub2e4(\uae30\ubcf8\uc740 \ud0a4\uc6cc\ub4dc \ub05d\uc744 \ub9de\ucd94\ub294 \uc624\ub978\ucabd \uc815\ub82c).");
         System.out.println("  -schema  : \uBA85\uC138\uC5D0 SCHEMA.TABLE \uB85C \uC801\uD78C \uD14C\uC774\uBE14\uC740 \uCFFC\uB9AC\uC758 \uD14C\uC774\uBE14\uBA85 \uC55E\uC5D0 \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC785\uB2C8\uB2E4.");
         System.out.println("  SQL \uD30C\uC77C\uC744 \uC8FC\uC9C0 \uC54A\uC73C\uBA74 \uD45C\uC900 \uC785\uB825\uC5D0\uC11C \uC77D\uC2B5\uB2C8\uB2E4.");
         System.out.println("  \uBA85\uC138 \uD615\uC2DD: \uD14C\uC774\uBE14,\uCEEC\uB7FC,\uC124\uBA85 (CSV/TSV/\uACF5\uBC31). \uD14C\uC774\uBE14 \uC124\uBA85\uC740 \uCEEC\uB7FC\uC744 \uBE44\uC6C1\uB2C8\uB2E4: EMP,,\uC0AC\uC6D0");
