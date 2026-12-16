@@ -6,7 +6,7 @@ Oracle SQL / iBatis 포매터 (JDK 1.8 표준 API만, 폐쇄망용). 사용법�
 **기준 문서: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)** — 개발 환경·설계 방침·기능 요구사항·처리 순서·출력 형식. 모든 판단은 이 문서를 우선한다. 요구사항 자체를 바꾸는 제안은 사람(관찰자)만 승인할 수 있다.
 
 ## 빌드·테스트
-- 전체: `./build.sh` (컴파일 + 테스트 10종: Tokenizer·Parser·Formatter·Lineage·Ibatis·Main·SpecEditor·Analyzer·Fuzz·Stress)
+- 전체: `bash build.sh` (컴파일 + 테스트 10종: Tokenizer·Parser·Formatter·Lineage·Ibatis·Main·SpecEditor·Analyzer·Fuzz·Stress)
 - CLI: `java -Dfile.encoding=UTF-8 -cp classes SqlFormatterMain [옵션] [파일]` (옵션은 README 6장)
 - GUI 는 창을 띄우지 않는다. 화면 확인은 오프스크린 캡처 도구로 (준비 예정)
 - 테스트는 JUnit 없이 main 메서드로 입력·기대 결과 비교 (요구사항 설계 방침)
@@ -21,7 +21,7 @@ Oracle SQL / iBatis 포매터 (JDK 1.8 표준 API만, 폐쇄망용). 사용법�
 
 ## 절대 규칙
 1. **JDK 1.8**: Java 9+ API·문법 금지 (`var`, `List.of()`, `String.repeat()`, `Optional.isEmpty()` 등). 외부 라이브러리·네트워크 접속 금지. `javac` 로 바로 빌드.
-2. **커밋 조건**: `./build.sh` 전부 통과 + 관찰자의 확인 ③. **푸시 금지.**
+2. **커밋 조건**: `bash build.sh` 전부 통과 + 관찰자의 확인 ③. **푸시 금지.**
 3. 기존 정렬 결과가 바뀌는 변경은 반드시 **확인 ②**(바뀌기 전과 후 예시)를 거친다.
 4. 문자열 리터럴·주석 안의 내용은 절대 바꾸지 않는다. 포매팅 전후 토큰 동일성(요구사항 5)을 깨는 변경 금지.
 5. 실제 사내 쿼리·업무 데이터는 샘플에 넣지 않는다 (대화가 슬랙에 올라감). 샘플은 가상의 테이블·컬럼으로.
@@ -36,7 +36,7 @@ Oracle SQL / iBatis 포매터 (JDK 1.8 표준 API만, 폐쇄망용). 사용법�
 | 1. 점검 | 🏢 현업 → 🎨 UX | 위반·제안 보고 (항목 번호·재현 쿼리 포함) |
 | 2. 후보 정리 | 🧑‍💻 개발 | 후보 3~5개 (관련 요구사항·근거·영향 범위·난이도) → **확인 ① 무엇을 할지** |
 | 3. 설계 | 🧑‍💻 개발 | 바뀌기 전과 후 예시, 바뀌는 기존 결과 목록 → **확인 ② 이 모양이 맞는지** |
-| 4. 구현·검증 | 🧑‍💻 개발 | 코드 수정 + 회귀 테스트 추가 + `./build.sh` 전부 통과 |
+| 4. 구현·검증 | 🧑‍💻 개발 | 코드 수정 + 회귀 테스트 추가 + `bash build.sh` 전부 통과 |
 | 5. 결과 검토 | 🏢 현업 · 🎨 UX | 요구사항 충족·사용성 재확인 |
 | 6. 마무리 | 🧑‍💻 개발 | 변경 요약 → **확인 ③ 커밋할지** |
 
