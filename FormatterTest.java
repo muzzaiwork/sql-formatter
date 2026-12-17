@@ -364,6 +364,29 @@ public class FormatterTest {
         r = new SqlFormatter(so).format("merge into tb_cust c using (select o.cust_no from tb_order o) s on (c.cust_no = s.cust_no)"
                 + " when matched then update set c.cust_nm = 'x'");
         check("MERGE 별칭표 별칭", r.verified && r.output.startsWith("-- 테이블: C=고객, O=주문\n"));
+        // 같은 별칭이 서브쿼리에서 다른 테이블이면 서브쿼리 별칭표는 그 SELECT 위(여는 괄호 옆)에
+        TableSpec shop2 = TableSpec.fromString("TB_ORDER,,주문\nTB_ORDER,ORDER_NO,주문번호\nTB_ORDER_ITEM,,주문상품\n"
+                + "TB_ORDER_ITEM,ORDER_NO,주문번호\nTB_ORDER_ITEM,QTY,수량\nTB_CUST,,고객\nTB_CUST,CUST_NO,고객번호\n");
+        SqlFormatter.Options so2 = new SqlFormatter.Options();
+        so2.spec = shop2;
+        String subOut = "-- 테이블: O=주문\n"
+                + "SELECT O.ORDER_NO  -- 주문번호\n"
+                + "     , ( -- 테이블: O=주문상품\n"
+                + "        SELECT MAX(O.QTY)  -- 수량\n"
+                + "          FROM TB_ORDER_ITEM O  -- [테이블] 주문상품\n"
+                + "         WHERE O.ORDER_NO = :no) MAX_QTY  -- 주문번호\n"
+                + "  FROM TB_ORDER O  -- [테이블] 주문";
+        r = new SqlFormatter(so2).format("select o.order_no, (select max(o.qty) from tb_order_item o where o.order_no = :no) max_qty from tb_order o");
+        check("겹치는 별칭은 서브쿼리 위 별칭표", r.verified && r.output.equals(subOut));
+        if (!r.output.equals(subOut)) {
+            System.out.println("---- 기대:\n" + subOut + "\n---- 실제:\n" + r.output);
+        }
+        r = new SqlFormatter(so2).format(subOut);
+        check("서브쿼리 별칭표 다시 정렬해도 한 번", r.verified && r.output.indexOf("-- 테이블: O=주문상품") == r.output.lastIndexOf("-- 테이블: O=주문상품")
+                && r.output.startsWith("-- 테이블: O=주문\n") && r.output.contains("( -- 테이블: O=주문상품\n        SELECT MAX(O.QTY)"));
+        // UNION 갈래·WITH 처럼 괄호 안 서브쿼리가 아니면 맨 위 별칭표에 함께 적는다
+        r = new SqlFormatter(so2).format("select o.order_no from tb_order o union all select o.cust_no from tb_cust o");
+        check("UNION 갈래 겹치는 별칭은 맨 위에", r.verified && r.output.startsWith("-- 테이블: O=주문, O=고객\nSELECT"));
         // 한 줄이 maxWidth 를 넘으면 별칭표를 나눈다
         StringBuilder many = new StringBuilder("select 1 from ");
         for (int k = 0; k < 12; k++) {

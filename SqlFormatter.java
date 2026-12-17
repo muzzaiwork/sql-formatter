@@ -125,18 +125,9 @@ public class SqlFormatter {
                 o.blank(0);
             }
             int pos = o.sb.length();
-            headerTabs = new ArrayList<String>();
+            startHeaders(true);
             renderStatement(o, cur, 0);
-            List<String> hl = headerLines();
-            headerTabs = null;
-            if (!hl.isEmpty() && !startsWithHeader(o.sb.substring(pos), hl)) {
-                StringBuilder h = new StringBuilder();
-                for (String l : hl) {
-                    h.append(l).append('\n');
-                    o.annos.add(l);
-                }
-                o.insertAt(pos, h.toString());
-            }
+            applyHeaders(o, pos, 0);
         }
         String text = o.finish();
         String diff = verify(toks, text, o.annos);
@@ -225,20 +216,11 @@ public class SqlFormatter {
         String saveSrc = src;
         src = source;
         Out o = new Out(base);
-        headerTabs = header ? new ArrayList<String>() : null;
+        startHeaders(header);
         renderStatement(o, st, base);
-        List<String> hl = headerLines();
-        headerTabs = null;
+        applyHeaders(o, 0, base);
         src = saveSrc;
         String text = o.finish();
-        if (!hl.isEmpty() && !startsWithHeader(text, hl)) {
-            StringBuilder h = new StringBuilder();
-            for (String l : hl) {
-                h.append(l).append('\n').append(spaces(base));
-                o.annos.add(l);
-            }
-            text = h + text;
-        }
         if (annosOut != null) {
             annosOut.addAll(o.annos);
         }
@@ -298,6 +280,8 @@ public class SqlFormatter {
         String pendingAnno;   // 이 줄 끝에 붙일 명세 설명
         int pendingUnit;      // 그 설명의 열 맞춤 단위 (SELECT 목록, FROM 절, WHERE 절 ...)
         final List<String> annos = new ArrayList<String>();
+        /** SELECT 블록 번호 → 그 SELECT 가 이 버퍼에 쓰인 자리 {sb 위치, 열} (서브쿼리 별칭표 자리) */
+        final Map<Integer, int[]> selAt = new HashMap<Integer, int[]>();
 
         final int startCol;   // 첫 줄이 시작하는 열 (첫 줄 앞 공백은 호출한 쪽이 붙인다)
 
@@ -425,6 +409,11 @@ public class SqlFormatter {
             if (protect >= pos) {
                 protect += str.length();
             }
+            for (int[] v : selAt.values()) {
+                if (v[0] >= pos) {
+                    v[0] += str.length();
+                }
+            }
             if (markEnd >= pos) {
                 markEnd += str.length();
             }
@@ -521,6 +510,9 @@ public class SqlFormatter {
                 pendingUnit = s.pendingUnit;
             }
             annos.addAll(s.annos);
+            for (Map.Entry<Integer, int[]> e : s.selAt.entrySet()) {
+                selAt.put(e.getKey(), new int[]{base + e.getValue()[0], e.getValue()[1]});
+            }
         }
 
         /** 자리 표식(폭 0)을 뺀 화면 칸 수 */
@@ -1161,6 +1153,7 @@ public class SqlFormatter {
 
     private void renderBlock(Out o, SqlParser.SelectBlock blk, int b) {
         scopes.push(scopeOf(blk));
+        blockIds.push(++blockSeq);
         String saveTag = condTag;
         condTag = null; // ON 안 서브쿼리의 WHERE 는 조인 조건이 아니다
         if (blk.selectTok != null) {
@@ -1168,6 +1161,7 @@ public class SqlFormatter {
         }
         renderClauses(o, blk, b, blk.selectTok != null);
         condTag = saveTag;
+        blockIds.pop();
         scopes.pop();
     }
 
@@ -1225,6 +1219,11 @@ public class SqlFormatter {
                 o.lineHasComment = true;
                 o.nl(sc);
             }
+        }
+        // 괄호 바로 뒤 SELECT(서브쿼리·인라인 뷰)만 별칭표를 따로 달 수 있는 자리로 적어 둔다
+        if (headerEnts != null && !blockIds.isEmpty() && blk.selectTok.leadingComments == null && !o.needNl
+                && afterOpenParen(o.sb)) {
+            o.selAt.put(blockIds.peek(), new int[]{o.sb.length(), o.col});
         }
         writeToken(o, blk.selectTok, false);
         writeToken(o, blk.hint, true);
@@ -2245,8 +2244,147 @@ public class SqlFormatter {
     static final String HEADER_HEAD = "-- \uD14C\uC774\uBE14: ";
     /** 지금 그리는 조건의 설명 표기 (ON 조건이면 JOIN_TAG) */
     private String condTag;
-    /** 지금 그리는 문장의 별칭표 항목 ("O=주문"), 나온 차례 */
-    private List<String> headerTabs;
+    /** 지금 그리는 문장의 별칭표 항목 {별칭, 설명, 블록 번호, 깊이}, 나온 차례. null 이면 별칭표를 만들지 않는다 */
+    private List<String[]> headerEnts;
+    /** 지금 그리는 SELECT 블록 번호 (안쪽이 위) */
+    private final Deque<Integer> blockIds = new ArrayDeque<Integer>();
+    private int blockSeq;
+
+    private void startHeaders(boolean on) {
+        headerEnts = on ? new ArrayList<String[]>() : null;
+    }
+
+    /**
+     * 모은 별칭표 항목을 끼워 넣는다. 문장 맨 위(stmtPos)에 한 번 적되, 같은 별칭이 다른 테이블로 또 쓰이면
+     * 바깥(얕은) 쪽을 맨 위에 두고 안쪽 것은 그 블록(서브쿼리·인라인 뷰·UNION 갈래) SELECT 바로 위에 따로 적는다.
+     * stmtPos 는 문장이 시작하는 자리(그 줄의 base 열), base 는 문장 기준 열.
+     */
+    private void applyHeaders(Out o, int stmtPos, int base) {
+        List<String[]> ents = headerEnts;
+        headerEnts = null;
+        if (ents == null || ents.isEmpty()) {
+            o.selAt.clear();
+            return;
+        }
+        // 별칭마다 맨 위에 둘 설명: 따로 달 자리가 없는(괄호 안 서브쿼리가 아닌) 쪽, 그다음 얕은 깊이, 먼저 나온 것
+        Set<String> hostable = new HashSet<String>();
+        for (String[] e : ents) {
+            if (o.selAt.containsKey(Integer.valueOf(e[2]))) {
+                hostable.add(e[0] + "=" + e[1]);
+            }
+        }
+        Map<String, String[]> winner = new HashMap<String, String[]>();
+        for (String[] e : ents) {
+            String[] w = winner.get(e[0]);
+            boolean eh = hostable.contains(e[0] + "=" + e[1]);
+            boolean wh = w != null && hostable.contains(w[0] + "=" + w[1]);
+            if (w == null || (wh && !eh) || (wh == eh && Integer.parseInt(e[3]) < Integer.parseInt(w[3]))) {
+                winner.put(e[0], e);
+            }
+        }
+        List<String> top = new ArrayList<String>();
+        final Map<Integer, List<String>> local = new HashMap<Integer, List<String>>();
+        Set<String> placed = new HashSet<String>();
+        for (String[] e : ents) {
+            String entry = e[0] + "=" + e[1];
+            if (winner.get(e[0])[1].equals(e[1])) {
+                addOnce(top, entry);
+                continue;
+            }
+            Integer blk = Integer.valueOf(e[2]);
+            if (o.selAt.containsKey(blk)) {
+                List<String> l = local.get(blk);
+                if (l == null) {
+                    l = new ArrayList<String>();
+                    local.put(blk, l);
+                }
+                addOnce(l, entry);
+                placed.add(entry);
+            }
+        }
+        // 자리를 못 찾은 항목(재기 위해 미리 그린 블록 것만 있는 경우 등)은 맨 위에
+        for (String[] e : ents) {
+            String entry = e[0] + "=" + e[1];
+            if (!winner.get(e[0])[1].equals(e[1]) && !placed.contains(entry)) {
+                addOnce(top, entry);
+            }
+        }
+        // 뒤쪽 자리부터 끼워 넣어야 앞쪽 위치가 밀리지 않는다
+        List<int[]> spots = new ArrayList<int[]>();
+        for (Map.Entry<Integer, List<String>> le : local.entrySet()) {
+            int[] p = o.selAt.get(le.getKey());
+            spots.add(new int[]{p[0], p[1], le.getKey()});
+        }
+        o.selAt.clear();
+        java.util.Collections.sort(spots, new java.util.Comparator<int[]>() {
+            public int compare(int[] a, int[] b) {
+                return b[0] - a[0];
+            }
+        });
+        for (int[] sp : spots) {
+            List<String> lines = headerLines(local.get(sp[2]));
+            if (lines.isEmpty() || precededBy(o.sb, sp[0], lines.get(lines.size() - 1))) {
+                continue; // 다시 정렬한 경우: 이미 같은 별칭표가 SELECT 바로 위에 있다
+            }
+            // 여는 괄호 옆에 주석, SELECT 는 다음 줄 같은 열 (openSubquery 가 괄호 뒤 주석을 그리는 모양과 같게)
+            StringBuilder h = new StringBuilder();
+            for (String l : lines) {
+                h.append(h.length() == 0 && sp[0] > 0 && o.sb.charAt(sp[0] - 1) == '(' ? " " : "").append(l).append('\n').append(spaces(sp[1]));
+                o.annos.add(l);
+            }
+            o.insertAt(sp[0], h.toString());
+        }
+        List<String> hl = headerLines(top);
+        if (!hl.isEmpty() && !startsWithHeader(o.sb.substring(stmtPos), hl)) {
+            StringBuilder h = new StringBuilder();
+            for (String l : hl) {
+                h.append(l).append('\n').append(spaces(base));
+                o.annos.add(l);
+            }
+            o.insertAt(stmtPos, h.toString());
+        }
+    }
+
+    /** 버퍼 끝이 여는 괄호 바로 뒤이거나, 여는 괄호 옆에 주석을 단 다음 줄 첫머리인가 */
+    private static boolean afterOpenParen(StringBuilder sb) {
+        int n = sb.length();
+        if (n > 0 && sb.charAt(n - 1) == '(') {
+            return true;
+        }
+        int i = n - 1;
+        while (i >= 0 && sb.charAt(i) == ' ') {
+            i--;
+        }
+        if (i < 0 || sb.charAt(i) != '\n') {
+            return false;
+        }
+        int ls = sb.lastIndexOf("\n", i - 1) + 1;
+        return PAREN_COMMENT.matcher(sb.substring(ls, i)).find();
+    }
+
+    private static final java.util.regex.Pattern PAREN_COMMENT = java.util.regex.Pattern.compile("\\(\\s*--[^\\n]*$");
+
+    private static void addOnce(List<String> l, String s) {
+        if (!l.contains(s)) {
+            l.add(s);
+        }
+    }
+
+    /** pos 앞이 (같은 줄 공백만 지나) 바로 윗줄 끝의 line 주석이면 true */
+    private static boolean precededBy(CharSequence sb, int pos, String line) {
+        int i = pos - 1;
+        while (i >= 0 && sb.charAt(i) == ' ') {
+            i--;
+        }
+        if (i < 0 || sb.charAt(i) != '\n') {
+            return false;
+        }
+        String before = sb.subSequence(0, i).toString();
+        while (before.endsWith(" ")) {
+            before = before.substring(0, before.length() - 1);
+        }
+        return before.endsWith(line);
+    }
 
     /** 테이블 설명을 줄 끝에 예약하고 별칭표 항목에 더한다. label 은 별칭(없으면 테이블명) */
     private void tableAnn(Out o, String table, String label) {
@@ -2258,7 +2396,7 @@ public class SqlFormatter {
             return;
         }
         ann(o, TABLE_TAG + d);
-        if (headerTabs != null) {
+        if (headerEnts != null) {
             if (label == null) {
                 int dot = table.lastIndexOf('.');
                 label = dot >= 0 ? table.substring(dot + 1) : table;
@@ -2267,10 +2405,8 @@ public class SqlFormatter {
             if (Boolean.TRUE.equals(XML_ESCAPE_ANNO.get())) {
                 d = d.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
             }
-            String e = label + "=" + d;
-            if (!headerTabs.contains(e)) {
-                headerTabs.add(e);
-            }
+            headerEnts.add(new String[]{label, d, String.valueOf(blockIds.isEmpty() ? 0 : blockIds.peek().intValue()),
+                String.valueOf(blockIds.size())});
         }
     }
 
@@ -2286,7 +2422,7 @@ public class SqlFormatter {
     }
 
     /** 모은 별칭표 항목을 "-- 테이블: ..." 줄들로. 한 줄이 120자를 넘으면 다음 줄로 나눈다. 없으면 빈 목록 */
-    private List<String> headerLines() {
+    private List<String> headerLines(List<String> headerTabs) {
         List<String> lines = new ArrayList<String>();
         if (headerTabs == null || headerTabs.isEmpty()) {
             return lines;
