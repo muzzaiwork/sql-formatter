@@ -68,6 +68,19 @@ public class SqlMateEngine {
             int defEnd;
             String alias;
             String table;
+            /** 0 테이블, 1 인라인 뷰, 2 WITH 이름 */
+            int kind;
+            /** 인라인 뷰·WITH 본문 괄호 범위 ( ... ) , 없으면 -1 */
+            int bodyStart = -1;
+            int bodyEnd = -1;
+            /** 본문이 읽는 테이블 (중복 없이, 나온 순서) */
+            List<String> sources = new ArrayList<String>();
+
+            void copyBody(Link o) {
+                kind = o.kind;
+                bodyStart = o.bodyStart;
+                bodyEnd = o.bodyEnd;
+            }
         }
 
         private static final java.util.Set<String> STOP = new java.util.HashSet<String>(java.util.Arrays.asList(
@@ -87,6 +100,9 @@ public class SqlMateEngine {
             boolean fromList;  // FROM 목록 안 (쉼표 뒤에 다음 테이블)
             int expect;        // 0 없음, 1 테이블 이름 차례, 2 별칭 차례
             Link pending;      // 별칭을 기다리는 정의 (테이블 이름 또는 인라인 뷰)
+            int cte;           // WITH 목록: 0 아님, 1 이름 차례, 2 이름 뒤(AS 기다림), 3 AS 뒤(본문 괄호 기다림), 4 본문 뒤(쉼표 기다림)
+            Link cteName;      // 지금 읽는 WITH 이름
+            final java.util.Map<String, Link> ctes = new java.util.HashMap<String, Link>();
 
             Scope(Scope parent) {
                 this.parent = parent;
@@ -112,6 +128,7 @@ public class SqlMateEngine {
             java.util.ArrayDeque<Link> viewOf = new java.util.ArrayDeque<Link>();
             stack.push(top);
             List<Object[]> refs = new ArrayList<Object[]>(); // {Link(ref), Scope}
+            List<Link> tables = new ArrayList<Link>();        // 실제 테이블 정의 (본문이 읽는 테이블 찾기용)
             Integer nextStmt = stmtStarts.isEmpty() ? null : stmtStarts.first();
             for (int i = 0; i < toks.size(); i++) {
                 SqlTokenizer.Token t = toks.get(i);
@@ -137,10 +154,16 @@ public class SqlMateEngine {
                 }
                 if (t.type == SqlTokenizer.Type.LPAREN) {
                     Link view = null;
-                    if (sc.expect == 1) {
+                    if (sc.cte == 3 && sc.cteName != null) {
+                        view = sc.cteName;
+                        view.bodyStart = t.start;
+                        sc.cte = 0;
+                    } else if (sc.expect == 1) {
                         view = new Link();
                         view.defStart = t.start;
                         view.defEnd = t.end;
+                        view.kind = 1;
+                        view.bodyStart = t.start;
                         view.table = "(\uc778\ub77c\uc778 \ubdf0)";
                         sc.expect = 0;
                     } else if (sc.expect == 2) {
@@ -157,11 +180,49 @@ public class SqlMateEngine {
                         Link view = viewOf.pop();
                         Scope p = stack.peek();
                         if (view.table != null) {
-                            p.pending = view;
-                            p.expect = 2;
+                            view.bodyEnd = t.end;
+                            if (view.kind == 2) {
+                                p.cte = 4;
+                                p.cteName = null;
+                            } else {
+                                p.pending = view;
+                                p.expect = 2;
+                            }
                         }
                     }
                     continue;
+                }
+                // WITH 이름 AS ( ... ) [, 이름 AS ( ... )] : START WITH, WITH READ ONLY 등은 이름 뒤가 AS/( 가 아니라 걸러진다
+                if (t.type == SqlTokenizer.Type.WORD && "WITH".equals(u)
+                        && !(i > 0 && "START".equals(toks.get(i - 1).upper()))) {
+                    sc.cte = 1;
+                    sc.cteName = null;
+                    continue;
+                }
+                if (sc.cte == 1) {
+                    boolean named = (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT) && i + 1 < toks.size()
+                            && ("AS".equals(toks.get(i + 1).upper()) || toks.get(i + 1).type == SqlTokenizer.Type.LPAREN);
+                    if (named) {
+                        Link c = new Link();
+                        c.defStart = t.start;
+                        c.defEnd = t.end;
+                        c.alias = t.upper();
+                        c.table = c.alias;
+                        c.kind = 2;
+                        sc.ctes.put(c.alias, c);
+                        sc.cteName = c;
+                        sc.cte = 2;
+                        continue;
+                    }
+                    sc.cte = 0;
+                } else if (sc.cte == 2 && t.type == SqlTokenizer.Type.WORD && "AS".equals(u)) {
+                    sc.cte = 3;
+                    continue;
+                } else if (sc.cte == 4 && t.type == SqlTokenizer.Type.COMMA) {
+                    sc.cte = 1;
+                    continue;
+                } else if (sc.cte == 3 || sc.cte == 4) {
+                    sc.cte = 0;
                 }
                 if (t.type == SqlTokenizer.Type.WORD && SPLIT.contains(u)) {
                     if ("UNION".equals(u) || "INTERSECT".equals(u) || "MINUS".equals(u) || "EXCEPT".equals(u)) {
@@ -217,6 +278,31 @@ public class SqlMateEngine {
                     d.table = name.toString().toUpperCase(Locale.ROOT);
                     // 별칭이 없으면 테이블 이름 자체가 한정자로 쓰인다 (TB_ITEM.ITEM_NO, WITH 이름)
                     d.alias = last.upper();
+                    Link c = null;
+                    if (j == i) {
+                        for (Scope s2 = sc; s2 != null && c == null; s2 = s2.parent) {
+                            c = s2.ctes.get(d.alias);
+                        }
+                    }
+                    if (c != null) {
+                        // WITH 이름: 정의는 WITH 쪽, FROM 의 이름 자체도 눌러서 갈 수 있게
+                        d.defStart = c.defStart;
+                        d.defEnd = c.defEnd;
+                        d.copyBody(c);
+                        if (c.bodyEnd > 0) {
+                            Link r = new Link();
+                            r.refStart = t.start;
+                            r.refEnd = t.end;
+                            r.alias = d.alias;
+                            r.table = d.table;
+                            r.defStart = c.defStart;
+                            r.defEnd = c.defEnd;
+                            r.copyBody(c);
+                            out.add(r);
+                        }
+                    }
+                    d.refStart = t.start; // 본문이 읽는 테이블 찾기용: 이름이 놓인 자리
+                    tables.add(d);
                     sc.defs.put(d.alias, d);
                     sc.pending = d;
                     sc.expect = 2;
@@ -232,6 +318,7 @@ public class SqlMateEngine {
                     d.defStart = t.start;
                     d.defEnd = t.end;
                     d.table = sc.pending.table;
+                    d.copyBody(sc.pending);
                     d.alias = t.upper();
                     sc.defs.put(d.alias, d);
                     sc.expect = 0;
@@ -261,11 +348,27 @@ public class SqlMateEngine {
                         r.defStart = d.defStart;
                         r.defEnd = d.defEnd;
                         r.table = d.table;
+                        r.copyBody(d);
                         out.add(r);
                         break;
                     }
                 }
             }
+            // 인라인 뷰·WITH 본문이 읽는 테이블
+            for (Link r : out) {
+                if (r.bodyStart >= 0 && r.bodyEnd > r.bodyStart) {
+                    for (Link d : tables) {
+                        if (d.refStart > r.bodyStart && d.refStart < r.bodyEnd && !r.sources.contains(d.table)) {
+                            r.sources.add(d.table);
+                        }
+                    }
+                }
+            }
+            java.util.Collections.sort(out, new java.util.Comparator<Link>() {
+                public int compare(Link a, Link b) {
+                    return a.refStart - b.refStart;
+                }
+            });
             return out;
         }
     }
@@ -542,7 +645,7 @@ public class SqlMateEngine {
             r = base;
             note = "- [\uACBD\uACE0] \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC774\uBA74 \uD574\uC11D\u00B7\uAC80\uC99D\uC5D0 \uC2E4\uD328\uD574 \uC6D0\uBCF8 \uADF8\uB300\uB85C \uC815\uB82C\uD588\uC2B5\uB2C8\uB2E4.\n";
         } else {
-            note = "\uC2A4\uD0A4\uB9C8 \uBD99\uC784(\uBA85\uC138 \uAE30\uC900): " + summarize(changes) + "\n";
+            note = "\uc2a4\ud0a4\ub9c8 \ubd99\uc784(\ub4f1\ub85d\ud55c \uc124\uba85 \uae30\uc900): " + summarize(changes) + "\n";
             // 경고 위치(Line, Column)와 입력 칸 표시는 사용자가 넣은 원문 기준이어야 하므로 원문 결과의 목록을 쓴다
             if (!r.issueLog.isEmpty()) {
                 r.log = r.log.replace(r.issueLog, base.issueLog);
@@ -782,7 +885,7 @@ public class SqlMateEngine {
                 if (!p.hasErrors() && !sts.isEmpty()) {
                     traceTarget = sts.get(0);
                     try {
-                        // 쿼리 트리 마디를 더블클릭하면 정렬 결과로 이동할 수 있게 펼친 토큰과 결과 토큰을 짝짓는다
+                        // 쿼리 트리 마디를 클릭하면 정렬 결과로 이동할 수 있게 펼친 토큰과 결과 토큰을 짝짓는다
                         // (추적 대상은 엔티티(&gt; 등)를 바꾸지 않은 펼친 글이므로 결과도 그대로 둔 채 짝짓는다)
                         List<SqlTokenizer.Token> outToks = rep.formatted == null ? new ArrayList<SqlTokenizer.Token>()
                                 : codeTokens(SqlTokenizer.tokenize(maskXml(rep.formatted)));

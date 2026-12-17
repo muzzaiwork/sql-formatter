@@ -1145,7 +1145,7 @@ public class SqlParser {
                 for (SqlTokenizer.Token t : q.setOps.get(i - 1)) {
                     name.append(name.length() > 0 ? " " : "").append(t.display());
                 }
-                // 아래 블록의 SELECT 위치 (GUI 가 이 위치도 칠하고, 로그에서 더블클릭해 갈 수 있게)
+                // 아래 블록의 SELECT 위치 (GUI 가 이 위치도 칠하고, 로그에서 클릭해 갈 수 있게)
                 SqlTokenizer.Token sel = nextSelectAfter(q.setOps.get(i - 1).get(q.setOps.get(i - 1).size() - 1));
                 String where = sel == null ? "" : " " + "\uC544\uB798 \uBE14\uB85D SELECT (Line " + sel.line + ", Column " + sel.col + ")"
                         + "\uC758";

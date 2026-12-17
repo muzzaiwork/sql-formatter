@@ -1495,7 +1495,7 @@ public class SpecEditor {
             }
         });
         JButton pasteC = smallButton("\uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30\u2026");
-        pasteC.setToolTipText("\uc5d1\uc140\u00b7\uba85\uc138\uc11c\uc5d0\uc11c \ubcf5\uc0ac\ud55c \uceec\ub7fc \uba85\uc138 \uc5ec\ub7ec \uc904\uc744 \ud55c \ubc88\uc5d0 \ub123\uc2b5\ub2c8\ub2e4 (\ud45c\uc5d0\uc11c Ctrl+V \uc640 \uac19\uc74c).");
+        pasteC.setToolTipText("\uc5d1\uc140\u00b7\uba85\uc138\uc11c\uc5d0\uc11c \ubcf5\uc0ac\ud55c \uceec\ub7fc \uc124\uba85 \uc5ec\ub7ec \uc904\uc744 \ud55c \ubc88\uc5d0 \ub123\uc2b5\ub2c8\ub2e4 (\ud45c\uc5d0\uc11c Ctrl+V \uc640 \uac19\uc74c).");
         pasteC.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 openPaste(false, clipboardText());
@@ -1550,7 +1550,7 @@ public class SpecEditor {
         clearBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 stopEdits();
-                if (javax.swing.JOptionPane.showConfirmDialog(dlg, "\ub4f1\ub85d\ud55c \ud14c\uc774\ube14\u00b7\uceec\ub7fc \uba85\uc138\ub97c \ubaa8\ub450 \uc9c0\uc6b8\uae4c\uc694?", "\ubaa8\ub450 \ube44\uc6b0\uae30",
+                if (javax.swing.JOptionPane.showConfirmDialog(dlg, "\ub4f1\ub85d\ud55c \ud14c\uc774\ube14\u00b7\uceec\ub7fc \uc124\uba85\uc744 \ubaa8\ub450 \uc9c0\uc6b8\uae4c\uc694?", "\ubaa8\ub450 \ube44\uc6b0\uae30",
                         javax.swing.JOptionPane.OK_CANCEL_OPTION) == javax.swing.JOptionPane.OK_OPTION) {
                     tables.clear();
                     refreshAll(null);
@@ -1821,7 +1821,7 @@ public class SpecEditor {
         for (int r : rows) {
             cols += tables.get(r).cols.size();
         }
-        if (cols > 0 && javax.swing.JOptionPane.showConfirmDialog(dlg, "\ud14c\uc774\ube14 " + rows.length + "\uac1c\uc640 \uadf8 \uceec\ub7fc \uba85\uc138 " + cols
+        if (cols > 0 && javax.swing.JOptionPane.showConfirmDialog(dlg, "\ud14c\uc774\ube14 " + rows.length + "\uac1c\uc640 \uadf8 \uceec\ub7fc \uc124\uba85 " + cols
                 + "\uac1c\ub97c \uc9c0\uc6b8\uae4c\uc694?", "\uc120\ud0dd \uc0ad\uc81c", javax.swing.JOptionPane.OK_CANCEL_OPTION) != javax.swing.JOptionPane.OK_OPTION) {
             return;
         }
@@ -2105,7 +2105,7 @@ public class SpecEditor {
         final boolean tableMode = tm;
         final boolean forceTableCol = fromLeft;
         final Tbl target = selectedTable();
-        final JDialog pd = new JDialog(dlg, tableMode ? "\ud14c\uc774\ube14 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30" : "\uceec\ub7fc \uba85\uc138 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30",
+        final JDialog pd = new JDialog(dlg, tableMode ? "\ud14c\uc774\ube14 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30" : "\uceec\ub7fc \uc124\uba85 \uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30",
                 java.awt.Dialog.ModalityType.APPLICATION_MODAL);
         pd.setLayout(new BorderLayout(6, 6));
         final JTextArea ta = new JTextArea(initial == null ? "" : initial, 6, 60);

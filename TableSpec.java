@@ -36,7 +36,7 @@ public class TableSpec {
         try {
             s.load(new StringReader(text));
         } catch (IOException e) {
-            s.warnings.add("\uBA85\uC138 \uC77D\uAE30 \uC2E4\uD328: " + e.getMessage());
+            s.warnings.add("\uceec\ub7fc \uc124\uba85 \uc77d\uae30 \uc2e4\ud328: " + e.getMessage());
         }
         return s;
     }
@@ -69,7 +69,7 @@ public class TableSpec {
                 continue;
             }
             if (f == null) {
-                warnings.add("\uBA85\uC138 " + no + "\uBC88\uC9F8 \uC904\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: " + t);
+                warnings.add("\uceec\ub7fc \uc124\uba85 " + no + "\uBC88\uC9F8 \uC904\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4: " + t);
                 continue;
             }
             String table = f[0].trim().toUpperCase(Locale.ROOT);
@@ -82,7 +82,7 @@ public class TableSpec {
                 table = rememberSchema(table); // SCHEMA.TABLE → 스키마 기억, 테이블명만 남김
             }
             if (table.isEmpty()) {
-                warnings.add("\uBA85\uC138 " + no + "\uBC88\uC9F8 \uC904\uC5D0 \uD14C\uC774\uBE14\uBA85\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
+                warnings.add("\uceec\ub7fc \uc124\uba85 " + no + "\uBC88\uC9F8 \uC904\uC5D0 \uD14C\uC774\uBE14\uBA85\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.");
                 continue;
             }
             if (!columns.containsKey(table)) {

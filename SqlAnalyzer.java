@@ -146,7 +146,7 @@ public class SqlAnalyzer {
                 + (res.riskCount == 0 ? "\uc870\uc778 \uc704\ud5d8 \uc5c6\uc74c" : "\u25b2 \uc870\uc778 \uc704\ud5d8 " + res.riskCount + "\uac74");
         add(head, 0, false);
         if (outLines != null) {
-            add("(\ud589 \ubc88\ud638\ub294 \ud3ec\ub9e4\ud305 \uacb0\uacfc\uc758 \uc904 \ubc88\ud638\uc785\ub2c8\ub2e4. GUI \uc5d0\uc11c\ub294 \uc904\uc744 \ub354\ube14\ud074\ub9ad\ud558\uba74 \uadf8 \uc704\uce58\ub85c \uc774\ub3d9\ud569\ub2c8\ub2e4.)", 0, false);
+            add("(\ud589 \ubc88\ud638\ub294 \ud3ec\ub9e4\ud305 \uacb0\uacfc\uc758 \uc904 \ubc88\ud638\uc785\ub2c8\ub2e4. GUI \uc5d0\uc11c\ub294 \uc904\uc744 \ud074\ub9ad\ud558\uba74 \uadf8 \uc704\uce58\ub85c \uc774\ub3d9\ud569\ub2c8\ub2e4.)", 0, false);
         }
         add("", 0, false);
         res.lines.addAll(body);

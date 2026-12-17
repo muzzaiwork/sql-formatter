@@ -1454,7 +1454,7 @@ public class SqlLineage {
             } else {
                 // 같은 블록의 SELECT 별칭을 ORDER BY 등에서 참조하는 경우는 여기서 다루지 않는다.
                 t.origins.add("\uD655\uC778 \uBD88\uAC00 (" + ref.column + ": \uBCC4\uCE6D \uC5C6\uC774 \uC4F0\uC5EC \uC18C\uC18D \uD14C\uC774\uBE14\uC744 \uC54C \uC218 \uC5C6\uC74C"
-                        + (spec == null ? ", \uBA85\uC138\uB97C \uC8FC\uBA74 \uD655\uC778 \uAC00\uB2A5" : "") + ")");
+                        + (spec == null ? ", \uceec\ub7fc \uc124\uba85\uc744 \ub4f1\ub85d\ud558\uba74 \ud655\uc778 \uac00\ub2a5" : "") + ")");
                 return;
             }
         }
@@ -1497,7 +1497,7 @@ public class SqlLineage {
         } else if (src.kind == SqlParser.FromKind.TABLE) {
             String table = src.tableName;
             if (spec != null && spec.hasTable(table) && !spec.hasColumn(table, column)) {
-                t.origins.add(table + "." + column + " (\uBA85\uC138\uC5D0 \uC5C6\uB294 \uCEEC\uB7FC)");
+                t.origins.add(table + "." + column + " (\uc124\uba85\uc774 \ub4f1\ub85d\ub418\uc9c0 \uc54a\uc740 \uceec\ub7fc)");
             } else {
                 t.origins.add(table + "." + column);
             }
@@ -1552,14 +1552,14 @@ public class SqlLineage {
             if (src.kind == SqlParser.FromKind.TABLE && !ctx.ctes.containsKey(src.tableName)
                     && (spec == null || !spec.hasColumn(src.tableName, column))) {
                 t.origins.add("\uD655\uC778 \uBD88\uAC00 (SELECT * \uB85C \uC804\uB2EC\uB428: " + src.tableName + " \uC5D0 " + column
-                        + " \uCEEC\uB7FC\uC774 \uC788\uB294\uC9C0 " + (spec == null ? "\uBA85\uC138 \uC5C6\uC774 \uD655\uC778\uD560 \uC218 \uC5C6\uC74C" : "\uBA85\uC138\uC5D0\uC11C \uCC3E\uC744 \uC218 \uC5C6\uC74C") + ")");
+                        + " \uCEEC\uB7FC\uC774 \uC788\uB294\uC9C0 " + (spec == null ? "\ub4f1\ub85d\ub41c \uc124\uba85\uc774 \uc5c6\uc5b4 \ud655\uc778\ud560 \uc218 \uc5c6\uc74c" : "\ub4f1\ub85d\ub41c \uc124\uba85\uc5d0\uc11c \ucc3e\uc744 \uc218 \uc5c6\uc74c") + ")");
                 return;
             }
             v.usedQualifiers.add(src.refName());
             followSource(t, src, column, depth, ctx);
         } else {
             t.origins.add("\uD655\uC778 \uBD88\uAC00 (SELECT * \uB85C \uC804\uB2EC\uB418\uC5B4 " + column + " \uC758 \uCD9C\uCC98 \uD14C\uC774\uBE14\uC744 \uC54C \uC218 \uC5C6\uC74C"
-                    + (spec == null ? ", \uBA85\uC138\uB97C \uC8FC\uBA74 \uD655\uC778 \uAC00\uB2A5" : "") + ")");
+                    + (spec == null ? ", \uceec\ub7fc \uc124\uba85\uc744 \ub4f1\ub85d\ud558\uba74 \ud655\uc778 \uac00\ub2a5" : "") + ")");
         }
     }
 

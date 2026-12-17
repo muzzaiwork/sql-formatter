@@ -67,6 +67,25 @@ public class EngineTest {
         }
         check("\uBCC4\uCE6D \uC774\uB3D9 \uC5F0\uACB0", alr.toString().equals("A>MYAPP.TB_CUST A>TB_ORDER_ITEM A>TB_ORDER_ITEM X>TB_ORDER "
                 + "V>(\uc778\ub77c\uc778 \ubdf0) A>TB_ORDER A>TB_ORDER V>(\uc778\ub77c\uc778 \ubdf0) X>TB_ORDER A>TB_ORDER_HIST "));
+        // 인라인 뷰·WITH: 본문 범위와 읽는 테이블, WITH 이름은 WITH 정의로 (START WITH 는 WITH 목록이 아니다)
+        String wq = "WITH VIP (CID) AS (SELECT CUST_ID FROM TB_CUST), AD AS (SELECT * FROM TB_ADDR A JOIN VIP ON VIP.CID = A.CUST_ID)\n"
+                + "SELECT VIP.CID, X.CNT FROM TB_ORDER O JOIN VIP ON VIP.CID = O.CUST_ID JOIN AD Z ON Z.CUST_ID = O.CUST_ID\n"
+                + "JOIN (SELECT I.ORDER_NO, COUNT(*) CNT FROM TB_ORDER_ITEM I JOIN TB_ITEM T ON T.ID = I.ITEM_ID GROUP BY I.ORDER_NO) X ON X.ORDER_NO = O.ORDER_NO\n"
+                + "START WITH O.ID = 1 CONNECT BY PRIOR O.ID = O.PID";
+        StringBuilder wr = new StringBuilder();
+        for (SqlMateEngine.AliasLinks.Link l : SqlMateEngine.AliasLinks.find(wq)) {
+            wr.append(wq.substring(l.refStart, l.refEnd)).append('>').append(l.kind).append('@').append(l.defStart);
+            if (l.bodyStart >= 0) {
+                wr.append(wq.charAt(l.bodyStart)).append(wq.charAt(l.bodyEnd - 1)).append(l.sources);
+            }
+            wr.append(' ');
+        }
+        int vipAt = wq.indexOf("VIP");
+        int zAt = wq.indexOf(" Z ") + 1;
+        int xAt = wq.indexOf(") X ") + 2;
+        check("\uc778\ub77c\uc778 \ubdf0\u00b7WITH \ubcf8\ubb38", wr.toString().startsWith("VIP>2@" + vipAt + "()[TB_CUST] ")
+                && wr.toString().contains("Z>2@" + zAt + "()[TB_ADDR, VIP] ") && wr.toString().contains("X>1@" + xAt + "()[TB_ORDER_ITEM, TB_ITEM] ")
+                && !wr.toString().contains("O>2") && wr.toString().contains("O>0@"));
         // iBatis: isEmpty/isNotEmpty 가 나란히 있으면 축약 쿼리에는 값이 있는 쪽만 들어간다 (둘 다 넣으면 "#minStk# 0")
         rep = SqlMateEngine.process("<select id=\"y\">select v.amt, v.nm from tb_v v where v.amt &gt; "
                 + "<isNotEmpty property=\"m\">#m#</isNotEmpty><isEmpty property=\"m\">0</isEmpty></select>",
@@ -142,17 +161,17 @@ public class EngineTest {
         // 문구 안의 관련 위치
         java.util.List<int[]> refs = SqlMateGui.refPositions("태그 짝 불일치: <a> 가 닫히지 않은 채 </b> (Line 10, Column 1) 가 나왔습니다.");
         check("관련 위치 읽기", refs.size() == 1 && refs.get(0)[0] == 10 && refs.get(0)[1] == 1);
-        // 로그 더블클릭 위치: 오류 줄, 원문 발췌 줄, 캐럿 줄, 괄호 안 관련 위치, 관계없는 줄
+        // 로그 클릭 위치: 오류 줄, 원문 발췌 줄, 캐럿 줄, 괄호 안 관련 위치, 관계없는 줄
         String lg = "오류 감지 결과:\n- Line 5, Column 3: 태그 짝 불일치: <a> 가 닫히지 않은 채 </b> (Line 10, Column 1) 가 나왔습니다.\n"
                 + "5 |   <a>\n  |   ^\n→ 오류가 있어 포매팅하지 않았습니다.";
         int[] t1 = SqlMateGui.logTarget(lg, lg.indexOf("- Line 5") + 2);
-        check("로그 더블클릭: 오류 줄", t1 != null && t1[0] == 5 && t1[1] == 3);
+        check("로그 클릭: 오류 줄", t1 != null && t1[0] == 5 && t1[1] == 3);
         int[] t2 = SqlMateGui.logTarget(lg, lg.indexOf("(Line 10") + 3);
-        check("로그 더블클릭: 괄호 안 관련 위치", t2 != null && t2[0] == 10 && t2[1] == 1);
+        check("로그 클릭: 괄호 안 관련 위치", t2 != null && t2[0] == 10 && t2[1] == 1);
         int[] t3 = SqlMateGui.logTarget(lg, lg.indexOf("5 |   <a>") + 6);
         int[] t4 = SqlMateGui.logTarget(lg, lg.indexOf("  |   ^") + 6);
-        check("로그 더블클릭: 발췌·캐럿 줄은 위 오류 줄로", t3 != null && t3[0] == 5 && t4 != null && t4[0] == 5);
-        check("로그 더블클릭: 관계없는 줄", SqlMateGui.logTarget(lg, lg.indexOf("→") + 1) == null
+        check("로그 클릭: 발췌·캐럿 줄은 위 오류 줄로", t3 != null && t3[0] == 5 && t4 != null && t4[0] == 5);
+        check("로그 클릭: 관계없는 줄", SqlMateGui.logTarget(lg, lg.indexOf("→") + 1) == null
                 && SqlMateGui.logTarget(lg, 1) == null);
         String us = "where a.nm = 'ABC and a.x = 1\n  and a.y = 2";
         int uq = us.indexOf('\'');
@@ -392,7 +411,7 @@ public class EngineTest {
         pv = fs.preview();
         check("설정 미리보기 설명 안 달기", pv.contains("-- 최대 수량") && !pv.contains("[테이블]") && !pv.contains("-- 테이블:"));
         check("설정 요약", new SqlMateGui.FormatSettings().summary().equals(
-                "키워드 왼쪽 · 긴 식 읽기 쉽게 · 스키마 붙이기  |  원래 주석 그대로 · 항목 위 줄로 · 명세 설명 달기 · 별칭표 안 달기"));
+                "키워드 왼쪽 · 긴 식 읽기 쉽게 · 스키마 붙이기  |  원래 주석 그대로 · 항목 위 줄로 · 등록한 설명 달기 · 별칭표 안 달기"));
 
         // 바인드 값 채우기: 이름 모으기, 값 있는 동적 태그만, 글자·숫자·NULL·목록·$ 자리
         String bq = "<select id=\"q\">select o.order_no from tb_order o <dynamic prepend=\"where\">"

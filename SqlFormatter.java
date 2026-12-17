@@ -2726,7 +2726,7 @@ public class SqlFormatter {
                 }
                 if (!opt.spec.hasTable(fi.tableName)) {
                     SqlTokenizer.Token t = fi.body.firstToken();
-                    issues.add(new SqlTokenizer.Issue(t.line, t.col, "\uBA85\uC138\uC5D0 \uC5C6\uB294 \uD14C\uC774\uBE14\uC785\uB2C8\uB2E4: " + fi.tableName, true));
+                    issues.add(new SqlTokenizer.Issue(t.line, t.col, "\uc124\uba85\uc774 \ub4f1\ub85d\ub418\uc9c0 \uc54a\uc740 \ud14c\uc774\ube14\uc785\ub2c8\ub2e4: " + fi.tableName, true));
                 } else {
                     scope.put(fi.refName(), fi.tableName);
                 }
@@ -2750,7 +2750,7 @@ public class SqlFormatter {
                 for (SqlParser.ColumnRef r : refs) {
                     if (r.qualifier != null && scope.containsKey(r.qualifier)
                             && !opt.spec.hasColumn(scope.get(r.qualifier), r.column)) {
-                        issues.add(new SqlTokenizer.Issue(r.token.line, r.token.col, "\uBA85\uC138\uC5D0 \uC5C6\uB294 \uCEEC\uB7FC\uC785\uB2C8\uB2E4: "
+                        issues.add(new SqlTokenizer.Issue(r.token.line, r.token.col, "\uc124\uba85\uc774 \ub4f1\ub85d\ub418\uc9c0 \uc54a\uc740 \uceec\ub7fc\uc785\ub2c8\ub2e4: "
                                 + scope.get(r.qualifier) + "." + r.column, true));
                     }
                 }
