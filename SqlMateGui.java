@@ -711,8 +711,8 @@ public class SqlMateGui extends JFrame {
     javax.swing.JDialog settingsDialog;
 
     private String specBtnLabel() {
-        // "테이블 명세 편집…" (테이블 n · 컬럼 m)
-        return "\uD14C\uC774\uBE14 \uBA85\uC138 \uD3B8\uC9D1\u2026 (\uD14C\uC774\uBE14 " + specEditor.tableCount()
+        // "컬럼 설명 등록…" (테이블 n · 컬럼 m)
+        return "\uCEEC\uB7FC \uC124\uBA85 \uB4F1\uB85D\u2026 (\uD14C\uC774\uBE14 " + specEditor.tableCount()
                 + " \u00B7 \uCEEC\uB7FC " + specEditor.columnCount() + ")";
     }
 

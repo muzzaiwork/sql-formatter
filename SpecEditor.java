@@ -1301,7 +1301,7 @@ public class SpecEditor {
     }
 
     private void build() {
-        dlg = new JDialog(owner, "\ud14c\uc774\ube14 \uba85\uc138 \ud3b8\uc9d1", java.awt.Dialog.ModalityType.MODELESS);
+        dlg = new JDialog(owner, "\uCEEC\uB7FC \uC124\uBA85 \uB4F1\uB85D", java.awt.Dialog.ModalityType.MODELESS);
         dlg.setLayout(new BorderLayout(6, 6));
 
         JLabel tip = new JLabel("<html>\u2460 \uc67c\ucabd\uc5d0 \ud14c\uc774\ube14\uc744 \ub4f1\ub85d\ud558\uace0 \u2461 \uc624\ub978\ucabd\uc5d0 \uadf8 \ud14c\uc774\ube14\uc758 \uceec\ub7fc \uba85\uc138\ub97c \uc801\uc2b5\ub2c8\ub2e4. "
