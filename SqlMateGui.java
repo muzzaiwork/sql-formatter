@@ -88,6 +88,10 @@ public class SqlMateGui extends JFrame {
     private final javax.swing.JCheckBox compactCk = new javax.swing.JCheckBox("\uae34 \uc2dd \uc77d\uae30 \uc27d\uac8c", true);
     private final javax.swing.JCheckBox schemaCk = new javax.swing.JCheckBox("\uD14C\uC774\uBE14\uBA85\uC5D0 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30(\uBA85\uC138 \uAE30\uC900)", true);
     private final javax.swing.JTree skeletonTree = new javax.swing.JTree(new javax.swing.tree.DefaultMutableTreeNode(""));
+    /** 쿼리 트리를 추적 컬럼 관련 부분(축약 쿼리와 같은 범위)만 보일지. 추적 컬럼이 있을 때만 켤 수 있다 */
+    private final javax.swing.JCheckBox skeletonTraceCk = new javax.swing.JCheckBox("추적 컬럼 관련만", true);
+    private SqlAnalyzer.Result skeletonAll;
+    private SqlAnalyzer.Node skeletonTrace;
     private List<SqlAnalyzer.Line> analysisLines = new ArrayList<SqlAnalyzer.Line>();
     /** 결과 창이 전체 정렬 결과를 보여 주는 중인지 (축약 쿼리·원문일 때는 행 이동을 하지 않는다) */
     private boolean outputIsFormatted;
@@ -658,9 +662,17 @@ public class SqlMateGui extends JFrame {
                 expandSkeleton();
             }
         });
+        skeletonTraceCk.setToolTipText("추적 컬럼이 있을 때, 그 컬럼의 축약 쿼리와 같은 범위(값이 흐르는 블록과 행 수를 바꾸는 조인·조건)만 보입니다. 끄면 전체 트리.");
+        skeletonTraceCk.setEnabled(false);
+        skeletonTraceCk.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                showSkeleton();
+            }
+        });
         bar.add(ex);
         bar.add(col);
         bar.add(fold);
+        bar.add(skeletonTraceCk);
         panel.add(bar, BorderLayout.SOUTH);
         return panel;
     }
@@ -679,10 +691,20 @@ public class SqlMateGui extends JFrame {
         return 0;
     }
 
-    private void setSkeleton(SqlAnalyzer.Result a) {
+    private void setSkeleton(SqlAnalyzer.Result a, SqlAnalyzer.Node trace) {
+        skeletonAll = a;
+        skeletonTrace = a == null ? null : trace;
+        skeletonTraceCk.setEnabled(skeletonTrace != null);
+        showSkeleton();
+    }
+
+    /** 체크 상태에 따라 전체 트리 또는 추적 컬럼 관련 트리를 보인다 */
+    private void showSkeleton() {
         javax.swing.tree.DefaultMutableTreeNode root = new javax.swing.tree.DefaultMutableTreeNode("");
-        if (a != null) {
-            for (SqlAnalyzer.Node k : a.skeleton.kids) {
+        SqlAnalyzer.Node src = skeletonTrace != null && skeletonTraceCk.isSelected() ? skeletonTrace
+                : skeletonAll == null ? null : skeletonAll.skeleton;
+        if (src != null) {
+            for (SqlAnalyzer.Node k : src.kids) {
                 root.add(treeOf(k));
             }
         }
@@ -1158,7 +1180,7 @@ public class SqlMateGui extends JFrame {
             InfoText.show(logArea, logText.toString());
             logArea.setCaretPosition(0);
             setAnalysis(rep.hasErrors ? null : rep.analysis);
-            setSkeleton(rep.hasErrors ? null : rep.analysis);
+            setSkeleton(rep.hasErrors ? null : rep.analysis, rep.traceSkeleton);
             outputIsFormatted = !rep.hasErrors && rep.verified;
             outputHasErrors = rep.hasErrors;
             setResultTitle(resultTitle(rep.hasErrors, rep.verified));

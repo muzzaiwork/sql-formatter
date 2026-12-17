@@ -332,6 +332,16 @@ public class SqlAnalyzer {
     // 쿼리 트리: SELECT / FROM·JOIN / WHERE / GROUP BY ... 와 하위 쿼리
     // =====================================================================
 
+    /**
+     * 쿼리 하나만으로 쿼리 트리 마디를 만든다 (label 마디로 감쌈).
+     * 추적 컬럼의 축약 쿼리 구조를 넘기면 그 컬럼과 관련된 부분만 남은 트리가 된다.
+     */
+    public Node skeletonOf(SqlParser.QueryNode q, String label) {
+        Node root = new Node("", 0);
+        skQuery(q, root, label);
+        return root.kids.isEmpty() ? new Node(label, 0) : root.kids.get(0);
+    }
+
     private void skStatement(SqlParser.Statement st, String prefix, Node parent) {
         switch (st.kind) {
             case QUERY:
