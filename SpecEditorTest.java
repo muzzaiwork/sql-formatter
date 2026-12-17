@@ -234,6 +234,10 @@ public class SpecEditorTest {
                 && SpecEditor.colMatches(srchA, srchA.cols.get(1), SpecEditor.searchTerms("\uae30\ubcf8"))
                 && !SpecEditor.colMatches(srchC, srchC.cols.get(0), SpecEditor.searchTerms("\uc0c1\ud488"))
                 && SpecEditor.searchTerms("  ").length == 0);
+        // 상태 줄 요약: 설명 없는 컬럼만 센다, 0 이면 빼고
+        srchC.cols.add(new String[]{"MEMO", ""});
+        check("\uc0c1\ud0dc \uc694\uc57d", ("\uc800\uc7a5\ub428 \u00b7 \ud14c\uc774\ube14 2 \u00b7 \uceec\ub7fc 5 \u00b7 \uc124\uba85 \uc5c6\uc74c 1").equals(SpecEditor.summaryText(srch.tables))
+                && ("\uc800\uc7a5\ub428 \u00b7 \ud14c\uc774\ube14 0 \u00b7 \uceec\ub7fc 0").equals(SpecEditor.summaryText(new java.util.ArrayList<SpecEditor.Tbl>())));
         // 이름 변경(SqlMate) 호환: 새 저장 파일이 없으면 예전 .sqlformatter-spec.tsv 를 읽고, 저장은 새 이름으로
         java.io.File sd = java.nio.file.Files.createTempDirectory("specstore").toFile();
         java.io.File oldF = new java.io.File(sd, ".sqlformatter-spec.tsv");

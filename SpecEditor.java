@@ -31,7 +31,6 @@ import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
-import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -101,6 +100,11 @@ public class SpecEditor {
     private TblModel tblModel;
     private ColModel colModel;
     private JLabel colTitle;
+    private JLabel tblTitle;
+    private JLabel summary;
+    private JLabel findCount;
+    private java.awt.CardLayout cards;
+    private JPanel center;
     private JLabel status;
     private javax.swing.JTextField searchField;
     private javax.swing.table.TableRowSorter<TblModel> tblSorter;
@@ -198,12 +202,12 @@ public class SpecEditor {
         colModel.fireTableDataChanged();
         refreshColTitle();
         if (terms.length == 0) {
-            status.setText(" ");
+            findCount.setText(" ");
         } else {
             int[] n = searchCounts(tables, terms);
-            status.setText("\uac80\uc0c9 \"" + searchField.getText().trim() + "\": \ud14c\uc774\ube14 " + n[0] + "\uac1c"
-                    + (n[1] > 0 ? ", \uceec\ub7fc " + n[1] + "\uac1c" : "") + " \uc77c\uce58 (Esc \ub85c \uac80\uc0c9 \uc9c0\uc6b0\uae30)");
+            findCount.setText(n[0] == 0 && n[1] == 0 ? "\uc77c\uce58 \uc5c6\uc74c" : "\ud14c\uc774\ube14 " + n[0] + " \u00b7 \uceec\ub7fc " + n[1] + " \uc77c\uce58");
         }
+        refreshSummary();
     }
 
     /** 검색 중이면 지운다 (새로 추가한 줄이 걸러져 안 보이는 일을 막는다) */
@@ -226,6 +230,7 @@ public class SpecEditor {
     }
 
     private void changed() {
+        refreshSummary();
         if (onChange != null) {
             onChange.run();
         }
@@ -1287,6 +1292,9 @@ public class SpecEditor {
         if (dlg == null) {
             build();
             SqlMateGui.Look.style(dlg.getRootPane());
+            // 검색칸은 왼쪽에 돋보기 자리를 남긴다 (style 이 테두리를 덮어쓰므로 다시)
+            searchField.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(SqlMateGui.Look.LINE),
+                    BorderFactory.createEmptyBorder(4, 24, 4, 6)));
             dlg.setLocationRelativeTo(anchor);
         }
         tblModel.fireTableDataChanged();
@@ -1294,34 +1302,45 @@ public class SpecEditor {
             tblTable.getSelectionModel().setSelectionInterval(0, 0);
         }
         refreshColTitle();
-        if (status.getText().trim().isEmpty()) {
-            status.setText("\uc800\uc7a5 \uc704\uce58: " + storeFile().getAbsolutePath());
-        }
+        refreshSummary();
         dlg.setVisible(true);
         dlg.toFront();
     }
 
     private void build() {
-        dlg = new JDialog(owner, "\uCEEC\uB7FC \uC124\uBA85 \uB4F1\uB85D", java.awt.Dialog.ModalityType.MODELESS);
-        dlg.setLayout(new BorderLayout(6, 6));
+        dlg = new JDialog(owner, "\uceec\ub7fc \uc124\uba85 \ub4f1\ub85d", java.awt.Dialog.ModalityType.MODELESS);
+        dlg.setLayout(new BorderLayout(0, 0));
+        dlg.getContentPane().setBackground(java.awt.Color.WHITE);
 
-        JLabel tip = new JLabel("<html>\u2460 \uc67c\ucabd\uc5d0 \ud14c\uc774\ube14\uc744 \ub4f1\ub85d\ud558\uace0 \u2461 \uc624\ub978\ucabd\uc5d0 \uadf8 \ud14c\uc774\ube14\uc758 \uceec\ub7fc \uba85\uc138\ub97c \uc801\uc2b5\ub2c8\ub2e4. "
-                + "\uc5d1\uc140\u00b7\uba85\uc138\uc11c\uc5d0\uc11c <b>\uc5ec\ub7ec \uc904\uc744 \ubcf5\uc0ac\ud574 Ctrl+V</b> \ud558\uba74 \ud55c \ubc88\uc5d0 \ub4e4\uc5b4\uac11\ub2c8\ub2e4. "
-                + "\ub0b4\uc6a9\uc740 \ud504\ub85c\uadf8\ub7a8\uc744 \ub2eb\uc544\ub3c4 \uc720\uc9c0\ub429\ub2c8\ub2e4.</html>");
-        tip.setBorder(BorderFactory.createEmptyBorder(6, 8, 0, 8));
-        JPanel north = new JPanel(new BorderLayout(4, 4));
-        north.add(tip, BorderLayout.NORTH);
+        // ---- 위: 가져오기 도구 막대 + 검색
+        JPanel bar = new JPanel(new BorderLayout(8, 0));
+        bar.setBackground(java.awt.Color.WHITE);
+        bar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, SqlMateGui.Look.LINE),
+                BorderFactory.createEmptyBorder(6, 8, 6, 8)));
+        JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        tools.setOpaque(false);
+        JButton dbBtn = new SqlMateGui.Look.FlatButton("DB \uc5d0\uc11c \uac00\uc838\uc624\uae30\u2026", null, false);
+        dbBtn.setToolTipText("\uc870\ud68c \ucffc\ub9ac\ub97c \ubcf5\uc0ac\ud574 DB \uc5d0\uc11c \uc2e4\ud589\ud558\uace0, \uacb0\uacfc\ub97c \ubd99\uc5ec\ub123\uc5b4 \ud14c\uc774\ube14\u00b7\uceec\ub7fc \uc124\uba85\uc744 \ud55c \ubc88\uc5d0 \ub4f1\ub85d\ud569\ub2c8\ub2e4.");
+        dbBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                openPaste(false, "");
+            }
+        });
+        tools.add(dbBtn);
+        bar.add(tools, BorderLayout.WEST);
         JPanel find = new JPanel(new BorderLayout(6, 0));
-        find.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
-        find.add(new JLabel("\uac80\uc0c9(Ctrl+F):"), BorderLayout.WEST);
-        searchField = new javax.swing.JTextField();
-        searchField.setToolTipText("\ud14c\uc774\ube14\uba85\u00b7\uc2a4\ud0a4\ub9c8\u00b7\ud14c\uc774\ube14 \uc124\uba85\u00b7\uceec\ub7fc\uba85\u00b7\uceec\ub7fc \uc124\uba85\uc5d0\uc11c \ucc3e\uc2b5\ub2c8\ub2e4. \ub0b1\ub9d0\uc744 \ub744\uc5b4 \uc4f0\uba74 \ubaa8\ub450 \ud3ec\ud568\ud55c \uac83\ub9cc (\uc608: ORDER \uc8fc\ubb38\ubc88\ud638)");
+        find.setOpaque(false);
+        searchField = new HintField("\ud14c\uc774\ube14\u00b7\uceec\ub7fc\u00b7\uc124\uba85 \ucc3e\uae30 (Ctrl+F)");
+        searchField.setToolTipText("\ud14c\uc774\ube14\uba85\u00b7\uc2a4\ud0a4\ub9c8\u00b7\ud14c\uc774\ube14 \uc124\uba85\u00b7\uceec\ub7fc\uba85\u00b7\uceec\ub7fc \uc124\uba85\uc5d0\uc11c \ucc3e\uc2b5\ub2c8\ub2e4. \ub0b1\ub9d0\uc744 \ub744\uc5b4 \uc4f0\uba74 \ubaa8\ub450 \ud3ec\ud568\ud55c \uac83\ub9cc (\uc608: ORDER \uc8fc\ubb38\ubc88\ud638). Esc \ub85c \uc9c0\uc6c1\ub2c8\ub2e4.");
+        searchField.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(SqlMateGui.Look.LINE),
+                BorderFactory.createEmptyBorder(4, 24, 4, 6)));
+        searchField.setPreferredSize(new Dimension(240, 30));
         find.add(searchField, BorderLayout.CENTER);
-        JLabel findHint = new JLabel("\ud14c\uc774\ube14\u00b7\uceec\ub7fc\u00b7\uc124\uba85 \uc5b4\ub514\ub4e0 \ucc3e\uae30, \ub744\uc5b4 \uc4f0\uba74 AND (\uc608: ORDER \uc8fc\ubb38\ubc88\ud638)");
-        findHint.setForeground(java.awt.Color.GRAY);
-        find.add(findHint, BorderLayout.EAST);
-        north.add(find, BorderLayout.SOUTH);
-        dlg.add(north, BorderLayout.NORTH);
+        findCount = new JLabel(" ");
+        findCount.setForeground(SqlMateGui.Look.MUTED);
+        find.add(findCount, BorderLayout.EAST);
+        bar.add(find, BorderLayout.EAST);
+        dlg.add(bar, BorderLayout.NORTH);
         final javax.swing.Timer searchTimer = new javax.swing.Timer(200, new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 applySearch();
@@ -1380,12 +1399,11 @@ public class SpecEditor {
             }
         });
         tblTable.setRowSorter(tblSorter);
-        tblTable.setRowHeight(22);
-        tblTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
-        tblTable.getColumnModel().getColumn(0).setPreferredWidth(140);
-        tblTable.getColumnModel().getColumn(1).setPreferredWidth(70);
-        tblTable.getColumnModel().getColumn(2).setPreferredWidth(130);
-        tblTable.getColumnModel().getColumn(3).setPreferredWidth(45);
+        lookTable(tblTable, 2, 3);
+        tblTable.getColumnModel().getColumn(0).setPreferredWidth(150);
+        tblTable.getColumnModel().getColumn(1).setPreferredWidth(50);
+        tblTable.getColumnModel().getColumn(2).setPreferredWidth(140);
+        tblTable.getColumnModel().getColumn(3).setPreferredWidth(50);
         tblTable.getSelectionModel().setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         tblTable.getSelectionModel().addListSelectionListener(new ListSelectionListener() {
             public void valueChanged(ListSelectionEvent e) {
@@ -1398,11 +1416,9 @@ public class SpecEditor {
                 }
             }
         });
-        JPanel left = new JPanel(new BorderLayout(4, 4));
-        left.add(new JLabel("\u2460 \ud14c\uc774\ube14"), BorderLayout.NORTH);
-        left.add(new JScrollPane(tblTable), BorderLayout.CENTER);
-        JPanel lb = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        JButton addT = new JButton("\ud14c\uc774\ube14 \ucd94\uac00");
+        tblTitle = band("\u2460 \ud14c\uc774\ube14");
+        final JButton addT = smallButton("+ \ucd94\uac00");
+        addT.setToolTipText("\uc0c8 \ud14c\uc774\ube14 \ud55c \uc904\uc744 \ub123\uace0 \uc774\ub984\uc744 \ubc14\ub85c \uace0\uce69\ub2c8\ub2e4.");
         addT.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 stopEdits();
@@ -1418,30 +1434,21 @@ public class SpecEditor {
                 tblTable.requestFocusInWindow();
             }
         });
-        JButton pasteT = new JButton("\uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30\u2026");
+        JButton pasteT = smallButton("\uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30\u2026");
+        pasteT.setToolTipText("\uc5d1\uc140\u00b7\uba85\uc138\uc11c\uc5d0\uc11c \ubcf5\uc0ac\ud55c \uc5ec\ub7ec \uc904\uc744 \ud55c \ubc88\uc5d0 \ub123\uc2b5\ub2c8\ub2e4 (\ud45c\uc5d0\uc11c Ctrl+V \uc640 \uac19\uc74c).");
         pasteT.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 openPaste(true, clipboardText());
             }
         });
-        JButton delT = new JButton("\uc120\ud0dd \uc0ad\uc81c");
+        JButton delT = smallButton("\uc0ad\uc81c");
+        delT.setToolTipText("\uace0\ub978 \ud14c\uc774\ube14\uc744 \uc9c0\uc6c1\ub2c8\ub2e4 (Delete \ud0a4\uc640 \uac19\uc74c).");
         delT.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 deleteSelectedTables();
             }
         });
-        JButton fromSql = new JButton("\ucffc\ub9ac\uc5d0\uc11c \uac00\uc838\uc624\uae30");
-        fromSql.setToolTipText("\uc785\ub825 \ucc3d\uc758 SQL \uc5d0\uc11c \ud14c\uc774\ube14\uacfc \uc4f0\uc778 \uceec\ub7fc\uc744 \ucc3e\uc544 \ube48 \uc124\uba85\uc73c\ub85c \ubbf8\ub9ac \ub4f1\ub85d\ud569\ub2c8\ub2e4.");
-        fromSql.addActionListener(new ActionListener() {
-            public void actionPerformed(ActionEvent e) {
-                importFromSql();
-            }
-        });
-        lb.add(addT);
-        lb.add(pasteT);
-        lb.add(delT);
-        lb.add(fromSql);
-        left.add(lb, BorderLayout.SOUTH);
+        JPanel left = tablePane(tblTitle, tblTable, addT, pasteT, delT);
 
         // ---- 오른쪽: 선택한 테이블의 컬럼
         colModel = new ColModel();
@@ -1454,16 +1461,12 @@ public class SpecEditor {
             }
         });
         colTable.setRowSorter(colSorter);
-        colTable.setRowHeight(22);
-        colTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        lookTable(colTable, 1, -1);
         colTable.getColumnModel().getColumn(0).setPreferredWidth(160);
         colTable.getColumnModel().getColumn(1).setPreferredWidth(240);
-        JPanel right = new JPanel(new BorderLayout(4, 4));
-        colTitle = new JLabel(" ");
-        right.add(colTitle, BorderLayout.NORTH);
-        right.add(new JScrollPane(colTable), BorderLayout.CENTER);
-        JPanel rb = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-        JButton addC = new JButton("\uceec\ub7fc \ucd94\uac00");
+        colTitle = band(" ");
+        JButton addC = smallButton("+ \ucd94\uac00");
+        addC.setToolTipText("\uace0\ub978 \ud14c\uc774\ube14\uc5d0 \uc0c8 \uceec\ub7fc \ud55c \uc904\uc744 \ub123\uc2b5\ub2c8\ub2e4.");
         addC.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 stopEdits();
@@ -1491,44 +1494,59 @@ public class SpecEditor {
                 colTable.requestFocusInWindow();
             }
         });
-        JButton pasteC = new JButton("\uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30\u2026");
+        JButton pasteC = smallButton("\uc5ec\ub7ec \uc904 \ubd99\uc5ec\ub123\uae30\u2026");
+        pasteC.setToolTipText("\uc5d1\uc140\u00b7\uba85\uc138\uc11c\uc5d0\uc11c \ubcf5\uc0ac\ud55c \uceec\ub7fc \uba85\uc138 \uc5ec\ub7ec \uc904\uc744 \ud55c \ubc88\uc5d0 \ub123\uc2b5\ub2c8\ub2e4 (\ud45c\uc5d0\uc11c Ctrl+V \uc640 \uac19\uc74c).");
         pasteC.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 openPaste(false, clipboardText());
             }
         });
-        JButton delC = new JButton("\uc120\ud0dd \uc0ad\uc81c");
+        JButton delC = smallButton("\uc0ad\uc81c");
+        delC.setToolTipText("\uace0\ub978 \uceec\ub7fc\uc744 \uc9c0\uc6c1\ub2c8\ub2e4 (Delete \ud0a4\uc640 \uac19\uc74c).");
         delC.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 deleteSelectedCols();
             }
         });
-        rb.add(addC);
-        rb.add(pasteC);
-        rb.add(delC);
-        right.add(rb, BorderLayout.SOUTH);
+        JPanel right = tablePane(colTitle, colTable, addC, pasteC, delC);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
         split.setResizeWeight(0.45);
-        split.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
-        dlg.add(split, BorderLayout.CENTER);
+        split.setDividerSize(8);
+        split.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 8));
+        split.setBackground(java.awt.Color.WHITE);
+        split.setUI(new javax.swing.plaf.basic.BasicSplitPaneUI() {
+            public javax.swing.plaf.basic.BasicSplitPaneDivider createDefaultDivider() {
+                javax.swing.plaf.basic.BasicSplitPaneDivider d = new javax.swing.plaf.basic.BasicSplitPaneDivider(this) {
+                    public void paint(java.awt.Graphics g) {
+                        g.setColor(java.awt.Color.WHITE);
+                        g.fillRect(0, 0, getWidth(), getHeight());
+                    }
+                };
+                d.setBorder(null);
+                return d;
+            }
+        });
+
+        // ---- 가운데: 비어 있으면 안내 화면, 아니면 두 표
+        cards = new java.awt.CardLayout();
+        center = new JPanel(cards);
+        center.setBackground(java.awt.Color.WHITE);
+        center.add(emptyPane(addT), "empty");
+        center.add(split, "tables");
+        dlg.add(center, BorderLayout.CENTER);
 
         // Ctrl+V = 여러 줄 붙여넣기, Delete = 선택 삭제 (셀 편집 중에는 원래 동작)
         bindKeys(tblTable, true);
         bindKeys(colTable, false);
 
-        JPanel south = new JPanel(new BorderLayout());
-        status = new JLabel(" ");
-        status.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
-        south.add(status, BorderLayout.CENTER);
-        JPanel sb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 6));
-        JButton importBtn = new JButton("CSV/\uba85\uc138 \ud30c\uc77c \ubd88\ub7ec\uc624\uae30\u2026");
-        importBtn.addActionListener(new ActionListener() {
-            public void actionPerformed(ActionEvent e) {
-                importFile();
-            }
-        });
-        JButton clearBtn = new JButton("\ubaa8\ub450 \ube44\uc6b0\uae30");
+        // ---- 아래: 모두 비우기 | 알림 | 요약 · 닫기
+        JPanel south = new JPanel(new BorderLayout(8, 0));
+        south.setBackground(java.awt.Color.WHITE);
+        south.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        JButton clearBtn = new SqlMateGui.Look.FlatButton("\ubaa8\ub450 \ube44\uc6b0\uae30", null, false);
+        clearBtn.setForeground(new java.awt.Color(0xC6, 0x28, 0x28));
+        clearBtn.setToolTipText("\ub4f1\ub85d\ud55c \ud14c\uc774\ube14\u00b7\uceec\ub7fc \uc124\uba85\uc744 \ubaa8\ub450 \uc9c0\uc6c1\ub2c8\ub2e4 (\ud655\uc778\uc744 \ud55c \ubc88 \ub354 \ubb3b\uc2b5\ub2c8\ub2e4).");
         clearBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 stopEdits();
@@ -1539,21 +1557,225 @@ public class SpecEditor {
                 }
             }
         });
-        JButton closeBtn = new JButton("\ub2eb\uae30");
+        south.add(clearBtn, BorderLayout.WEST);
+        status = new JLabel(" ");
+        status.setForeground(SqlMateGui.Look.TEXT);
+        south.add(status, BorderLayout.CENTER);
+        JPanel sb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        sb.setOpaque(false);
+        summary = new JLabel(" ");
+        summary.setForeground(SqlMateGui.Look.MUTED);
+        summary.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6));
+        summary.setIcon(SqlMateGui.Look.icon("ok", new java.awt.Color(0x16, 0xA3, 0x4A)));
+        sb.add(summary);
+        JButton closeBtn = new SqlMateGui.Look.FlatButton("\ub2eb\uae30", null, true);
         closeBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 stopEdits();
                 dlg.setVisible(false);
             }
         });
-        sb.add(importBtn);
-        sb.add(clearBtn);
         sb.add(closeBtn);
         south.add(sb, BorderLayout.EAST);
         dlg.add(south, BorderLayout.SOUTH);
 
-        dlg.setPreferredSize(new Dimension(920, 520));
+        dlg.setPreferredSize(new Dimension(960, 540));
         dlg.pack();
+    }
+
+    /** 검색칸: 비어 있으면 회색 안내 글을, 왼쪽에는 돋보기를 그린다 */
+    private static final class HintField extends javax.swing.JTextField {
+        private final String hint;
+
+        HintField(String hint) {
+            this.hint = hint;
+        }
+
+        protected void paintComponent(java.awt.Graphics g) {
+            super.paintComponent(g);
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setColor(SqlMateGui.Look.MUTED);
+            g2.setStroke(new java.awt.BasicStroke(1.5f));
+            int cy = getHeight() / 2;
+            g2.drawOval(8, cy - 6, 9, 9);
+            g2.drawLine(16, cy + 2, 19, cy + 5);
+            if (getText().isEmpty()) {
+                java.awt.Insets in = getInsets();
+                java.awt.FontMetrics fm = g2.getFontMetrics(getFont());
+                g2.setFont(getFont());
+                g2.setColor(new java.awt.Color(0x9C, 0xA3, 0xAF));
+                g2.drawString(hint, in.left, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
+            }
+            g2.dispose();
+        }
+    }
+
+    /** 표 위 머리 띠 (제목 글) */
+    private static JLabel band(String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(SqlMateGui.Look.ui(java.awt.Font.BOLD, 12));
+        l.setForeground(SqlMateGui.Look.TEXT);
+        l.setBorder(BorderFactory.createEmptyBorder(2, 2, 6, 2));
+        return l;
+    }
+
+    /** 표 아래 작은 버튼 */
+    private static JButton smallButton(String text) {
+        JButton b = new SqlMateGui.Look.FlatButton(text, null, false);
+        b.setBorder(BorderFactory.createEmptyBorder(3, 9, 3, 9));
+        return b;
+    }
+
+    /** 제목 띠 + 표 + 아래 작은 버튼 줄 */
+    private static JPanel tablePane(JLabel title, JTable t, JButton... buttons) {
+        JPanel p = new JPanel(new BorderLayout(0, 0));
+        p.setBackground(java.awt.Color.WHITE);
+        p.add(title, BorderLayout.NORTH);
+        JScrollPane sp = new JScrollPane(t);
+        sp.setBorder(BorderFactory.createLineBorder(SqlMateGui.Look.LINE));
+        sp.getViewport().setBackground(java.awt.Color.WHITE);
+        p.add(sp, BorderLayout.CENTER);
+        JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 6));
+        b.setOpaque(false);
+        for (JButton x : buttons) {
+            b.add(x);
+        }
+        p.add(b, BorderLayout.SOUTH);
+        return p;
+    }
+
+    static final java.awt.Color ZEBRA = new java.awt.Color(0xF8, 0xFA, 0xFC);
+    static final java.awt.Color PICKED = new java.awt.Color(0xDC, 0xE8, 0xFB);
+    static final java.awt.Color NO_DESC_BG = new java.awt.Color(0xFF, 0xF4, 0xE5);
+    static final java.awt.Color NO_DESC_FG = new java.awt.Color(0xC2, 0x7A, 0x2C);
+
+    /** 흰 바탕·줄무늬·머리 띠. descCol 이 비면 '설명 없음', countCol 은 오른쪽 정렬 */
+    private static void lookTable(final JTable t, final int descCol, final int countCol) {
+        t.setRowHeight(24);
+        t.setShowGrid(false);
+        t.setIntercellSpacing(new Dimension(0, 0));
+        t.setBackground(java.awt.Color.WHITE);
+        t.setFillsViewportHeight(true);
+        t.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        t.setDefaultRenderer(Object.class, new javax.swing.table.DefaultTableCellRenderer() {
+            public java.awt.Component getTableCellRendererComponent(JTable tb, Object v, boolean sel, boolean focus, int r, int c) {
+                String s = v == null ? "" : v.toString();
+                int mc = tb.convertColumnIndexToModel(c);
+                boolean noDesc = mc == descCol && s.trim().isEmpty();
+                super.getTableCellRendererComponent(tb, noDesc ? "\uc124\uba85 \uc5c6\uc74c" : s, sel, false, r, c);
+                setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+                setHorizontalAlignment(mc == countCol ? javax.swing.SwingConstants.RIGHT : javax.swing.SwingConstants.LEFT);
+                setFont(tb.getFont().deriveFont(noDesc ? java.awt.Font.ITALIC : java.awt.Font.PLAIN));
+                if (sel) {
+                    setBackground(PICKED);
+                } else if (noDesc) {
+                    setBackground(NO_DESC_BG);
+                } else {
+                    setBackground(r % 2 == 1 ? ZEBRA : java.awt.Color.WHITE);
+                }
+                setForeground(noDesc ? NO_DESC_FG : mc == countCol ? SqlMateGui.Look.MUTED : SqlMateGui.Look.TEXT);
+                return this;
+            }
+        });
+        final javax.swing.table.JTableHeader h = t.getTableHeader();
+        h.setReorderingAllowed(false);
+        h.setDefaultRenderer(new javax.swing.table.DefaultTableCellRenderer() {
+            public java.awt.Component getTableCellRendererComponent(JTable tb, Object v, boolean sel, boolean focus, int r, int c) {
+                super.getTableCellRendererComponent(tb, v, false, false, r, c);
+                setFont(SqlMateGui.Look.ui(java.awt.Font.BOLD, 12));
+                setBackground(SqlMateGui.Look.HEADER);
+                setForeground(SqlMateGui.Look.TEXT);
+                setHorizontalAlignment(tb.convertColumnIndexToModel(c) == countCol ? javax.swing.SwingConstants.RIGHT
+                        : javax.swing.SwingConstants.LEFT);
+                setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, SqlMateGui.Look.LINE),
+                        BorderFactory.createEmptyBorder(5, 8, 5, 8)));
+                return this;
+            }
+        });
+    }
+
+    /** 아직 아무것도 없을 때: DB 에서 가져오기·직접 적기 두 가지를 크게 보여 준다 */
+    private JPanel emptyPane(final JButton addTable) {
+        JPanel p = new JPanel(new java.awt.GridBagLayout());
+        p.setBackground(java.awt.Color.WHITE);
+        JPanel box = new JPanel();
+        box.setOpaque(false);
+        box.setLayout(new javax.swing.BoxLayout(box, javax.swing.BoxLayout.Y_AXIS));
+        JLabel title = new JLabel("\uc544\uc9c1 \ub4f1\ub85d\ud55c \uceec\ub7fc \uc124\uba85\uc774 \uc5c6\uc2b5\ub2c8\ub2e4");
+        title.setFont(SqlMateGui.Look.ui(java.awt.Font.BOLD, 16));
+        title.setForeground(SqlMateGui.Look.TEXT);
+        title.setAlignmentX(0.5f);
+        JLabel sub = new JLabel("\ud55c \ubc88\ub9cc \uac00\uc838\uc624\uba74 \uc815\ub82c\ud560 \ub54c \ud14c\uc774\ube14\u00b7\uceec\ub7fc \uc606\uc5d0 \uc124\uba85\uc774 \ubd99\uace0, \ud504\ub85c\uadf8\ub7a8\uc744 \ub2eb\uc544\ub3c4 \ub0a8\uc2b5\ub2c8\ub2e4.");
+        sub.setForeground(SqlMateGui.Look.MUTED);
+        sub.setAlignmentX(0.5f);
+        box.add(title);
+        box.add(javax.swing.Box.createVerticalStrut(6));
+        box.add(sub);
+        box.add(javax.swing.Box.createVerticalStrut(18));
+        box.add(bigChoice("DB \uc5d0\uc11c \ud55c \ubc88\uc5d0 \uac00\uc838\uc624\uae30", "\uc870\ud68c \ucffc\ub9ac\ub97c \ubcf5\uc0ac\ud574 \uc2e4\ud589\ud558\uace0, \uacb0\uacfc\ub97c \ubd99\uc5ec\ub123\uc73c\uba74 \ub05d (\ucd94\ucc9c)", true, new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                openPaste(false, "");
+            }
+        }));
+        box.add(javax.swing.Box.createVerticalStrut(8));
+        box.add(bigChoice("\ud45c\uc5d0 \uc9c1\uc811 \uc801\uae30", "\ud14c\uc774\ube14\uc744 \ud558\ub098 \ub9cc\ub4e4\uace0 \uceec\ub7fc\uacfc \uc124\uba85\uc744 \uce78\uc5d0 \uc9c1\uc811 \uc801\uc2b5\ub2c8\ub2e4 (\uba87 \uac1c\ub9cc \uace0\uce60 \ub54c)", false, new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                cards.show(center, "tables");
+                addTable.doClick();
+            }
+        }));
+        p.add(box);
+        return p;
+    }
+
+    private static JButton bigChoice(String head, String desc, boolean primary, ActionListener a) {
+        JButton b = new SqlMateGui.Look.FlatButton("<html><b style='font-size:12pt'>" + head + "</b><br>"
+                + "<span style='color:" + (primary ? "#DCE8FB" : "#6B7280") + "'>" + desc + "</span></html>", null, primary);
+        b.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
+        b.setBorder(BorderFactory.createEmptyBorder(10, 18, 10, 18));
+        Dimension d = new Dimension(440, 58);
+        b.setPreferredSize(d);
+        b.setMaximumSize(d);
+        b.setAlignmentX(0.5f);
+        b.addActionListener(a);
+        return b;
+    }
+
+    /** 비어 있으면 안내 화면, 아니면 표 */
+    private void updateCard() {
+        if (cards != null) {
+            cards.show(center, tables.isEmpty() ? "empty" : "tables");
+        }
+    }
+
+    /** 맨 아래 오른쪽 요약 (앞에 초록 체크 아이콘): 저장됨 · 테이블 n · 컬럼 m · 설명 없음 k */
+    static String summaryText(List<Tbl> tables) {
+        int cols = 0;
+        int noDesc = 0;
+        for (Tbl t : tables) {
+            cols += t.cols.size();
+            for (String[] c : t.cols) {
+                if (c[1] == null || c[1].trim().isEmpty()) {
+                    noDesc++;
+                }
+            }
+        }
+        return "\uc800\uc7a5\ub428 \u00b7 \ud14c\uc774\ube14 " + tables.size() + " \u00b7 \uceec\ub7fc " + cols + (noDesc > 0 ? " \u00b7 \uc124\uba85 \uc5c6\uc74c " + noDesc : "");
+    }
+
+    private void refreshSummary() {
+        if (summary != null) {
+            summary.setText(summaryText(tables));
+            summary.setToolTipText("\uc800\uc7a5 \uc704\uce58: " + storeFile().getAbsolutePath());
+        }
+        if (tblTitle != null) {
+            tblTitle.setText("\u2460 \ud14c\uc774\ube14 " + tables.size() + "\uac1c"
+                    + (terms.length > 0 && tblTable != null && tblTable.getRowCount() < tables.size()
+                            ? " \uc911 \uac80\uc0c9 \uc77c\uce58 " + tblTable.getRowCount() + "\uac1c" : ""));
+        }
+        updateCard();
     }
 
     private void bindKeys(final JTable t, final boolean tableMode) {
@@ -1629,55 +1851,6 @@ public class SpecEditor {
             return o == null ? "" : o.toString();
         } catch (Exception e) {
             return "";
-        }
-    }
-
-    private void importFromSql() {
-        stopEdits();
-        String sql = sqlSource == null ? "" : sqlSource.getText();
-        if (sql.trim().isEmpty()) {
-            status.setText("\uc785\ub825 \ucc3d\uc5d0 SQL \uc774 \uc5c6\uc2b5\ub2c8\ub2e4.");
-            return;
-        }
-        Map<String, Set<String>> found = harvest(sql);
-        int nt = 0;
-        int nc = 0;
-        Tbl firstNew = null;
-        for (Map.Entry<String, Set<String>> e : found.entrySet()) {
-            boolean had = findTable(e.getKey()) != null;
-            Tbl t = getOrAddTable(e.getKey());
-            if (!had) {
-                nt++;
-                if (firstNew == null) {
-                    firstNew = t;
-                }
-            }
-            for (String c : e.getValue()) {
-                if (upsertCol(t, c, "") == 1) {
-                    nc++;
-                }
-            }
-        }
-        refreshAll(firstNew != null ? firstNew : selectedTable());
-        status.setText(found.isEmpty() ? "SQL \uc5d0\uc11c \ud14c\uc774\ube14\uc744 \ucc3e\uc9c0 \ubabb\ud588\uc2b5\ub2c8\ub2e4(\ubb38\ubc95 \uc624\ub958\uac00 \uc788\uc73c\uba74 \uba3c\uc800 \uace0\uccd0 \uc8fc\uc138\uc694)."
-                : "\ucffc\ub9ac\uc5d0\uc11c \ud14c\uc774\ube14 " + nt + "\uac1c, \uceec\ub7fc " + nc + "\uac1c\ub97c \uc0c8\ub85c \ub4f1\ub85d\ud588\uc2b5\ub2c8\ub2e4. \uc124\uba85 \uce78\ub9cc \ucc44\uc6b0\uba74 \ub429\ub2c8\ub2e4.");
-    }
-
-    private void importFile() {
-        stopEdits();
-        JFileChooser fc = new JFileChooser();
-        fc.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("CSV / TSV / TXT", "csv", "tsv", "txt"));
-        if (fc.showOpenDialog(dlg) != JFileChooser.APPROVE_OPTION) {
-            return;
-        }
-        final File f = fc.getSelectedFile();
-        try {
-            int[] c = importFileData(f);
-            refreshAll(selectedTable());
-            status.setText(f.getName() + ": \ud14c\uc774\ube14 +" + c[0] + ", \uceec\ub7fc +" + c[1] + ", \ub36e\uc5b4\uc4f4 \uc124\uba85 " + c[2]
-                    + " (" + c[3] + "\uc904, " + lastEncoding + ")");
-        } catch (Exception ex) {
-            status.setText("\uba85\uc138 \ubd88\ub7ec\uc624\uae30 \uc2e4\ud328: " + ex.getMessage());
         }
     }
 

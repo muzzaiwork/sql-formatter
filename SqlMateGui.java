@@ -286,6 +286,7 @@ public class SqlMateGui extends JFrame {
         traceArea.setFont(mono);
         traceArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         logTabs.addTab(TRACE_TAB, titled("\uceec\ub7fc \ucd94\uc801 \ucd95\uc57d \ucffc\ub9ac (\ucd94\uc801 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac)", traceArea, true));
+        logTabs.addTab(BIND_TAB, buildBindPanel(mono));
         setTraceExtracts(null);
         resPanel = titled(RES_TITLE, output, true);
         resHead = (JLabel) resPanel.getClientProperty("head");
@@ -400,6 +401,7 @@ public class SqlMateGui extends JFrame {
         installZoom(analysisArea);
         installZoom(traceArea);
         installZoom(skeletonTree);
+        installZoom(bindResult);
         bindKey("control F", "find", new Runnable() {
             public void run() {
                 openFind();
@@ -708,6 +710,169 @@ public class SqlMateGui extends JFrame {
         findBar.revalidate();
     }
 
+    // ---- 바인드 값 탭: 쿼리의 #x# · $x$ · :x 자리에 값을 넣어 바로 실행할 SQL 을 만든다 (포매팅 결과와는 따로) ----
+
+    static final String BIND_TAB = "\uBC14\uC778\uB4DC \uAC12";
+    /** 이름별로 적어 둔 값 (다시 변환해도 같은 이름이면 유지. 파일에 저장하지 않는다) */
+    private final java.util.Map<String, String> bindValues = new java.util.HashMap<String, String>();
+    private final List<String> bindNames = new ArrayList<String>();
+    private javax.swing.JTable bindTable;
+    private final JTextPane bindResult = new JTextPane() {
+        public boolean getScrollableTracksViewportWidth() {
+            return getParent() == null || getUI().getPreferredSize(this).width <= getParent().getSize().width;
+        }
+    };
+    private final JLabel bindInfo = new JLabel();
+    private String bindSource = "";
+
+    private final javax.swing.table.AbstractTableModel bindModel = new javax.swing.table.AbstractTableModel() {
+        public int getRowCount() {
+            return bindNames.size();
+        }
+
+        public int getColumnCount() {
+            return 2;
+        }
+
+        public String getColumnName(int c) {
+            return c == 0 ? "\uC774\uB984" : "\uAC12";
+        }
+
+        public Object getValueAt(int r, int c) {
+            String n = bindNames.get(r);
+            if (c == 0) {
+                return n;
+            }
+            String v = bindValues.get(n);
+            return v == null ? "" : v;
+        }
+
+        public boolean isCellEditable(int r, int c) {
+            return c == 1;
+        }
+
+        public void setValueAt(Object v, int r, int c) {
+            bindValues.put(bindNames.get(r), v == null ? "" : v.toString());
+        }
+    };
+
+    private JPanel buildBindPanel(Font mono) {
+        bindTable = new javax.swing.JTable(bindModel);
+        bindTable.setRowHeight(24);
+        bindTable.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        bindTable.setSurrendersFocusOnKeystroke(true);
+        bindTable.getColumnModel().getColumn(0).setPreferredWidth(110);
+        bindTable.getColumnModel().getColumn(1).setPreferredWidth(170);
+        JScrollPane tsp = new JScrollPane(bindTable);
+        tsp.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, Look.LINE));
+        tsp.setPreferredSize(new Dimension(290, 120));
+
+        bindResult.setFont(mono);
+        bindResult.setEditable(false);
+        bindResult.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        JScrollPane rsp = new JScrollPane(bindResult);
+        rsp.setBorder(BorderFactory.createEmptyBorder());
+
+        JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tsp, rsp);
+        sp.setBorder(BorderFactory.createEmptyBorder());
+        sp.setDividerSize(6);
+        sp.setResizeWeight(0.0);
+
+        Look.FlatButton make = new Look.FlatButton("\uAC12 \uCC44\uC6B4 SQL \uB9CC\uB4E4\uAE30", Look.icon("run", Color.WHITE), true);
+        Look.FlatButton copy = new Look.FlatButton("\uBCF5\uC0AC", Look.icon("copy", Look.TEXT), false);
+        Look.FlatButton clear = new Look.FlatButton("\uAC12 \uC9C0\uC6B0\uAE30", Look.icon("clear", Look.TEXT), false);
+        make.setToolTipText("\uD45C\uC758 \uAC12\uC73C\uB85C \uBC14\uC778\uB4DC \uBCC0\uC218\uB97C \uCC44\uC6B0\uACE0, \uAC12\uC774 \uC788\uB294 \uB3D9\uC801 \uD0DC\uADF8\uB9CC \uB0A8\uAE34 SQL \uC744 \uB9CC\uB4ED\uB2C8\uB2E4. \uC704\uC758 \uD3EC\uB9E4\uD305 \uACB0\uACFC\uB294 \uADF8\uB300\uB85C\uC785\uB2C8\uB2E4.");
+        make.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                makeBound();
+            }
+        });
+        copy.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                if (bindResult.getText().trim().isEmpty()) {
+                    setStatus("\uBCF5\uC0AC\uD560 \uAC12 \uCC44\uC6B4 SQL \uC774 \uC5C6\uC2B5\uB2C8\uB2E4. [\uAC12 \uCC44\uC6B4 SQL \uB9CC\uB4E4\uAE30] \uB97C \uBA3C\uC800 \uB204\uB974\uC138\uC694.", STATUS_WARN);
+                    return;
+                }
+                getToolkit().getSystemClipboard().setContents(new StringSelection(bindResult.getText()), null);
+                setStatus("\uAC12 \uCC44\uC6B4 SQL \uC744 \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4.", STATUS_OK);
+            }
+        });
+        clear.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                if (bindTable.isEditing()) {
+                    bindTable.getCellEditor().cancelCellEditing();
+                }
+                bindValues.clear();
+                bindModel.fireTableDataChanged();
+                bindResult.setText("");
+            }
+        });
+        bindInfo.setForeground(Look.MUTED);
+        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 5));
+        bar.setBackground(Color.WHITE);
+        bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE));
+        bar.add(make);
+        bar.add(copy);
+        bar.add(clear);
+        bar.add(bindInfo);
+
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBorder(BorderFactory.createLineBorder(Look.LINE));
+        panel.add(bar, BorderLayout.NORTH);
+        panel.add(sp, BorderLayout.CENTER);
+        setBindNames(new ArrayList<String>(), "");
+        return panel;
+    }
+
+    /** 변환할 때마다 그 쿼리의 바인드 변수로 표를 다시 만든다 (같은 이름의 값은 유지) */
+    private void setBindNames(List<String> names, String source) {
+        if (bindTable != null && bindTable.isEditing()) {
+            bindTable.getCellEditor().stopCellEditing();
+        }
+        bindSource = source;
+        bindNames.clear();
+        bindNames.addAll(names);
+        bindModel.fireTableDataChanged();
+        bindResult.setText("");
+        int idx = -1;
+        for (int i = 0; i < logTabs.getTabCount(); i++) {
+            if (logTabs.getTitleAt(i).startsWith(BIND_TAB)) {
+                idx = i;
+            }
+        }
+        if (idx >= 0) {
+            logTabs.setTitleAt(idx, names.isEmpty() ? BIND_TAB : BIND_TAB + " (" + names.size() + ")");
+        }
+        bindInfo.setText(names.isEmpty()
+                ? (source.trim().isEmpty() ? "\uBCC0\uD658\uD558\uBA74 \uCFFC\uB9AC\uC758 #\uC774\uB984# \u00B7 $\uC774\uB984$ \u00B7 :\uC774\uB984 \uC774 \uC67C\uCABD \uD45C\uC5D0 \uB098\uC635\uB2C8\uB2E4." : "\uBC14\uC778\uB4DC \uBCC0\uC218 \uC5C6\uC74C")
+                : "\uC22B\uC790\uB294 \uADF8\uB300\uB85C, \uAE00\uC790\uB294 '\u2026' \uB85C, \uBE44\uC6B0\uBA74 NULL. \uBAA9\uB85D(iterate)\uC740 1,2,3 \uCC98\uB7FC \uC27C\uD45C\uB85C.");
+    }
+
+    private void makeBound() {
+        if (bindTable.isEditing()) {
+            bindTable.getCellEditor().stopCellEditing();
+        }
+        if (bindSource.trim().isEmpty()) {
+            setStatus("\uBA3C\uC800 \uCFFC\uB9AC\uB97C \uBCC0\uD658\uD558\uC138\uC694 (Ctrl+Enter).", STATUS_WARN);
+            return;
+        }
+        try {
+            SqlMateEngine.Binder.Result r = SqlMateEngine.Binder.fill(bindSource, bindValues);
+            StringBuilder sb = new StringBuilder();
+            for (String n : r.notes) {
+                sb.append("-- ").append(n).append('\n');
+            }
+            sb.append(r.sql);
+            bindResult.setText(sb.toString());
+            SqlSyntax.recolor(bindResult);
+            bindResult.setCaretPosition(0);
+            setStatus("\uAC12 \uCC44\uC6B4 SQL \uC744 \uB9CC\uB4E4\uC5C8\uC2B5\uB2C8\uB2E4. \uC704\uC758 \uD3EC\uB9E4\uD305 \uACB0\uACFC\uB294 \uADF8\uB300\uB85C\uC785\uB2C8\uB2E4.", STATUS_OK);
+        } catch (RuntimeException ex) {
+            bindResult.setText("");
+            setStatus("\uAC12 \uCC44\uC6B4 SQL \uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: " + ex.getMessage(), STATUS_ERROR);
+        }
+    }
+
     private JPanel buildOptions() {
         // 한 줄 도구 막대: [▶ 변환] 붙여넣기 결과 복사 지우기 | 추적 컬럼 [  ] | 컬럼 설명 등록… 정렬·주석 설정…
         JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 8));
@@ -753,6 +918,7 @@ public class SqlMateGui extends JFrame {
                 logArea.setText("");
                 setAnalysis(null);
                 setTraceExtracts(null);
+                setBindNames(new ArrayList<String>(), "");
                 output.setText("");
                 input.getHighlighter().removeAllHighlights();
                 output.getHighlighter().removeAllHighlights();
@@ -1725,6 +1891,7 @@ public class SqlMateGui extends JFrame {
             logArea.setText("");
             setAnalysis(null);
             setTraceExtracts(null);
+            setBindNames(new ArrayList<String>(), "");
             output.setText("");
             output.getHighlighter().removeAllHighlights();
             input.getHighlighter().removeAllHighlights();
@@ -1753,6 +1920,11 @@ public class SqlMateGui extends JFrame {
             }
             settings.applyDefaults();
             SqlMateEngine.Report rep = SqlMateEngine.process(sql, spec, traces, settings.addSchema);
+            try {
+                setBindNames(rep.hasErrors ? new ArrayList<String>() : SqlMateEngine.Binder.names(sql), rep.hasErrors ? "" : sql);
+            } catch (RuntimeException ignore) {
+                setBindNames(new ArrayList<String>(), "");
+            }
             output.getHighlighter().removeAllHighlights();
             highlightInput(sql, rep);
 

@@ -377,6 +377,47 @@ public class EngineTest {
         check("설정 요약", new SqlMateGui.FormatSettings().summary().equals(
                 "키워드 왼쪽 · 긴 식 읽기 쉽게 · 스키마 붙이기  |  원래 주석 그대로 · 항목 위 줄로 · 명세 설명 달기 · 별칭표 안 달기"));
 
+        // 바인드 값 채우기: 이름 모으기, 값 있는 동적 태그만, 글자·숫자·NULL·목록·$ 자리
+        String bq = "<select id=\"q\">select o.order_no from tb_order o <dynamic prepend=\"where\">"
+                + "<isNotEmpty prepend=\"AND\" property=\"custNo\"> o.cust_no = #custNo# </isNotEmpty>"
+                + "<isNotEmpty prepend=\"AND\" property=\"custNm\"> o.cust_nm like #custNm# || '%' </isNotEmpty>"
+                + "<isNotEmpty prepend=\"AND\" property=\"cds\"> o.stts_cd in <iterate property=\"cds\" open=\"(\" close=\")\" conjunction=\",\">#cds[]#</iterate></isNotEmpty>"
+                + "<isEqual prepend=\"AND\" property=\"today\" compareValue=\"Y\"> o.order_dt <![CDATA[ >= ]]> trunc(sysdate) </isEqual>"
+                + "</dynamic> order by $sortCol$</select>";
+        check("바인드 이름 모으기", SqlMateEngine.Binder.names(bq).equals(Arrays.asList("custNo", "custNm", "cds", "today", "sortCol")));
+        java.util.Map<String, String> bv = new java.util.HashMap<String, String>();
+        bv.put("custNm", "O'Neil");
+        bv.put("cds", "10, 20");
+        bv.put("sortCol", "o.order_no");
+        String bnd = SqlMateEngine.Binder.fill(bq, bv).sql.replaceAll("\\s+", " ");
+        check("바인드: 첫 조건은 dynamic 의 WHERE, 값 없는 조건은 빠짐", bnd.contains("WHERE O.CUST_NM LIKE 'O''Neil' || '%' AND O.STTS_CD IN (10, 20) ORDER BY O.ORDER_NO")
+                && !bnd.contains("CUST_NO") && !bnd.contains("TRUNC"));
+        if (!bnd.contains("WHERE O.CUST_NM")) {
+            System.out.println("   실제: " + bnd);
+        }
+        bv.clear();
+        bv.put("custNo", "0012");
+        bv.put("today", "Y");
+        bv.put("sortCol", "1");
+        bnd = SqlMateEngine.Binder.fill(bq, bv).sql.replaceAll("\\s+", " ");
+        check("바인드: 앞자리 0 은 글자, isEqual·CDATA", bnd.contains("WHERE O.CUST_NO = '0012' AND O.ORDER_DT >= TRUNC(SYSDATE)"));
+        bv.clear();
+        bv.put("f", "TO_DATE('20240101','YYYYMMDD')");
+        bnd = SqlMateEngine.Binder.fill("select * from tb_order where order_dt >= :f and memo = ':f' and cust_no = :c", bv).sql.replaceAll("\\s+", " ");
+        check("바인드: 일반 SQL :이름, 함수 식 그대로, 문자열 안은 그대로, 빈 값 NULL", bnd.contains(">= TO_DATE('20240101', 'YYYYMMDD')")
+                && bnd.contains("MEMO = ':f'") && bnd.contains("CUST_NO = NULL"));
+        bv.clear();
+        bv.put("ids", "7,8");
+        bv.put("custNo", "5");
+        bnd = SqlMateEngine.Binder.fill("<mapper><sql id=\"c\">o.order_no</sql><select id=\"q\">select <include refid=\"c\"/> from tb_order o <where>"
+                + "<if test=\"custNo != null\"> and o.cust_no = #{custNo} </if><if test=\"sttsCd != null\"> and o.stts_cd = #{sttsCd} </if>"
+                + "<if test=\"ids != null\"> and o.order_no in <foreach collection=\"ids\" item=\"id\" open=\"(\" close=\")\" separator=\",\">#{id}</foreach></if>"
+                + "</where></select></mapper>", bv).sql.replaceAll("\\s+", " ");
+        check("바인드: MyBatis include·where·if·foreach", bnd.contains("SELECT O.ORDER_NO FROM TB_ORDER O WHERE O.CUST_NO = 5 AND O.ORDER_NO IN (7, 8)") || bnd.contains("SELECT O.ORDER_NO FROM TB_ORDER O WHERE O.CUST_NO = 5 AND O.ORDER_NO IN (7, 8)".replace("FROM", "  FROM")));
+        if (!bnd.contains("O.CUST_NO = 5")) {
+            System.out.println("   실제: " + bnd);
+        }
+
         System.out.println("EngineTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

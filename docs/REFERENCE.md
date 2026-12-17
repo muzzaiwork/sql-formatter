@@ -45,7 +45,7 @@ java -cp classes TokenizerTest
 | 4 | `SqlLineage.java` | 컬럼 추적 | 1, 2, 3 |
 | 5 | `SqlAnalyzer.java` | 구조 개요(블록 트리)·조인 요약표·조인 위험 감지 | 1, 2, 3 |
 | - | `IbatisFormatter.java` | iBatis 태그 파서, 태그 검증, 태그 안 SQL 정렬 | 1, 2, 3 |
-| - | `SqlMateGui.java`, `SpecEditor.java` | 화면(입력·로그·결과 창), 테이블 명세 편집기(테이블 선등록·여러 줄 붙여넣기·쿼리에서 가져오기) | 전부 |
+| - | `SqlMateGui.java`, `SpecEditor.java` | 화면(입력·로그·결과 창), 컬럼 설명 등록 창(DB 조회 결과 붙여넣기·직접 적기) | 전부 |
 | - | `SqlMateEngine.java` | 처리 순서 전체(판별 → 오류 → 정렬 → 주석 → 추적 → 검증). 화면이 부르는 공용 로직(명령줄 실행 없음) | 전부 |
 | 테스트 | `TokenizerTest`, `ParserTest`, `FormatterTest`, `LineageTest`, `IbatisTest`, `EngineTest`, `SpecEditorTest`, `AnalyzerTest`, `FuzzTest`, `StressTest` | JUnit 없이 main 으로 기대값 비교. `StressTest` 는 `sample/stress_cases.txt` 의 여러 유형 쿼리(235건)와 태그를 무작위로 끼운 iBatis 입력을 돌려 오탐·검증 실패·재정렬 불일치를 확인 | 위 표 참고 |
 

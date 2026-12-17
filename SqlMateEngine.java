@@ -763,4 +763,650 @@ public class SqlMateEngine {
         out.append(gutter).append(snippet).append('\n');
         out.append(blank).append(bar).append("^\n");
     }
+
+    // =====================================================================
+    // 바인드 값 채우기: #x# / $x$ / :x / #{x} 자리에 값을 넣어 바로 실행할 SQL 을 만든다
+    // =====================================================================
+
+    /**
+     * 바인드 값 채우기. 포매팅과는 따로 쓰는 기능(화면의 '바인드 값' 탭)이다.
+     * - iBatis 동적 태그는 넣은 값으로 판단한다: 값이 있으면 isNotEmpty/isNotNull 이 참, iterate 는 쉼표로 나눈 값마다 반복.
+     * - 값은 숫자면 그대로, 글자는 '…'(작은따옴표는 두 번), 비우면 NULL. $x$ 는 글자 그대로.
+     * - 실행하지 않고 SQL 글자만 만든다. 값은 어디에도 저장하지 않는다.
+     */
+    static final class Binder {
+
+        /** 채운 결과 */
+        static final class Result {
+            String sql;            // 값을 채워 정렬한 SQL (정렬하지 못하면 채운 글자 그대로)
+            final List<String> notes = new ArrayList<String>();
+        }
+
+        private static final java.util.regex.Pattern HASH = java.util.regex.Pattern.compile("#\\{\\s*([A-Za-z_][\\w.\\[\\]]*)[^}]*\\}|#([A-Za-z_][\\w.\\[\\]]*)(?:[:,][^#]*)?#");
+        private static final java.util.regex.Pattern DOLLAR = java.util.regex.Pattern.compile("\\$\\{\\s*([A-Za-z_][\\w.]*)[^}]*\\}|\\$([A-Za-z_][\\w.]*)\\$");
+        /** 함수 호출·날짜 키워드는 식 그대로 넣는다 (예: TO_DATE('20240101','YYYYMMDD'), SYSDATE) */
+        private static final java.util.regex.Pattern EXPR = java.util.regex.Pattern.compile(
+                "(?is)[A-Za-z_][\\w.]*\\s*\\(.*\\)|SYSDATE|SYSTIMESTAMP|CURRENT_DATE|CURRENT_TIMESTAMP");
+        private static final java.util.regex.Pattern NUMBER = java.util.regex.Pattern.compile("-?\\d+(\\.\\d+)?");
+        private static final java.util.Set<String> CONDS = new java.util.HashSet<String>(Arrays.asList(
+                "isNull", "isNotNull", "isEmpty", "isNotEmpty", "isPropertyAvailable", "isNotPropertyAvailable",
+                "isEqual", "isNotEqual", "isGreaterThan", "isGreaterEqual", "isLessThan", "isLessEqual",
+                "isParameterPresent", "isNotParameterPresent"));
+        private static final java.util.Set<String> STATEMENTS = new java.util.HashSet<String>(Arrays.asList(
+                "select", "insert", "update", "delete", "statement", "procedure"));
+        private static final java.util.Set<String> TEST_WORDS = new java.util.HashSet<String>(Arrays.asList(
+                "and", "or", "not", "null", "true", "false", "empty", "eq", "neq", "lt", "gt", "lte", "gte"));
+
+        /** 쿼리에 나오는 바인드 변수 이름 (나온 순서, 중복 없이) */
+        static List<String> names(String input) {
+            java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<String>();
+            if (input == null || input.trim().isEmpty()) {
+                return new ArrayList<String>();
+            }
+            if (IbatisFormatter.isIbatis(input)) {
+                IbatisFormatter.XNode root = new IbatisFormatter().parse(input, new ArrayList<SqlTokenizer.Issue>());
+                IbatisFormatter.XNode st = statement(root);
+                collect(st == null ? root : st, root, out, new java.util.HashSet<String>());
+            } else {
+                textNames(input, out, true);
+            }
+            return new ArrayList<String>(out);
+        }
+
+        /** 값을 채운 SQL. values 에 없는 이름은 빈 값(NULL)으로 본다 */
+        static Result fill(String input, java.util.Map<String, String> values) {
+            Result r = new Result();
+            String raw;
+            if (IbatisFormatter.isIbatis(input)) {
+                List<SqlTokenizer.Issue> issues = new ArrayList<SqlTokenizer.Issue>();
+                IbatisFormatter.XNode root = new IbatisFormatter().parse(input, issues);
+                IbatisFormatter.XNode st = statement(root);
+                if (st != null && countStatements(root) > 1) {
+                    r.notes.add("\uBB38\uC7A5\uC774 \uC5EC\uB7EC \uAC1C\uB77C \uCCAB \uBB38\uC7A5(" + st.name + " id=" + attr(st, "id") + ")\uB9CC \uCC44\uC6E0\uC2B5\uB2C8\uB2E4.");
+                }
+                raw = render(st == null ? root : st, root, values, r, new java.util.HashSet<String>()).toString();
+            } else {
+                raw = replaceText(input, values, true, r);
+            }
+            raw = tidy(raw);
+            r.sql = raw;
+            try {
+                SqlFormatter.Options o = new SqlFormatter.Options();
+                o.hoistComments = false;
+                SqlFormatter.Result fr = new SqlFormatter(o).format(raw);
+                SqlTokenizer.Issue err = null;
+                for (SqlTokenizer.Issue i : fr.issues) {
+                    if (!i.warning && err == null) {
+                        err = i;
+                    }
+                }
+                if (err != null) {
+                    r.notes.add("\uCC44\uC6B4 SQL \uC744 \uC815\uB82C\uD558\uC9C0 \uBABB\uD574 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4: " + err.message);
+                } else if (fr.verified && fr.output != null) {
+                    r.sql = fr.output;
+                }
+            } catch (RuntimeException e) {
+                // 정렬하지 못하면 채운 글자 그대로
+            }
+            return r;
+        }
+
+        // ---- 이름 모으기 ----
+
+        private static void collect(IbatisFormatter.XNode n, IbatisFormatter.XNode root, java.util.Set<String> out, java.util.Set<String> seen) {
+            for (IbatisFormatter.XNode c : n.children) {
+                switch (c.kind) {
+                    case TEXT:
+                        textNames(unescape(c.text), out, false);
+                        break;
+                    case CDATA:
+                        textNames(c.text, out, false);
+                        break;
+                    case ELEMENT:
+                        if ("selectKey".equals(c.name)) {
+                            break;
+                        }
+                        if ("include".equals(c.name)) {
+                            String id = attr(c, "refid");
+                            IbatisFormatter.XNode frag = id == null ? null : findSql(root, id);
+                            if (frag != null && seen.add(id)) {
+                                collect(frag, root, out, seen);
+                            }
+                            break;
+                        }
+                        String prop = attr(c, "property");
+                        if (prop == null && ("foreach".equals(c.name))) {
+                            prop = attr(c, "collection");
+                        }
+                        if (prop != null && !prop.trim().isEmpty()) {
+                            out.add(prop.trim());
+                        }
+                        String cmp = attr(c, "compareProperty");
+                        if (cmp != null) {
+                            out.add(cmp.trim());
+                        }
+                        String test = attr(c, "test");
+                        if (test != null) {
+                            java.util.regex.Matcher m = java.util.regex.Pattern.compile("'[^']*'|\"[^\"]*\"|([A-Za-z_][\\w.]*)").matcher(test);
+                            while (m.find()) {
+                                if (m.group(1) != null && !TEST_WORDS.contains(m.group(1).toLowerCase(Locale.ROOT))) {
+                                    out.add(m.group(1));
+                                }
+                            }
+                        }
+                        if ("iterate".equals(c.name) || "foreach".equals(c.name)) {
+                            // 반복 안의 #list[]# · #{item} 은 반복 대상 이름으로 이미 넣었다
+                            java.util.Set<String> inner = new java.util.LinkedHashSet<String>();
+                            collect(c, root, inner, seen);
+                            String item = attr(c, "item");
+                            for (String x : inner) {
+                                String base = x.replaceAll("\\[\\].*$", "");
+                                if (prop != null && (base.equals(prop.trim()) || x.startsWith("[]"))) {
+                                    continue;
+                                }
+                                if (item != null && (x.equals(item) || x.startsWith(item + "."))) {
+                                    continue;
+                                }
+                                out.add(x);
+                            }
+                            break;
+                        }
+                        collect(c, root, out, seen);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+
+        private static void textNames(String t, java.util.Set<String> out, boolean colon) {
+            for (java.util.regex.Pattern p : new java.util.regex.Pattern[]{HASH, DOLLAR}) {
+                java.util.regex.Matcher m = p.matcher(t);
+                while (m.find()) {
+                    String n = m.group(1) != null ? m.group(1) : m.group(2);
+                    out.add(n.replaceAll("\\[\\]$", ""));
+                }
+            }
+            if (colon) {
+                for (int[] c : colons(t)) {
+                    out.add(t.substring(c[0] + 1, c[1]));
+                }
+            }
+        }
+
+        /** 일반 SQL 의 :이름 자리 (문자열·주석 안과 ::, := 는 뺀다) */
+        private static List<int[]> colons(String t) {
+            List<int[]> out = new ArrayList<int[]>();
+            int i = 0, n = t.length();
+            while (i < n) {
+                char ch = t.charAt(i);
+                if (ch == '\'') {
+                    int j = i + 1;
+                    while (j < n && !(t.charAt(j) == '\'' && (j + 1 >= n || t.charAt(j + 1) != '\''))) {
+                        j += t.charAt(j) == '\'' ? 2 : 1;
+                    }
+                    i = j + 1;
+                    continue;
+                }
+                if (ch == '-' && i + 1 < n && t.charAt(i + 1) == '-') {
+                    int j = t.indexOf('\n', i);
+                    i = j < 0 ? n : j;
+                    continue;
+                }
+                if (ch == '/' && i + 1 < n && t.charAt(i + 1) == '*') {
+                    int j = t.indexOf("*/", i + 2);
+                    i = j < 0 ? n : j + 2;
+                    continue;
+                }
+                if (ch == ':' && i + 1 < n && (Character.isLetter(t.charAt(i + 1)) || t.charAt(i + 1) == '_')
+                        && (i == 0 || t.charAt(i - 1) != ':')) {
+                    int j = i + 1;
+                    while (j < n && (Character.isLetterOrDigit(t.charAt(j)) || t.charAt(j) == '_')) {
+                        j++;
+                    }
+                    out.add(new int[]{i, j});
+                    i = j;
+                    continue;
+                }
+                i++;
+            }
+            return out;
+        }
+
+        // ---- 채우기 ----
+
+        /** 조각 하나: 앞에 붙일 prepend 와 본문 */
+        private static final class Part {
+            String prepend;
+            StringBuilder body = new StringBuilder();
+        }
+
+        private static StringBuilder render(IbatisFormatter.XNode n, IbatisFormatter.XNode root, java.util.Map<String, String> v, Result r, java.util.Set<String> seen) {
+            StringBuilder sb = new StringBuilder();
+            for (Part p : parts(n, root, v, r, seen)) {
+                if (p.prepend != null && p.body.toString().trim().length() > 0) {
+                    sb.append(' ').append(p.prepend).append(' ');
+                }
+                sb.append(p.body);
+            }
+            return sb;
+        }
+
+        /** 자식들을 조각으로. 동적 태그는 참일 때만, prepend 는 조각에 따로 둔다 (dynamic 이 첫 prepend 를 바꿔 쓰도록) */
+        private static List<Part> parts(IbatisFormatter.XNode n, IbatisFormatter.XNode root, java.util.Map<String, String> v, Result r, java.util.Set<String> seen) {
+            List<Part> out = new ArrayList<Part>();
+            for (IbatisFormatter.XNode c : n.children) {
+                Part p = new Part();
+                switch (c.kind) {
+                    case TEXT:
+                        p.body.append(replaceText(unescape(c.text), v, false, r));
+                        break;
+                    case CDATA:
+                        p.body.append(replaceText(c.text, v, false, r));
+                        break;
+                    case ELEMENT:
+                        element(c, root, v, r, seen, p);
+                        break;
+                    default:
+                        continue;
+                }
+                out.add(p);
+            }
+            return out;
+        }
+
+        private static void element(IbatisFormatter.XNode c, IbatisFormatter.XNode root, java.util.Map<String, String> v, Result r, java.util.Set<String> seen, Part p) {
+            String name = c.name;
+            if ("selectKey".equals(name)) {
+                return;
+            }
+            if ("include".equals(name)) {
+                String id = attr(c, "refid");
+                IbatisFormatter.XNode frag = id == null ? null : findSql(root, id);
+                if (frag == null) {
+                    r.notes.add("<include refid=\"" + id + "\"/> \uC758 <sql> \uC870\uAC01\uC774 \uBD99\uC5EC\uB123\uC740 \uBC94\uC704\uC5D0 \uC5C6\uC5B4 \uBE44\uC6CC \uB461\uB2C8\uB2E4.");
+                    return;
+                }
+                if (!seen.add(id)) {
+                    return;
+                }
+                p.body.append(' ').append(render(frag, root, v, r, seen)).append(' ');
+                seen.remove(id);
+                return;
+            }
+            p.prepend = attr(c, "prepend");
+            if ("dynamic".equals(name)) {
+                List<Part> kids = parts(c, root, v, r, seen);
+                boolean first = true;
+                StringBuilder body = new StringBuilder();
+                for (Part k : kids) {
+                    boolean has = k.body.toString().trim().length() > 0;
+                    if (has && k.prepend != null && !first) {
+                        body.append(' ').append(k.prepend).append(' ');
+                    }
+                    body.append(k.body);
+                    if (has && k.prepend != null) {
+                        first = false;
+                    } else if (has && first && !k.body.toString().trim().isEmpty() && k.prepend == null) {
+                        first = false;
+                    }
+                }
+                if (body.toString().trim().isEmpty()) {
+                    p.prepend = null;
+                }
+                p.body.append(' ').append(body).append(' ');
+                return;
+            }
+            if (CONDS.contains(name)) {
+                if (cond(c, v)) {
+                    p.body.append(' ').append(render(c, root, v, r, seen)).append(' ');
+                    if ("true".equals(attr(c, "removeFirstPrepend"))) {
+                        // removeFirstPrepend: 첫 조각의 prepend 를 빼고 다시
+                        p.body.setLength(0);
+                        List<Part> kids = parts(c, root, v, r, seen);
+                        boolean done = false;
+                        for (Part k : kids) {
+                            if (!done && k.body.toString().trim().length() > 0) {
+                                k.prepend = null;
+                                done = true;
+                            }
+                            if (k.prepend != null && k.body.toString().trim().length() > 0) {
+                                p.body.append(' ').append(k.prepend).append(' ');
+                            }
+                            p.body.append(k.body);
+                        }
+                    }
+                }
+                return;
+            }
+            if ("iterate".equals(name) || "foreach".equals(name)) {
+                boolean my = "foreach".equals(name);
+                String prop = attr(c, my ? "collection" : "property");
+                String list = prop == null ? null : v.get(prop.trim());
+                if (list == null || list.trim().isEmpty()) {
+                    r.notes.add(prop + " \uAC12\uC774 \uC5C6\uC5B4 \uBC18\uBCF5(" + name + ")\uC744 \uBE44\uC6E0\uC2B5\uB2C8\uB2E4.");
+                    p.prepend = null;
+                    return;
+                }
+                String open = nz(attr(c, "open")), close = nz(attr(c, "close"));
+                String conj = nz(attr(c, my ? "separator" : "conjunction"));
+                String item = my ? nz(attr(c, "item")) : null;
+                String[] items = list.split(",");
+                p.body.append(' ').append(open);
+                for (int i = 0; i < items.length; i++) {
+                    java.util.Map<String, String> vi = new java.util.HashMap<String, String>(v);
+                    String it = items[i].trim();
+                    if (prop != null) {
+                        vi.put(prop.trim() + "[]", it);
+                    }
+                    if (item != null && !item.isEmpty()) {
+                        vi.put(item, it);
+                    }
+                    if (i > 0) {
+                        p.body.append(conj);
+                    }
+                    p.body.append(render(c, root, vi, r, seen).toString().trim());
+                }
+                p.body.append(close).append(' ');
+                return;
+            }
+            if ("if".equals(name)) {
+                if (test(attr(c, "test"), v)) {
+                    p.body.append(' ').append(render(c, root, v, r, seen)).append(' ');
+                }
+                p.prepend = null;
+                return;
+            }
+            if ("choose".equals(name)) {
+                for (IbatisFormatter.XNode w : c.children) {
+                    if (w.kind != IbatisFormatter.Kind.ELEMENT) {
+                        continue;
+                    }
+                    if ("otherwise".equals(w.name) || ("when".equals(w.name) && test(attr(w, "test"), v))) {
+                        p.body.append(' ').append(render(w, root, v, r, seen)).append(' ');
+                        break;
+                    }
+                }
+                p.prepend = null;
+                return;
+            }
+            if ("where".equals(name) || "set".equals(name) || "trim".equals(name)) {
+                String body = render(c, root, v, r, seen).toString().trim();
+                String prefix = "where".equals(name) ? "WHERE" : "set".equals(name) ? "SET" : nz(attr(c, "prefix"));
+                String pre = "where".equals(name) ? "AND |OR " : nz(attr(c, "prefixOverrides"));
+                String suf = "set".equals(name) ? "," : nz(attr(c, "suffixOverrides"));
+                for (String o : pre.split("\\|")) {
+                    if (!o.trim().isEmpty() && body.toUpperCase(Locale.ROOT).startsWith(o.trim().toUpperCase(Locale.ROOT))
+                            && (body.length() == o.trim().length() || !Character.isLetterOrDigit(body.charAt(o.trim().length())))) {
+                        body = body.substring(o.trim().length()).trim();
+                        break;
+                    }
+                }
+                for (String o : suf.split("\\|")) {
+                    if (!o.trim().isEmpty() && body.toUpperCase(Locale.ROOT).endsWith(o.trim().toUpperCase(Locale.ROOT))) {
+                        body = body.substring(0, body.length() - o.trim().length()).trim();
+                        break;
+                    }
+                }
+                if (!body.isEmpty()) {
+                    p.body.append(' ').append(prefix).append(' ').append(body).append(' ').append(nz(attr(c, "suffix"))).append(' ');
+                }
+                p.prepend = null;
+                return;
+            }
+            // 그 밖의 태그(문장 태그 등)는 안쪽만
+            p.body.append(' ').append(render(c, root, v, r, seen)).append(' ');
+        }
+
+        /** iBatis 조건 태그 판단 (빈 칸은 값 없음 = null 로 본다) */
+        private static boolean cond(IbatisFormatter.XNode c, java.util.Map<String, String> v) {
+            String prop = nz(attr(c, "property")).trim();
+            String val = v.get(prop);
+            boolean has = val != null && !val.trim().isEmpty();
+            String n = c.name;
+            if ("isNotEmpty".equals(n) || "isNotNull".equals(n) || "isPropertyAvailable".equals(n)) {
+                return has;
+            }
+            if ("isEmpty".equals(n) || "isNull".equals(n) || "isNotPropertyAvailable".equals(n)) {
+                return !has;
+            }
+            if ("isParameterPresent".equals(n)) {
+                return true;
+            }
+            if ("isNotParameterPresent".equals(n)) {
+                return false;
+            }
+            String other = attr(c, "compareProperty") != null ? v.get(attr(c, "compareProperty").trim()) : attr(c, "compareValue");
+            int cmp = compare(val, other);
+            if ("isEqual".equals(n)) {
+                return has && cmp == 0;
+            }
+            if ("isNotEqual".equals(n)) {
+                return !has || cmp != 0;
+            }
+            if (!has) {
+                return false;
+            }
+            if ("isGreaterThan".equals(n)) {
+                return cmp > 0;
+            }
+            if ("isGreaterEqual".equals(n)) {
+                return cmp >= 0;
+            }
+            if ("isLessThan".equals(n)) {
+                return cmp < 0;
+            }
+            return cmp <= 0; // isLessEqual
+        }
+
+        private static int compare(String a, String b) {
+            a = unquote(a == null ? "" : a.trim());
+            b = unquote(b == null ? "" : b.trim());
+            if (NUMBER.matcher(a).matches() && NUMBER.matcher(b).matches()) {
+                return new java.math.BigDecimal(a).compareTo(new java.math.BigDecimal(b));
+            }
+            return a.compareTo(b);
+        }
+
+        /** MyBatis test 식: and/or 로 이은 'x != null', "x != ''", 'x == 값' 정도만 판단한다 */
+        static boolean test(String expr, java.util.Map<String, String> v) {
+            if (expr == null) {
+                return false;
+            }
+            for (String or : expr.split("(?i)\\s+or\\s+|\\|\\|")) {
+                boolean all = true;
+                for (String and : or.split("(?i)\\s+and\\s+|&&")) {
+                    if (!atom(and.trim(), v)) {
+                        all = false;
+                        break;
+                    }
+                }
+                if (all) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean atom(String a, java.util.Map<String, String> v) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\(?\\s*([A-Za-z_][\\w.]*)\\s*(!=|==|<>|>=|<=|>|<|\\bneq\\b|\\beq\\b)\\s*(.+?)\\s*\\)?$").matcher(a);
+            if (!m.find()) {
+                java.util.regex.Matcher one = java.util.regex.Pattern.compile("^\\(?\\s*([A-Za-z_][\\w.]*)\\s*\\)?$").matcher(a);
+                if (one.find()) {
+                    String x = v.get(one.group(1));
+                    return x != null && !x.trim().isEmpty() && !"false".equalsIgnoreCase(x.trim());
+                }
+                return true; // 모르는 식은 참으로 (조건을 넣은 쿼리 쪽을 보여 준다)
+            }
+            String val = v.get(m.group(1));
+            boolean has = val != null && !val.trim().isEmpty();
+            String op = m.group(2), rhs = m.group(3).trim();
+            boolean ne = op.equals("!=") || op.equals("<>") || op.equalsIgnoreCase("neq");
+            if (rhs.equalsIgnoreCase("null") || rhs.equals("''") || rhs.equals("\"\"")) {
+                return ne ? has : !has;
+            }
+            if (!has) {
+                return ne;
+            }
+            int c = compare(val, rhs);
+            if (op.equals("==") || op.equalsIgnoreCase("eq")) {
+                return c == 0;
+            }
+            if (ne) {
+                return c != 0;
+            }
+            if (op.equals(">")) {
+                return c > 0;
+            }
+            if (op.equals(">=")) {
+                return c >= 0;
+            }
+            if (op.equals("<")) {
+                return c < 0;
+            }
+            return c <= 0;
+        }
+
+        /** 글자 안의 #x# · $x$ (· 일반 SQL 이면 :x) 를 값으로 */
+        private static String replaceText(String t, java.util.Map<String, String> v, boolean colon, Result r) {
+            StringBuffer sb = new StringBuffer();
+            java.util.regex.Matcher m = HASH.matcher(t);
+            while (m.find()) {
+                String n = m.group(1) != null ? m.group(1) : m.group(2);
+                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(literal(lookup(v, n))));
+            }
+            m.appendTail(sb);
+            t = sb.toString();
+            sb = new StringBuffer();
+            m = DOLLAR.matcher(t);
+            while (m.find()) {
+                String n = m.group(1) != null ? m.group(1) : m.group(2);
+                String val = lookup(v, n);
+                if (val == null || val.trim().isEmpty()) {
+                    r.notes.add("$" + n + "$ \uAC12\uC774 \uC5C6\uC5B4 \uBE48\uCE78\uC73C\uB85C \uB461\uB2C8\uB2E4 ($ \uC790\uB9AC\uB294 \uAE00\uC790 \uADF8\uB300\uB85C \uB4E4\uC5B4\uAC11\uB2C8\uB2E4).");
+                }
+                m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(val == null ? "" : val));
+            }
+            m.appendTail(sb);
+            t = sb.toString();
+            if (colon) {
+                StringBuilder o = new StringBuilder();
+                int last = 0;
+                for (int[] c : colons(t)) {
+                    o.append(t, last, c[0]).append(literal(lookup(v, t.substring(c[0] + 1, c[1]))));
+                    last = c[1];
+                }
+                o.append(t.substring(last));
+                t = o.toString();
+            }
+            return t;
+        }
+
+        private static String lookup(java.util.Map<String, String> v, String n) {
+            String x = v.get(n);
+            if (x == null && n.endsWith("[]")) {
+                x = v.get(n);
+            }
+            if (x == null && n.contains("[]")) {
+                x = v.get(n.substring(0, n.indexOf("[]") + 2));
+            }
+            return x;
+        }
+
+        /** 값 하나를 SQL 글자로: 빈 값 NULL, 숫자 그대로, 이미 '…' 면 그대로, 나머지는 '…' */
+        static String literal(String val) {
+            if (val == null || val.trim().isEmpty()) {
+                return "NULL";
+            }
+            String t = val.trim();
+            boolean leadingZero = t.length() > 1 && t.startsWith("0") && t.charAt(1) != '.';
+            if (t.equalsIgnoreCase("null") || (NUMBER.matcher(t).matches() && !leadingZero)
+                    || (t.length() >= 2 && t.startsWith("'") && t.endsWith("'"))
+                    || EXPR.matcher(t).matches()) {
+                return t;
+            }
+            return "'" + t.replace("'", "''") + "'";
+        }
+
+        private static String unquote(String s) {
+            if (s.length() >= 2 && (s.startsWith("'") && s.endsWith("'") || s.startsWith("\"") && s.endsWith("\""))) {
+                return s.substring(1, s.length() - 1);
+            }
+            return s;
+        }
+
+        // ---- 도움 ----
+
+        private static IbatisFormatter.XNode statement(IbatisFormatter.XNode n) {
+            for (IbatisFormatter.XNode c : n.children) {
+                if (c.kind != IbatisFormatter.Kind.ELEMENT) {
+                    continue;
+                }
+                if (STATEMENTS.contains(c.name)) {
+                    return c;
+                }
+                IbatisFormatter.XNode in = statement(c);
+                if (in != null) {
+                    return in;
+                }
+            }
+            return null;
+        }
+
+        private static int countStatements(IbatisFormatter.XNode n) {
+            int k = 0;
+            for (IbatisFormatter.XNode c : n.children) {
+                if (c.kind == IbatisFormatter.Kind.ELEMENT) {
+                    k += STATEMENTS.contains(c.name) ? 1 : countStatements(c);
+                }
+            }
+            return k;
+        }
+
+        private static IbatisFormatter.XNode findSql(IbatisFormatter.XNode n, String id) {
+            for (IbatisFormatter.XNode c : n.children) {
+                if (c.kind != IbatisFormatter.Kind.ELEMENT) {
+                    continue;
+                }
+                if ("sql".equals(c.name) && (id.equals(attr(c, "id")) || id.endsWith("." + attr(c, "id")))) {
+                    return c;
+                }
+                IbatisFormatter.XNode in = findSql(c, id);
+                if (in != null) {
+                    return in;
+                }
+            }
+            return null;
+        }
+
+        static String attr(IbatisFormatter.XNode n, String name) {
+            for (IbatisFormatter.Attr a : n.attrs) {
+                if (a.name.equals(name)) {
+                    return a.value;
+                }
+            }
+            return null;
+        }
+
+        private static String nz(String s) {
+            return s == null ? "" : s;
+        }
+
+        private static String unescape(String t) {
+            return t.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&");
+        }
+
+        /** 빈 줄·줄 끝 공백 정리 (내용은 그대로) */
+        private static String tidy(String s) {
+            StringBuilder sb = new StringBuilder();
+            for (String ln : s.split("\n", -1)) {
+                String t = ln.replaceAll("\\s+$", "");
+                if (t.trim().isEmpty()) {
+                    continue;
+                }
+                sb.append(t).append('\n');
+            }
+            return sb.toString().trim();
+        }
+    }
 }
