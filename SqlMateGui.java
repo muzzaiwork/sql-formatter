@@ -84,6 +84,8 @@ public class SqlMateGui extends JFrame {
     /** 원래 쿼리의 주석: 0 = 유지(기본), 1 = 모두 지움 (XML 주석까지, 힌트는 남김) */
     private final javax.swing.JComboBox<String> keepCommentsBox = new javax.swing.JComboBox<String>(new String[] {"\uC720\uC9C0", "\uBAA8\uB450 \uC9C0\uC6C0"});
     /** 명세 설명 주석 달기 */
+    /** SELECT 위 별칭표: 0 = 끔(기본), 1 = 켬 (블록마다 그 블록 테이블만) */
+    private final javax.swing.JComboBox<String> aliasHeaderBox = new javax.swing.JComboBox<String>(new String[] {"\uB054", "\uCF2C"});
     private final javax.swing.JCheckBox specCommentsCk = new javax.swing.JCheckBox("\uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30", true);
     private final javax.swing.JCheckBox compactCk = new javax.swing.JCheckBox("\uae34 \uc2dd \uc77d\uae30 \uc27d\uac8c", true);
     private final javax.swing.JCheckBox schemaCk = new javax.swing.JCheckBox("\uD14C\uC774\uBE14\uBA85\uC5D0 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30(\uBA85\uC138 \uAE30\uC900)", true);
@@ -466,7 +468,7 @@ public class SqlMateGui extends JFrame {
         keepCommentsBox.setToolTipText("\uBAA8\uB450 \uC9C0\uC6C0: \uC6D0\uB798 \uCFFC\uB9AC\uC758 \uC8FC\uC11D(-- \u00B7 /* */ \u00B7 iBatis XML \uC8FC\uC11D <!-- -->)\uC744 \uC9C0\uC6B0\uACE0 \uC815\uB82C\uD569\uB2C8\uB2E4. "
                 + "\uD78C\uD2B8(/*+ */)\uB294 \uB0A8\uAE41\uB2C8\uB2E4. "
                 + "\uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30\uC640 \uD568\uAED8 \uC4F0\uBA74 \uC608\uC804 \uC124\uBA85\uC744 \uC9C0\uC6B0\uACE0 \uC9C0\uAE08 \uBA85\uC138\uB85C \uC0C8\uB85C \uB2EC\uC544\uC694.");
-        specCommentsCk.setToolTipText("\uBA85\uC138\uC758 \uC124\uBA85\uC744 \uC8FC\uC11D\uC73C\uB85C \uB2F5\uB2C8\uB2E4: \uCEEC\uB7FC -- \uC124\uBA85, \uD14C\uC774\uBE14 -- [\uD14C\uC774\uBE14] \uC124\uBA85, ON \uC870\uAC74 -- \uC870\uC778: \uC124\uBA85, \uB9E8 \uC704 \uBCC4\uCE6D\uD45C. "
+        specCommentsCk.setToolTipText("\uBA85\uC138\uC758 \uC124\uBA85\uC744 \uC8FC\uC11D\uC73C\uB85C \uB2F5\uB2C8\uB2E4: \uCEEC\uB7FC -- \uC124\uBA85, \uD14C\uC774\uBE14 -- [\uD14C\uC774\uBE14] \uC124\uBA85, ON \uC870\uAC74 -- \uC870\uC778: \uC124\uBA85. "
                 + "\uB044\uC5B4\uB3C4 \uBA85\uC138\uB294 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30\u00B7\uC5C6\uB294 \uD14C\uC774\uBE14 \uACBD\uACE0\u00B7\uCEEC\uB7FC \uCD94\uC801\uC5D0 \uC4F0\uC785\uB2C8\uB2E4.");
         keepCommentsBox.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
@@ -476,6 +478,14 @@ public class SqlMateGui extends JFrame {
         row3.add(new JLabel("\uAE30\uC874 \uC8FC\uC11D"));
         row3.add(keepCommentsBox);
         row3.add(specCommentsCk);
+        aliasHeaderBox.setToolTipText("\uCF2C: SELECT \uC704\uC5D0 \uADF8 SELECT \uC758 \uD14C\uC774\uBE14 \uBCC4\uCE6D\uD45C(-- \uD14C\uC774\uBE14: O=\uC8FC\uBB38, C=\uACE0\uAC1D)\uB97C \uB2F5\uB2C8\uB2E4. \uC11C\uBE0C\uCFFC\uB9AC\uB294 \uADF8 \uC5EC\uB294 \uAD04\uD638 \uC606\uC5D0 \uC11C\uBE0C\uCFFC\uB9AC \uD14C\uC774\uBE14\uB9CC \uC801\uC2B5\uB2C8\uB2E4. \uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30\uAC00 \uCF1C\uC838 \uC788\uC744 \uB54C\uB9CC \uC501\uB2C8\uB2E4.");
+        specCommentsCk.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                aliasHeaderBox.setEnabled(specCommentsCk.isSelected()); // 설명을 안 달면 별칭표도 없다
+            }
+        });
+        row3.add(new JLabel("SELECT \uC704 \uBCC4\uCE6D\uD45C"));
+        row3.add(aliasHeaderBox);
         row3.add(hoistCk);
         p.add(row3);
         return p;
@@ -1140,6 +1150,7 @@ public class SqlMateGui extends JFrame {
             SqlFormatter.defaultLeftKeywords = leftCk.isSelected();
             SqlFormatter.defaultHoistComments = hoistCk.isSelected();
             SqlFormatter.defaultSpecComments = specCommentsCk.isSelected();
+            SqlFormatter.defaultAliasHeader = aliasHeaderBox.getSelectedIndex() == 1;
             SqlMateEngine.defaultKeepComments = keepCommentsBox.getSelectedIndex() == 0;
             SqlFormatter.defaultCompactExpr = compactCk.isSelected();
             SqlMateEngine.Report rep = SqlMateEngine.process(sql, spec, traces, schemaCk.isSelected());

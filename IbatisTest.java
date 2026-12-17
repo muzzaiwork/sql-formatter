@@ -309,6 +309,7 @@ public class IbatisTest {
 
         // 명세 설명 구분: iBatis 도 <select> 안 SQL 첫 줄 위에 별칭표, ON 조건은 "조인:"
         SqlFormatter.Options sso = new SqlFormatter.Options();
+        sso.aliasHeader = true;
         sso.spec = TableSpec.fromString("TB_ORDER,,주문\nTB_ORDER,ORDER_NO,주문번호\nTB_CUST,,고객\nTB_CUST,CUST_NO,고객번호\nTB_CUST,GRADE_CD,등급코드\n");
         r = new IbatisFormatter(new SqlFormatter(sso)).format("<select id=\"q\">select o.order_no from tb_order o join tb_cust c on c.cust_no = o.cust_no"
                 + " <isNotEmpty prepend=\"and\" property=\"g\">c.grade_cd = #g#</isNotEmpty></select>");

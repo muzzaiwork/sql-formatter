@@ -44,6 +44,8 @@ public class SqlFormatter {
         public boolean leftKeywords = defaultLeftKeywords;
         /** 명세 설명 주석(-- 설명, -- [테이블] 설명, -- 조인: 설명, 별칭표)을 단다. 끄면 명세는 스키마·경고·추적에만 쓴다 */
         public boolean specComments = defaultSpecComments;
+        /** SELECT 위 별칭표(-- 테이블: O=주문, ...)를 단다. 블록(바깥 쿼리·서브쿼리)마다 그 블록의 테이블만 */
+        public boolean aliasHeader = defaultAliasHeader;
         /** 항목 앞뒤 주석(쉼표 뒤 블록 주석, 항목 끝 줄 주석 등)을 그 항목 위 줄로 올린다 */
         public boolean hoistComments = defaultHoistComments;
         /** 긴 식 읽기 쉽게: 짧은 스칼라 서브쿼리는 한 줄로, 길어진 CASE 는 THEN 을 WHEN 아래 줄로 */
@@ -57,6 +59,8 @@ public class SqlFormatter {
 
     /** 새 Options 의 specComments 기본값 (GUI 체크박스가 바꾼다) */
     public static volatile boolean defaultSpecComments = true;
+    /** 새 Options 의 aliasHeader 기본값 (GUI 선택상자가 바꾼다) */
+    public static volatile boolean defaultAliasHeader = false;
     /** 새 Options 의 hoistComments 기본값 (GUI 체크박스가 바꾼다) */
     public static volatile boolean defaultHoistComments = false;
 
@@ -2419,12 +2423,12 @@ public class SqlFormatter {
     private int blockSeq;
 
     private void startHeaders(boolean on) {
-        headerEnts = on ? new ArrayList<String[]>() : null;
+        headerEnts = on && opt.aliasHeader ? new ArrayList<String[]>() : null;
     }
 
     /**
-     * 모은 별칭표 항목을 끼워 넣는다. 문장 맨 위(stmtPos)에 한 번 적되, 같은 별칭이 다른 테이블로 또 쓰이면
-     * 바깥(얕은) 쪽을 맨 위에 두고 안쪽 것은 그 블록(서브쿼리·인라인 뷰·UNION 갈래) SELECT 바로 위에 따로 적는다.
+     * 모은 별칭표 항목을 끼워 넣는다. 블록마다 그 블록의 테이블만 적는다: 바깥 쿼리는 문장 맨 위(stmtPos),
+     * 괄호 안 서브쿼리는 그 여는 괄호 옆(SELECT 바로 윗줄 끝).
      * stmtPos 는 문장이 시작하는 자리(그 줄의 base 열), base 는 문장 기준 열.
      */
     private void applyHeaders(Out o, int stmtPos, int base) {
@@ -2434,31 +2438,12 @@ public class SqlFormatter {
             o.selAt.clear();
             return;
         }
-        // 별칭마다 맨 위에 둘 설명: 따로 달 자리가 없는(괄호 안 서브쿼리가 아닌) 쪽, 그다음 얕은 깊이, 먼저 나온 것
-        Set<String> hostable = new HashSet<String>();
-        for (String[] e : ents) {
-            if (o.selAt.containsKey(Integer.valueOf(e[2]))) {
-                hostable.add(e[0] + "=" + e[1]);
-            }
-        }
-        Map<String, String[]> winner = new HashMap<String, String[]>();
-        for (String[] e : ents) {
-            String[] w = winner.get(e[0]);
-            boolean eh = hostable.contains(e[0] + "=" + e[1]);
-            boolean wh = w != null && hostable.contains(w[0] + "=" + w[1]);
-            if (w == null || (wh && !eh) || (wh == eh && Integer.parseInt(e[3]) < Integer.parseInt(w[3]))) {
-                winner.put(e[0], e);
-            }
-        }
+        // 블록마다 그 블록의 테이블만: 괄호 안 서브쿼리(인라인 뷰·WITH·스칼라 서브쿼리 등)는 그 여는 괄호 옆에,
+        // 따로 달 자리가 없는 블록(바깥 쿼리, UNION 갈래 등)은 문장 맨 위에
         List<String> top = new ArrayList<String>();
         final Map<Integer, List<String>> local = new HashMap<Integer, List<String>>();
-        Set<String> placed = new HashSet<String>();
         for (String[] e : ents) {
             String entry = e[0] + "=" + e[1];
-            if (winner.get(e[0])[1].equals(e[1])) {
-                addOnce(top, entry);
-                continue;
-            }
             Integer blk = Integer.valueOf(e[2]);
             if (o.selAt.containsKey(blk)) {
                 List<String> l = local.get(blk);
@@ -2467,13 +2452,7 @@ public class SqlFormatter {
                     local.put(blk, l);
                 }
                 addOnce(l, entry);
-                placed.add(entry);
-            }
-        }
-        // 자리를 못 찾은 항목(재기 위해 미리 그린 블록 것만 있는 경우 등)은 맨 위에
-        for (String[] e : ents) {
-            String entry = e[0] + "=" + e[1];
-            if (!winner.get(e[0])[1].equals(e[1]) && !placed.contains(entry)) {
+            } else {
                 addOnce(top, entry);
             }
         }
@@ -2493,6 +2472,17 @@ public class SqlFormatter {
             List<String> lines = headerLines(local.get(sp[2]));
             if (lines.isEmpty() || precededBy(o.sb, sp[0], lines.get(lines.size() - 1))) {
                 continue; // 다시 정렬한 경우: 이미 같은 별칭표가 SELECT 바로 위에 있다
+            }
+            int pe = parenLineEnd(o.sb, sp[0]);
+            if (pe >= 0) {
+                // 괄호가 윗줄 끝에 있으면(WITH X AS () 그 괄호 옆에, SELECT 줄은 그대로
+                StringBuilder h = new StringBuilder();
+                for (String l : lines) {
+                    h.append(h.length() == 0 ? " " : "\n" + spaces(sp[1])).append(l);
+                    o.annos.add(l);
+                }
+                o.insertAt(pe, h.toString());
+                continue;
             }
             // 여는 괄호 옆에 주석, SELECT 는 다음 줄 같은 열 (openSubquery 가 괄호 뒤 주석을 그리는 모양과 같게)
             StringBuilder h = new StringBuilder();
@@ -2527,7 +2517,23 @@ public class SqlFormatter {
             return false;
         }
         int ls = sb.lastIndexOf("\n", i - 1) + 1;
-        return PAREN_COMMENT.matcher(sb.substring(ls, i)).find();
+        return PAREN_COMMENT.matcher(sb.substring(ls, i)).find() || parenLineEnd(sb, n) >= 0;
+    }
+
+    /** pos 가 줄 첫머리(공백만 앞에)이고 윗줄이 여는 괄호로 끝나면(WITH X AS ( 다음 줄 SELECT) 그 괄호 다음 자리, 아니면 -1 */
+    private static int parenLineEnd(CharSequence sb, int pos) {
+        int i = pos - 1;
+        while (i >= 0 && sb.charAt(i) == ' ') {
+            i--;
+        }
+        if (i < 0 || sb.charAt(i) != '\n') {
+            return -1;
+        }
+        i--;
+        while (i >= 0 && sb.charAt(i) == ' ') {
+            i--;
+        }
+        return i >= 0 && sb.charAt(i) == '(' ? i + 1 : -1;
     }
 
     private static final java.util.regex.Pattern PAREN_COMMENT = java.util.regex.Pattern.compile("\\(\\s*--[^\\n]*$");

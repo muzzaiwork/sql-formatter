@@ -269,10 +269,12 @@ public class EngineTest {
 
         // [우선순위 3] iBatis 에서 명세 설명의 & < > 는 엔티티로, 일반 SQL 은 그대로
         TableSpec aspec = TableSpec.fromString("CUST,,고객<VIP>\nCUST,NM,R&D 이름\n");
+        SqlFormatter.defaultAliasHeader = true; // 별칭표(기본 꺼짐)까지 켜서 본다
         rep = SqlMateEngine.process("<select id=\"o\">select a.nm from cust a where a.st = 'Y'</select>", aspec, null, false);
         check("iBatis 명세 & < 엔티티", rep.verified && rep.formatted.contains("A.NM  -- R&amp;D 이름") && rep.formatted.contains("-- [테이블] 고객&lt;VIP&gt;") && rep.formatted.contains("-- 테이블: A=고객&lt;VIP&gt;"));
         rep = SqlMateEngine.process("select a.nm from cust a", aspec, null, false);
         check("일반 SQL 명세 & 그대로", rep.verified && rep.formatted.contains("A.NM  -- R&D 이름") && rep.formatted.contains("-- [테이블] 고객<VIP>") && rep.formatted.contains("-- 테이블: A=고객<VIP>"));
+        SqlFormatter.defaultAliasHeader = false;
 
         // [우선순위 4, C12] iBatis 태그가 있어도 WITH 블록 사이·UNION 앞뒤 빈 줄 유지, 닫는 태그는 빈 줄 위
         rep = SqlMateEngine.process("<select id=\"u\">\nwith t as (select id, y from cust where 1=1 <isNotEmpty property=\"x\" prepend=\"and\">x = #x#</isNotEmpty>), u as (select id from ord)\n"
@@ -295,6 +297,7 @@ public class EngineTest {
         String cq = "-- 테이블: O=주문(옛)\nSELECT /*+ INDEX(O IX_1) */ O.ORDER_NO -- 옛 설명\n     , C.CUST_NM /* 이름 */\n"
                 + "  FROM TB_ORDER O -- [테이블] 주문(옛)\n  JOIN TB_CUST C ON C.CUST_NO = O.CUST_NO\n WHERE O.MEMO = 'a -- b /* c */'";
         try {
+            SqlFormatter.defaultAliasHeader = true;
             SqlMateEngine.defaultKeepComments = false;
             rep = SqlMateEngine.process(cq, optSpec, null, false);
             check("기존 주석 지우고 명세 설명 새로", rep.verified && !rep.formatted.contains("옛") && rep.formatted.contains("/*+ INDEX(O IX_1) */")
@@ -320,6 +323,7 @@ public class EngineTest {
         } finally {
             SqlMateEngine.defaultKeepComments = true;
             SqlFormatter.defaultSpecComments = true;
+            SqlFormatter.defaultAliasHeader = false;
         }
 
         System.out.println("EngineTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);

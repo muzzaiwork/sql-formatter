@@ -97,7 +97,7 @@ public class FormatterTest {
         o.spec = spec;
         SqlFormatter.Result r = new SqlFormatter(o).format("select a.emp_id, a.emp_nm from emp a");
         check("\uBA85\uC138 \uC8FC\uC11D", r.verified && r.output.equals(
-                "-- \uD14C\uC774\uBE14: A=\uC0AC\uC6D0\nSELECT A.EMP_ID  -- \uC0AC\uC6D0ID\n     , A.EMP_NM  -- \uC0AC\uC6D0\uBA85\n  FROM EMP A  -- [\uD14C\uC774\uBE14] \uC0AC\uC6D0"));
+                "SELECT A.EMP_ID  -- \uC0AC\uC6D0ID\n     , A.EMP_NM  -- \uC0AC\uC6D0\uBA85\n  FROM EMP A  -- [\uD14C\uC774\uBE14] \uC0AC\uC6D0"));
         // 단위별 열 맞춤: 떨어진 줄도 같은 SELECT 목록이면 같은 열, 하위 쿼리는 따로
         TableSpec spec2 = TableSpec.fromString("T,,\uD0C0\nT,A,\uAC00\nT,BB,\uB098\nU,,\uC720\nU,A,\uAC00\n");
         SqlFormatter.Options o2 = new SqlFormatter.Options();
@@ -106,8 +106,7 @@ public class FormatterTest {
         o2.hoistComments = true;
         r = new SqlFormatter(o2).format("select t.a, case when t.bb = 1 then 2 else 3 end x, t.bb from t inner /* c */ join u on u.a = t.a");
         check("\uC124\uBA85 \uB2E8\uC704 \uB9DE\uCDA4", r.verified && r.output.equals(
-                "-- \uD14C\uC774\uBE14: T=\uD0C0, U=\uC720\n"
-                + "SELECT T.A    -- \uAC00\n"
+                "SELECT T.A    -- \uAC00\n"
                 + "     , CASE WHEN T.BB = 1 THEN 2\n            ELSE 3\n       END X  -- \uB098\n"
                 + "     , T.BB   -- \uB098\n"
                 + "FROM   T          -- [\uD14C\uC774\uBE14] \uD0C0\n"
@@ -283,7 +282,7 @@ public class FormatterTest {
         expect("C24 = \uC67C\uCABD \uD55C\uAE00", "select a.x from t a where nvl(a.nm, '\uC5C6\uC74C') = :nm and a.brnc_cd = :brnc",
                 "SELECT A.X\n  FROM T A\n WHERE NVL(A.NM, '\uC5C6\uC74C') = :nm\n   AND A.BRNC_CD" + pad(9) + "= :brnc");
         r = new SqlFormatter(o).format("select a.emp_id \"\uC0AC\uBC88\", a.emp_nm from emp a");
-        String c24Spec = "-- \uD14C\uC774\uBE14: A=\uC0AC\uC6D0\nSELECT A.EMP_ID \"\uC0AC\uBC88\"  -- \uC0AC\uC6D0ID\n     , A.EMP_NM" + pad(7) + "  -- \uC0AC\uC6D0\uBA85\n  FROM EMP A  -- [\uD14C\uC774\uBE14] \uC0AC\uC6D0";
+        String c24Spec = "SELECT A.EMP_ID \"\uC0AC\uBC88\"  -- \uC0AC\uC6D0ID\n     , A.EMP_NM" + pad(7) + "  -- \uC0AC\uC6D0\uBA85\n  FROM EMP A  -- [\uD14C\uC774\uBE14] \uC0AC\uC6D0";
         check("C24 \uD55C\uAE00 \uBCC4\uCE6D \uC904 \uBA85\uC138 \uC8FC\uC11D \uC5F4", r.verified && r.output.equals(c24Spec));
         if (!r.output.equals(c24Spec)) {
             System.out.println("---- \uAE30\uB300:\n" + c24Spec + "\n---- \uC2E4\uC81C:\n" + r.output);
@@ -326,6 +325,10 @@ public class FormatterTest {
                 + "TB_ORDER_ITEM,,주문상품\nTB_ORDER_ITEM,ORDER_NO,주문번호\nTB_ORDER_ITEM,QTY,수량\nTB_COUPON,CPN_NO,쿠폰번호\n");
         SqlFormatter.Options so = new SqlFormatter.Options();
         so.spec = shop;
+        // SELECT 위 별칭표는 기본 꺼짐
+        r = new SqlFormatter(so).format("select o.order_no from tb_order o");
+        check("별칭표 기본 꺼짐", r.verified && r.output.equals("SELECT O.ORDER_NO  -- 주문번호\n  FROM TB_ORDER O  -- [테이블] 주문"));
+        so.aliasHeader = true;
         String shopOut = "-- 테이블: O=주문, C=고객, I=주문상품\n"
                 + "SELECT O.ORDER_NO  -- 주문번호\n"
                 + "     , C.CUST_NM   -- 고객명\n"
@@ -363,7 +366,8 @@ public class FormatterTest {
         r = new SqlFormatter(so).format("select tb_order.order_no from tb_order join tb_cust c on c.cust_no = tb_order.cust_no"
                 + " and c.cust_no in (select x.cust_no from tb_order x where x.stts_cd = '10')");
         check("ON 안 서브쿼리 WHERE 는 조인: 없음", r.verified && r.output.contains("WHERE X.STTS_CD = '10')  -- 주문상태코드")
-                && r.output.startsWith("-- 테이블: TB_ORDER=주문, C=고객, X=주문\n"));
+                && r.output.startsWith("-- 테이블: TB_ORDER=주문, C=고객\n")
+                && r.output.contains("( -- 테이블: X=주문\n"));
         if (!r.output.contains("WHERE X.STTS_CD = '10')  -- 주문상태코드")) {
             System.out.println(r.output);
         }
@@ -377,12 +381,13 @@ public class FormatterTest {
         // MERGE 대상도 별칭으로
         r = new SqlFormatter(so).format("merge into tb_cust c using (select o.cust_no from tb_order o) s on (c.cust_no = s.cust_no)"
                 + " when matched then update set c.cust_nm = 'x'");
-        check("MERGE 별칭표 별칭", r.verified && r.output.startsWith("-- 테이블: C=고객, O=주문\n"));
+        check("MERGE 별칭표 별칭", r.verified && r.output.startsWith("-- 테이블: C=고객\n") && r.output.contains("( -- 테이블: O=주문\n"));
         // 같은 별칭이 서브쿼리에서 다른 테이블이면 서브쿼리 별칭표는 그 SELECT 위(여는 괄호 옆)에
         TableSpec shop2 = TableSpec.fromString("TB_ORDER,,주문\nTB_ORDER,ORDER_NO,주문번호\nTB_ORDER_ITEM,,주문상품\n"
                 + "TB_ORDER_ITEM,ORDER_NO,주문번호\nTB_ORDER_ITEM,QTY,수량\nTB_CUST,,고객\nTB_CUST,CUST_NO,고객번호\n");
         SqlFormatter.Options so2 = new SqlFormatter.Options();
         so2.spec = shop2;
+        so2.aliasHeader = true;
         String subOut = "-- 테이블: O=주문\n"
                 + "SELECT O.ORDER_NO  -- 주문번호\n"
                 + "     , ( -- 테이블: O=주문상품\n"
@@ -398,6 +403,27 @@ public class FormatterTest {
         r = new SqlFormatter(so2).format(subOut);
         check("서브쿼리 별칭표 다시 정렬해도 한 번", r.verified && r.output.indexOf("-- 테이블: O=주문상품") == r.output.lastIndexOf("-- 테이블: O=주문상품")
                 && r.output.startsWith("-- 테이블: O=주문\n") && r.output.contains("( -- 테이블: O=주문상품\n        SELECT MAX(O.QTY)"));
+        // 블록마다 그 블록 테이블만: 바깥은 맨 위, 인라인 뷰·WITH 는 여는 괄호 옆
+        String blockOut = "-- 테이블: O=주문\n"
+                + "WITH\n"
+                + "S AS ( -- 테이블: I=주문상품\n"
+                + "    SELECT I.ORDER_NO  -- 주문번호\n"
+                + "      FROM TB_ORDER_ITEM I  -- [테이블] 주문상품\n"
+                + ")\n\n"
+                + "SELECT O.ORDER_NO  -- 주문번호\n"
+                + "  FROM TB_ORDER O  -- [테이블] 주문\n"
+                + "  JOIN ( -- 테이블: C=고객\n"
+                + "        SELECT C.CUST_NO  -- 고객번호\n"
+                + "          FROM TB_CUST C) V  -- [테이블] 고객\n"
+                + "    ON V.CUST_NO = O.ORDER_NO";
+        r = new SqlFormatter(so2).format("with s as (select i.order_no from tb_order_item i) select o.order_no from tb_order o"
+                + " join (select c.cust_no from tb_cust c) v on v.cust_no = o.order_no");
+        check("별칭표 블록마다 그 블록 테이블만", r.verified && r.output.equals(blockOut));
+        if (!r.output.equals(blockOut)) {
+            System.out.println("---- 기대:\n" + blockOut + "\n---- 실제:\n" + r.output);
+        }
+        r = new SqlFormatter(so2).format(blockOut);
+        check("블록별 별칭표 다시 정렬해도 같음", r.verified && r.output.equals(blockOut));
         // UNION 갈래·WITH 처럼 괄호 안 서브쿼리가 아니면 맨 위 별칭표에 함께 적는다
         r = new SqlFormatter(so2).format("select o.order_no from tb_order o union all select o.cust_no from tb_cust o");
         check("UNION 갈래 겹치는 별칭은 맨 위에", r.verified && r.output.startsWith("-- 테이블: O=주문, O=고객\nSELECT"));
