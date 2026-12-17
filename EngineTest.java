@@ -301,8 +301,13 @@ public class EngineTest {
                     && rep.formatted.contains("'a -- b /* c */'") && rep.formatted.startsWith("-- 테이블: O=주문(새), C=고객\n")
                     && rep.formatted.contains("-- [테이블] 주문(새)") && rep.log.contains("원래 주석 4개를 지웠습니다"));
             rep = SqlMateEngine.process("<select id=\"q\"><!-- 옛 쿼리 --> select o.order_no -- 번호\n from tb_order o</select>", optSpec, null, false);
-            check("iBatis 기존 주석 지움·XML 주석 남김", rep.verified && rep.formatted.contains("<!-- 옛 쿼리 -->") && !rep.formatted.contains("-- 번호")
-                    && rep.formatted.contains("-- 주문번호"));
+            check("iBatis 기존 주석 지움·XML 주석도 지움", rep.verified && !rep.formatted.contains("옛 쿼리") && !rep.formatted.contains("-- 번호")
+                    && rep.formatted.contains("-- 주문번호") && rep.log.contains("원래 주석 2개를 지웠습니다(힌트는 남김)"));
+            // XML 주석만 있는 줄은 줄째 지우고, CDATA 안의 '<!--' 글자는 그대로
+            rep = SqlMateEngine.process("<select id=\"q\">\n  <!-- 옛 쿼리\n       여러 줄 -->\n  select o.order_no\n  from tb_order o\n"
+                    + "  <![CDATA[ where o.memo <> '<!-- x -->' ]]>\n  <!-- 끝 -->\n</select>", optSpec, null, false);
+            check("iBatis XML 주석 줄째 지움·CDATA 안 글자 유지", rep.verified && !rep.formatted.contains("옛 쿼리") && !rep.formatted.contains("끝")
+                    && rep.formatted.contains("'<!-- x -->'") && !rep.formatted.contains("\n\n") && rep.log.contains("원래 주석 2개를"));
             // 오류가 있으면 원문 그대로 원문 위치로 알린다 (지운 글 기준 위치가 아니라)
             rep = SqlMateEngine.process("select a.x -- c\n from (select 1 x from dual a", null, null, false);
             check("주석 지움 + 오류는 원문 위치", rep.hasErrors && rep.formatted.contains("-- c") && rep.issues.get(0).line == 2);

@@ -81,7 +81,7 @@ public class SqlMateGui extends JFrame {
     private final javax.swing.JCheckBox leftCk = new javax.swing.JCheckBox("\ud0a4\uc6cc\ub4dc \uc67c\ucabd \uc815\ub82c", true);
     /** 항목 앞뒤 주석을 그 항목 위 줄로 올리기 */
     private final javax.swing.JCheckBox hoistCk = new javax.swing.JCheckBox("\ud56d\ubaa9 \uc704 \uc904\ub85c", true);
-    /** 원래 쿼리의 주석을 남기기 (끄면 지우고 정렬, 힌트·XML 주석은 남김) */
+    /** 원래 쿼리의 주석을 남기기 (끄면 XML 주석까지 지우고 정렬, 힌트는 남김) */
     private final javax.swing.JCheckBox keepCommentsCk = new javax.swing.JCheckBox("\uAE30\uC874 \uC8FC\uC11D \uC720\uC9C0", true);
     /** 명세 설명 주석 달기 */
     private final javax.swing.JCheckBox specCommentsCk = new javax.swing.JCheckBox("\uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30", true);
@@ -463,8 +463,8 @@ public class SqlMateGui extends JFrame {
         // 셋째 줄: 주석 옵션 (기존 주석 유지 · 명세 설명 달기 · 항목 위 줄로)
         JPanel row3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         row3.add(new JLabel("\uC8FC\uC11D:"));
-        keepCommentsCk.setToolTipText("\uB044\uBA74 \uC6D0\uB798 \uCFFC\uB9AC\uC758 -- \u00B7 /* */ \uC8FC\uC11D\uC744 \uC9C0\uC6B0\uACE0 \uC815\uB82C\uD569\uB2C8\uB2E4. "
-                + "\uD78C\uD2B8(/*+ */)\uC640 iBatis XML \uC8FC\uC11D(<!-- -->)\uC740 \uB0A8\uAE41\uB2C8\uB2E4. "
+        keepCommentsCk.setToolTipText("\uB044\uBA74 \uC6D0\uB798 \uCFFC\uB9AC\uC758 \uC8FC\uC11D(-- \u00B7 /* */ \u00B7 iBatis XML \uC8FC\uC11D <!-- -->)\uC744 \uC9C0\uC6B0\uACE0 \uC815\uB82C\uD569\uB2C8\uB2E4. "
+                + "\uD78C\uD2B8(/*+ */)\uB294 \uB0A8\uAE41\uB2C8\uB2E4. "
                 + "\uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30\uC640 \uD568\uAED8 \uC4F0\uBA74 \uC608\uC804 \uC124\uBA85\uC744 \uC9C0\uC6B0\uACE0 \uC9C0\uAE08 \uBA85\uC138\uB85C \uC0C8\uB85C \uB2EC\uC544\uC694.");
         specCommentsCk.setToolTipText("\uBA85\uC138\uC758 \uC124\uBA85\uC744 \uC8FC\uC11D\uC73C\uB85C \uB2F5\uB2C8\uB2E4: \uCEEC\uB7FC -- \uC124\uBA85, \uD14C\uC774\uBE14 -- [\uD14C\uC774\uBE14] \uC124\uBA85, ON \uC870\uAC74 -- \uC870\uC778: \uC124\uBA85, \uB9E8 \uC704 \uBCC4\uCE6D\uD45C. "
                 + "\uB044\uC5B4\uB3C4 \uBA85\uC138\uB294 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30\u00B7\uC5C6\uB294 \uD14C\uC774\uBE14 \uACBD\uACE0\u00B7\uCEEC\uB7FC \uCD94\uC801\uC5D0 \uC4F0\uC785\uB2C8\uB2E4.");

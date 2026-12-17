@@ -1964,6 +1964,7 @@ public class SqlFormatter {
             }
             o.ensure();
             o.cont = o.col;
+            int predAt = o.sb.length();
             if (target >= 0 && ops.get(i) != null) {
                 renderPredicateAligned(o, p.parts, ops.get(i), target);
             } else {
@@ -1976,6 +1977,18 @@ public class SqlFormatter {
                     SqlParser.Expr left = new SqlParser.Expr();
                     left.parts.addAll(p.parts.subList(0, op[0]));
                     annotateExpr(o, left, condTag);
+                } else if (o.sb.indexOf("\n", predAt) < 0) {
+                    // ON (A.X = B.X AND A.Y = B.Y) 처럼 괄호로 묶은 조건이 한 줄에 그려졌으면
+                    // 안쪽 조건들의 왼쪽 컬럼 설명을 모아 한 번에 (여러 줄로 풀렸으면 안쪽에서 이미 달았다)
+                    List<String> ds = new ArrayList<String>();
+                    groupDescs(p.parts, ds);
+                    if (!ds.isEmpty()) {
+                        StringBuilder d = new StringBuilder();
+                        for (String x : ds) {
+                            d.append(d.length() == 0 ? "" : ", ").append(x);
+                        }
+                        ann(o, condTag != null ? condTag + d : d.toString());
+                    }
                 }
             }
         }
@@ -2324,6 +2337,49 @@ public class SqlFormatter {
     /** 식이 가리키는 컬럼이 하나뿐이면 그 컬럼 설명을 줄 끝 주석으로 예약 */
     private void annotateExpr(Out o, SqlParser.Expr e) {
         annotateExpr(o, e, null);
+    }
+
+    /**
+     * 조건 조각이 괄호 하나((...), 서브쿼리·함수 아님)뿐이면 그 안의 AND/OR 조건마다
+     * 왼쪽이 단일 컬럼일 때의 설명을 겹치지 않게 모은다 (괄호가 겹쳐 있으면 안쪽까지).
+     */
+    private void groupDescs(List<SqlParser.Node> parts, List<String> out) {
+        if (parts.size() != 1 || !(parts.get(0) instanceof SqlParser.GroupNode)) {
+            return;
+        }
+        SqlParser.GroupNode g = (SqlParser.GroupNode) parts.get(0);
+        if (g.query != null || g.functionCall || g.args.size() != 1) {
+            return;
+        }
+        for (Pred q : splitPredicates(g.args.get(0))) {
+            int[] op = findCompareOp(q.parts);
+            if (op == null) {
+                groupDescs(q.parts, out);
+                continue;
+            }
+            SqlParser.Expr left = new SqlParser.Expr();
+            left.parts.addAll(q.parts.subList(0, op[0]));
+            String d = columnDescOf(left);
+            if (d != null && !d.isEmpty() && !out.contains(d)) {
+                out.add(d);
+            }
+        }
+    }
+
+    /** 식이 가리키는 컬럼이 하나뿐이면 그 컬럼의 명세 설명 (없으면 null) */
+    private String columnDescOf(SqlParser.Expr e) {
+        List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+        SqlParser.findColumnRefs(e, refs);
+        Set<String> distinct = new HashSet<String>();
+        for (SqlParser.ColumnRef r : refs) {
+            distinct.add(r.toString());
+        }
+        if (distinct.size() != 1) {
+            return null;
+        }
+        SqlParser.ColumnRef r = refs.get(0);
+        String table = resolveTable(r);
+        return table == null ? null : opt.spec.columnDesc(table, r.column);
     }
 
     /** tag 가 있으면 설명 앞에 붙인다 (ON 조건의 "조인: ") */

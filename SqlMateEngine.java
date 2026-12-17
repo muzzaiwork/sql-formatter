@@ -190,7 +190,7 @@ public class SqlMateEngine {
      * (WITH 이름, 이미 스키마가 붙은 이름, 함수 인자 안의 FROM 은 건드리지 않는다)
      * 원본에 오류가 있거나, 붙인 결과가 해석·검증에 실패하면 원본 그대로 정렬한다.
      */
-    /** false 면 원래 쿼리의 주석(줄 주석, 블록 주석)을 지우고 정렬한다 (힌트와 iBatis XML 주석은 남긴다). GUI 체크박스가 바꾼다 */
+    /** false 면 원래 쿼리의 주석(줄 주석, 블록 주석, iBatis XML 주석)을 지우고 정렬한다 (힌트는 남긴다). GUI 체크박스가 바꾼다 */
     public static volatile boolean defaultKeepComments = true;
 
     public static Report process(String input, TableSpec spec, List<String> traceColumns, boolean addSchema) {
@@ -213,8 +213,8 @@ public class SqlMateEngine {
             r = base;
             note = "- [\uACBD\uACE0] \uC8FC\uC11D\uC744 \uC9C0\uC6B0\uBA74 \uD574\uC11D\u00B7\uAC80\uC99D\uC5D0 \uC2E4\uD328\uD574 \uC8FC\uC11D\uC744 \uB0A8\uACA8 \uC815\uB82C\uD588\uC2B5\uB2C8\uB2E4.\n";
         } else {
-            // "원래 주석 n개를 지웠습니다(힌트·XML 주석은 남김)."
-            note = "\uC6D0\uB798 \uC8FC\uC11D " + removed[0] + "\uAC1C\uB97C \uC9C0\uC6E0\uC2B5\uB2C8\uB2E4(\uD78C\uD2B8\u00B7XML \uC8FC\uC11D\uC740 \uB0A8\uAE40).\n";
+            // "원래 주석 n개를 지웠습니다(힌트는 남김)."
+            note = "\uC6D0\uB798 \uC8FC\uC11D " + removed[0] + "\uAC1C\uB97C \uC9C0\uC6E0\uC2B5\uB2C8\uB2E4(\uD78C\uD2B8\uB294 \uB0A8\uAE40).\n";
             // 경고 위치는 사용자가 넣은 원문 기준 목록으로
             if (!r.issueLog.isEmpty()) {
                 r.log = r.log.replace(r.issueLog, base.issueLog);
@@ -230,26 +230,70 @@ public class SqlMateEngine {
     }
 
     /**
-     * 원문에서 SQL 주석(줄 주석, 블록 주석)을 뺀 글을 돌려준다. 힌트·iBatis 자리 표식·XML 주석은 남긴다.
-     * iBatis 는 XML 태그·XML 주석·CDATA 표시를 가린 글에서 주석 위치를 찾는다(태그 속성 안 글자는 건드리지 않는다).
+     * 원문에서 주석(SQL 줄 주석·블록 주석, iBatis 의 XML 주석 &lt;!-- --&gt;)을 뺀 글을 돌려준다. 힌트·iBatis 자리 표식은 남긴다.
+     * iBatis 는 XML 태그·XML 주석·CDATA 표시를 가린 글에서 SQL 주석 위치를 찾는다(태그 속성 안 글자는 건드리지 않는다).
+     * XML 주석은 CDATA 밖에 있는 것만 지우고, 그 줄에 주석만 있었으면 줄째 지운다.
      * removed[0] 에 지운 개수.
      */
     static String stripComments(String input, boolean ibatis, int[] removed) {
         String scan = ibatis ? maskXml(input) : input;
-        List<SqlTokenizer.Token> toks = new SqlTokenizer(scan).run();
+        List<int[]> spans = new ArrayList<int[]>(); // {시작, 끝, 0=줄 주석 1=블록 주석 2=XML 주석}
+        for (SqlTokenizer.Token t : new SqlTokenizer(scan).run()) {
+            if ((t.type == SqlTokenizer.Type.LINE_COMMENT || t.type == SqlTokenizer.Type.BLOCK_COMMENT)
+                    && t.end <= input.length() && !t.text.startsWith("/*~")) {
+                spans.add(new int[] {t.start, t.end, t.type == SqlTokenizer.Type.BLOCK_COMMENT ? 1 : 0});
+            }
+        }
+        if (ibatis) {
+            int i = 0;
+            while (i < input.length()) {
+                if (input.startsWith("<![CDATA[", i)) {
+                    int e = input.indexOf("]]>", i);
+                    i = e < 0 ? input.length() : e + 3;
+                } else if (input.startsWith("<!--", i)) {
+                    int e = input.indexOf("-->", i + 4);
+                    if (e < 0) {
+                        break;
+                    }
+                    int st = i;
+                    int en = e + 3;
+                    int ls = st;
+                    while (ls > 0 && (input.charAt(ls - 1) == ' ' || input.charAt(ls - 1) == '\t')) {
+                        ls--;
+                    }
+                    int le = en;
+                    while (le < input.length() && (input.charAt(le) == ' ' || input.charAt(le) == '\t' || input.charAt(le) == '\r')) {
+                        le++;
+                    }
+                    // 주석만 있는 줄이면 줄째 (빈 줄을 남기지 않는다)
+                    if ((ls == 0 || input.charAt(ls - 1) == '\n') && le < input.length() && input.charAt(le) == '\n') {
+                        st = ls;
+                        en = le + 1;
+                    }
+                    spans.add(new int[] {st, en, 2});
+                    i = e + 3;
+                } else {
+                    i++;
+                }
+            }
+            java.util.Collections.sort(spans, new java.util.Comparator<int[]>() {
+                public int compare(int[] x, int[] y) {
+                    return x[0] - y[0];
+                }
+            });
+        }
         StringBuilder sb = new StringBuilder();
         int at = 0;
-        for (SqlTokenizer.Token t : toks) {
-            if ((t.type != SqlTokenizer.Type.LINE_COMMENT && t.type != SqlTokenizer.Type.BLOCK_COMMENT)
-                    || t.start < at || t.end > input.length() || t.text.startsWith("/*~")) {
+        for (int[] sp : spans) {
+            if (sp[0] < at) {
                 continue;
             }
-            sb.append(input, at, t.start);
-            // 앞뒤 낱말이 붙지 않게 블록 주석 자리는 공백 하나로 (줄 주석 뒤 줄바꿈은 원문에 남아 있다)
-            if (t.type == SqlTokenizer.Type.BLOCK_COMMENT) {
+            sb.append(input, at, sp[0]);
+            // 앞뒤 낱말이 붙지 않게 블록·XML 주석 자리는 공백 하나로 (줄 주석 뒤 줄바꿈은 원문에 남아 있다)
+            if (sp[2] == 1 || (sp[2] == 2 && input.charAt(sp[1] - 1) != '\n')) {
                 sb.append(' ');
             }
-            at = t.end;
+            at = sp[1];
             removed[0]++;
         }
         sb.append(input.substring(at));

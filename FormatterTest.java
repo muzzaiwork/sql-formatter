@@ -342,6 +342,20 @@ public class FormatterTest {
         if (!r.output.equals(shopOut)) {
             System.out.println("---- 기대:\n" + shopOut + "\n---- 실제:\n" + r.output);
         }
+        // ON (A AND B) 처럼 괄호로 묶어 한 줄에 쓴 조건도 안쪽 조건 설명을 모아 "조인:" 으로 단다
+        String parenOn = "-- 테이블: O=주문, I=주문상품, C=고객\n"
+                + "SELECT O.ORDER_NO  -- 주문번호\n"
+                + "  FROM TB_ORDER O                                        -- [테이블] 주문\n"
+                + "  INNER JOIN TB_ORDER_ITEM I                             -- [테이블] 주문상품\n"
+                + "    ON (I.ORDER_NO = O.ORDER_NO AND I.QTY > 0)           -- 조인: 주문번호, 수량\n"
+                + "  LEFT JOIN TB_CUST C                                    -- [테이블] 고객\n"
+                + "    ON (C.CUST_NO = O.CUST_NO OR C.CUST_NO = O.CUST_NO)  -- 조인: 고객번호";
+        r = new SqlFormatter(so).format("select o.order_no from tb_order o inner join tb_order_item i on (i.order_no = o.order_no and i.qty > 0)"
+                + " left join tb_cust c on (c.cust_no = o.cust_no or c.cust_no = o.cust_no)");
+        check("괄호로 묶은 ON 조건 조인 설명", r.verified && r.output.equals(parenOn));
+        if (!r.output.equals(parenOn)) {
+            System.out.println("---- 기대:\n" + parenOn + "\n---- 실제:\n" + r.output);
+        }
         // 다시 정렬해도 별칭표를 또 붙이지 않는다
         r = new SqlFormatter(so).format(shopOut);
         check("별칭표 다시 정렬해도 한 번", r.verified && r.output.indexOf("-- 테이블:") == r.output.lastIndexOf("-- 테이블:"));
