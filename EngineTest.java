@@ -290,7 +290,7 @@ public class EngineTest {
                 && SqlMateGui.doneStatus(true, raw).contains("원문 그대로 둔 구간 " + raw + "곳")
                 && SqlMateGui.doneStatus(true, 0).contains("동일성 검증 통과"));
 
-        // 주석 옵션: 기존 주석 유지 끔 → 원래 주석을 지우고(힌트·문자열·XML 주석은 남김) 지금 명세로 설명을 새로 단다
+        // 주석 옵션: 기존 주석 "모두 지움" → 원래 주석을 지우고(힌트·문자열·XML 주석은 남김) 지금 명세로 설명을 새로 단다
         TableSpec optSpec = TableSpec.fromString("TB_ORDER,,주문(새)\nTB_ORDER,ORDER_NO,주문번호\nTB_CUST,,고객\nTB_CUST,CUST_NM,고객명\nTB_CUST,CUST_NO,고객번호\n");
         String cq = "-- 테이블: O=주문(옛)\nSELECT /*+ INDEX(O IX_1) */ O.ORDER_NO -- 옛 설명\n     , C.CUST_NM /* 이름 */\n"
                 + "  FROM TB_ORDER O -- [테이블] 주문(옛)\n  JOIN TB_CUST C ON C.CUST_NO = O.CUST_NO\n WHERE O.MEMO = 'a -- b /* c */'";
