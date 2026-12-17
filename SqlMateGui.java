@@ -79,14 +79,12 @@ public class SqlMateGui extends JFrame {
     /** 명세에 스키마가 있으면 테이블명 앞에 스키마를 붙여 정렬 */
     /** 절 키워드(SELECT/FROM/WHERE/JOIN) 왼쪽 정렬. 끄면 키워드 끝을 맞추는 오른쪽 정렬 */
     private final javax.swing.JCheckBox leftCk = new javax.swing.JCheckBox("\ud0a4\uc6cc\ub4dc \uc67c\ucabd \uc815\ub82c", true);
-    /** 항목 앞뒤 주석을 그 항목 위 줄로 올리기 */
-    private final javax.swing.JCheckBox hoistCk = new javax.swing.JCheckBox("\ud56d\ubaa9 \uc704 \uc904\ub85c", true);
-    /** 원래 쿼리의 주석: 0 = 유지(기본), 1 = 모두 지움 (XML 주석까지, 힌트는 남김) */
-    private final javax.swing.JComboBox<String> keepCommentsBox = new javax.swing.JComboBox<String>(new String[] {"\uC720\uC9C0", "\uBAA8\uB450 \uC9C0\uC6C0"});
-    /** 명세 설명 주석 달기 */
-    /** SELECT 위 별칭표: 0 = 끔(기본), 1 = 켬 (블록마다 그 블록 테이블만) */
-    private final javax.swing.JComboBox<String> aliasHeaderBox = new javax.swing.JComboBox<String>(new String[] {"\uB054", "\uCF2C"});
-    private final javax.swing.JCheckBox specCommentsCk = new javax.swing.JCheckBox("\uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30", true);
+    /** 주석 설정 (주석 설정창에서 바꾼다): 원래 주석 그대로 두기 · 항목 위 줄로 · 명세 설명 달기 · 테이블 별칭표 */
+    private boolean keepComments = true;
+    private boolean hoistComments = true;
+    private boolean specComments = true;
+    private boolean aliasHeader = false;
+    private final JLabel commentSummary = new JLabel();
     private final javax.swing.JCheckBox compactCk = new javax.swing.JCheckBox("\uae34 \uc2dd \uc77d\uae30 \uc27d\uac8c", true);
     private final javax.swing.JCheckBox schemaCk = new javax.swing.JCheckBox("\uD14C\uC774\uBE14\uBA85\uC5D0 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30(\uBA85\uC138 \uAE30\uC900)", true);
     private final javax.swing.JTree skeletonTree = new javax.swing.JTree(new javax.swing.tree.DefaultMutableTreeNode(""));
@@ -461,39 +459,185 @@ public class SqlMateGui extends JFrame {
         row2.add(schemaCk);
         leftCk.setToolTipText("SELECT/FROM/WHERE/JOIN \uc744 \uc67c\ucabd \ub05d\uc5d0 \ub9de\ucda5\ub2c8\ub2e4. \ub044\uba74 \ud0a4\uc6cc\ub4dc \ub05d\uc744 \ub9de\ucd94\ub294 \uc624\ub978\ucabd \uc815\ub82c(  FROM /  WHERE)\ub85c \ubc14\uafc9\ub2c8\ub2e4.");
         row2.add(leftCk);
-        hoistCk.setToolTipText("SELECT \ud56d\ubaa9\u00b7\uc870\uac74\u00b7FROM \ud56d\ubaa9 \uc55e\ub4a4\uc5d0 \ubd99\uc740 \uc8fc\uc11d\uc744 \uadf8 \ud56d\ubaa9 \ubc14\ub85c \uc704 \uc904\ub85c \uc62e\uae41\ub2c8\ub2e4(\ub0b4\uc6a9\uc740 \uadf8\ub300\ub85c). \uba85\uc138 \uc124\uba85\uc740 \ud56d\ubaa9 \uc624\ub978\ucabd\uc5d0 \ubd99\uc2b5\ub2c8\ub2e4.");
         compactCk.setToolTipText("\uc9e7\uc740 \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac((SELECT A FROM T))\ub294 \ud55c \uc904\ub85c \ub450\uace0, \uae38\uc5b4\uc9c4 CASE \ub294 THEN \uc744 WHEN \uc544\ub798 \uc904\ub85c, \ud55c \uc904\ub85c \ub108\ubb34 \uae34 WHEN \uc870\uac74\uc740 AND/OR \ub9c8\ub2e4 \uc904\uc744 \ubc14\uafc9\ub2c8\ub2e4.");
         row2.add(compactCk);
         p.add(row2);
 
-        // 셋째 줄: 주석 옵션 (기존 주석 [유지/모두 지움] · 명세 설명 달기 · 항목 위 줄로)
+        // 셋째 줄: [주석 설정…] 버튼과 지금 설정 요약
         JPanel row3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
         row3.add(new JLabel("\uC8FC\uC11D:"));
-        keepCommentsBox.setToolTipText("\uBAA8\uB450 \uC9C0\uC6C0: \uC6D0\uB798 \uCFFC\uB9AC\uC758 \uC8FC\uC11D(-- \u00B7 /* */ \u00B7 iBatis XML \uC8FC\uC11D <!-- -->)\uC744 \uC9C0\uC6B0\uACE0 \uC815\uB82C\uD569\uB2C8\uB2E4. "
-                + "\uD78C\uD2B8(/*+ */)\uB294 \uB0A8\uAE41\uB2C8\uB2E4. "
-                + "\uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30\uC640 \uD568\uAED8 \uC4F0\uBA74 \uC608\uC804 \uC124\uBA85\uC744 \uC9C0\uC6B0\uACE0 \uC9C0\uAE08 \uBA85\uC138\uB85C \uC0C8\uB85C \uB2EC\uC544\uC694.");
-        specCommentsCk.setToolTipText("\uBA85\uC138\uC758 \uC124\uBA85\uC744 \uC8FC\uC11D\uC73C\uB85C \uB2F5\uB2C8\uB2E4: \uCEEC\uB7FC -- \uC124\uBA85, \uD14C\uC774\uBE14 -- [\uD14C\uC774\uBE14] \uC124\uBA85, ON \uC870\uAC74 -- \uC870\uC778: \uC124\uBA85. "
-                + "\uB044\uC5B4\uB3C4 \uBA85\uC138\uB294 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30\u00B7\uC5C6\uB294 \uD14C\uC774\uBE14 \uACBD\uACE0\u00B7\uCEEC\uB7FC \uCD94\uC801\uC5D0 \uC4F0\uC785\uB2C8\uB2E4.");
-        keepCommentsBox.addActionListener(new ActionListener() {
+        final JButton commentBtn = new JButton("\uC8FC\uC11D \uC124\uC815\u2026");
+        commentBtn.setToolTipText("\uC6D0\uB798 \uC8FC\uC11D\uC744 \uB458\uC9C0, \uBA85\uC138 \uC124\uBA85\u00B7\uD14C\uC774\uBE14 \uBCC4\uCE6D\uD45C\uB97C \uB2EC\uC9C0 \uACE0\uB985\uB2C8\uB2E4. \uACE0\uB974\uBA74\uC11C \uC608\uC2DC \uCFFC\uB9AC \uACB0\uACFC\uB97C \uBC14\uB85C \uBD05\uB2C8\uB2E4.");
+        commentBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                hoistCk.setEnabled(keepCommentsBox.getSelectedIndex() == 0); // 옮길 주석이 없으면 흐리게
+                openCommentSettings();
             }
         });
-        row3.add(new JLabel("\uAE30\uC874 \uC8FC\uC11D"));
-        row3.add(keepCommentsBox);
-        row3.add(specCommentsCk);
-        aliasHeaderBox.setToolTipText("\uCF2C: SELECT \uC704\uC5D0 \uADF8 SELECT \uC758 \uD14C\uC774\uBE14 \uBCC4\uCE6D\uD45C(-- \uD14C\uC774\uBE14: O=\uC8FC\uBB38, C=\uACE0\uAC1D)\uB97C \uB2F5\uB2C8\uB2E4. \uC11C\uBE0C\uCFFC\uB9AC\uB294 \uADF8 \uC5EC\uB294 \uAD04\uD638 \uC606\uC5D0 \uC11C\uBE0C\uCFFC\uB9AC \uD14C\uC774\uBE14\uB9CC \uC801\uC2B5\uB2C8\uB2E4. \uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30\uAC00 \uCF1C\uC838 \uC788\uC744 \uB54C\uB9CC \uC501\uB2C8\uB2E4.");
-        specCommentsCk.addActionListener(new ActionListener() {
-            public void actionPerformed(ActionEvent e) {
-                aliasHeaderBox.setEnabled(specCommentsCk.isSelected()); // 설명을 안 달면 별칭표도 없다
-            }
-        });
-        row3.add(new JLabel("SELECT \uC704 \uBCC4\uCE6D\uD45C"));
-        row3.add(aliasHeaderBox);
-        row3.add(hoistCk);
+        row3.add(commentBtn);
+        commentSummary.setForeground(new Color(0x55, 0x55, 0x55));
+        commentSummary.setText(commentSummaryText(keepComments, hoistComments, specComments, aliasHeader));
+        row3.add(commentSummary);
         p.add(row3);
         return p;
     }
+
+    /** 셋째 줄 버튼 옆 요약 ("\uC6D0\uB798 \uC8FC\uC11D \uADF8\uB300\uB85C \u00B7 \uD56D\uBAA9 \uC704 \uC904\uB85C \u00B7 \uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30 \u00B7 \uBCC4\uCE6D\uD45C \uC548 \uB2EC\uAE30") */
+    static String commentSummaryText(boolean keep, boolean hoist, boolean spec, boolean alias) {
+        StringBuilder sb = new StringBuilder(keep ? "\uC6D0\uB798 \uC8FC\uC11D \uADF8\uB300\uB85C" : "\uC6D0\uB798 \uC8FC\uC11D \uC9C0\uC6B0\uAE30");
+        if (keep) {
+            sb.append(hoist ? " \u00B7 \uD56D\uBAA9 \uC704 \uC904\uB85C" : " \u00B7 \uC81C\uC790\uB9AC");
+        }
+        sb.append(spec ? " \u00B7 \uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30" : " \u00B7 \uBA85\uC138 \uC124\uBA85 \uC548 \uB2EC\uAE30");
+        if (spec) {
+            sb.append(alias ? " \u00B7 \uBCC4\uCE6D\uD45C SELECT\uB9C8\uB2E4" : " \u00B7 \uBCC4\uCE6D\uD45C \uC548 \uB2EC\uAE30");
+        }
+        return sb.toString();
+    }
+
+    /** 미리보기 예시 쿼리 (가상의 쇼핑 테이블, 원래 주석·서브쿼리 포함) */
+    static final String COMMENT_SAMPLE = "-- \uC8FC\uBB38 \uBAA9\uB85D\n"
+            + "select o.order_no, /* \uC774\uB984 */ c.cust_nm\n"
+            + "     , (select max(i.qty) from tb_order_item i where i.order_no = o.order_no) max_qty -- \uCD5C\uB300 \uC218\uB7C9\n"
+            + "  from tb_order o\n"
+            + "  join tb_cust c on c.cust_no = o.cust_no\n"
+            + " where o.stts_cd = '10'";
+    static final String COMMENT_SAMPLE_SPEC = "TB_ORDER,,\uC8FC\uBB38\nTB_ORDER,ORDER_NO,\uC8FC\uBB38\uBC88\uD638\nTB_ORDER,CUST_NO,\uACE0\uAC1D\uBC88\uD638\nTB_ORDER,STTS_CD,\uC8FC\uBB38\uC0C1\uD0DC\uCF54\uB4DC\n"
+            + "TB_CUST,,\uACE0\uAC1D\nTB_CUST,CUST_NO,\uACE0\uAC1D\uBC88\uD638\nTB_CUST,CUST_NM,\uACE0\uAC1D\uBA85\n"
+            + "TB_ORDER_ITEM,,\uC8FC\uBB38\uC0C1\uD488\nTB_ORDER_ITEM,ORDER_NO,\uC8FC\uBB38\uBC88\uD638\nTB_ORDER_ITEM,QTY,\uC218\uB7C9\n";
+
+    /** 주석 설정창 미리보기: 예시 쿼리를 이 설정으로 정렬한 글 (전역 기본값은 건드리지 않는다) */
+    static String commentPreview(boolean keep, boolean hoist, boolean spec, boolean alias, boolean leftKeywords) {
+        SqlFormatter.Options o = new SqlFormatter.Options();
+        o.spec = TableSpec.fromString(COMMENT_SAMPLE_SPEC);
+        o.leftKeywords = leftKeywords;
+        o.hoistComments = keep && hoist;
+        o.specComments = spec;
+        o.aliasHeader = spec && alias;
+        String sql = keep ? COMMENT_SAMPLE : SqlMateEngine.stripComments(COMMENT_SAMPLE, false, new int[1]);
+        return new SqlFormatter(o).format(sql).output;
+    }
+
+    /** 주석 설정창: 왼쪽 옵션 넷, 오른쪽 예시 결과 미리보기, 아래 확인·취소·기본값 */
+    private void openCommentSettings() {
+        final javax.swing.JDialog d = new javax.swing.JDialog(this, "\uC8FC\uC11D \uC124\uC815", true);
+        final javax.swing.JComboBox<String> keepBox = new javax.swing.JComboBox<String>(new String[] {"\uADF8\uB300\uB85C \uB450\uAE30", "\uBAA8\uB450 \uC9C0\uC6B0\uAE30"});
+        final javax.swing.JComboBox<String> hoistBox = new javax.swing.JComboBox<String>(new String[] {"\uC81C\uC790\uB9AC", "\uD56D\uBAA9 \uC704 \uC904\uB85C"});
+        final javax.swing.JComboBox<String> specBox = new javax.swing.JComboBox<String>(new String[] {"\uB2EC\uAE30", "\uC548 \uB2EC\uAE30"});
+        final javax.swing.JComboBox<String> aliasBox = new javax.swing.JComboBox<String>(new String[] {"\uC548 \uB2EC\uAE30", "SELECT\uB9C8\uB2E4 \uB2EC\uAE30"});
+        final JTextArea preview = new JTextArea(18, 64);
+        preview.setEditable(false);
+        preview.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        final Runnable sync = new Runnable() {
+            public void run() {
+                boolean keep = keepBox.getSelectedIndex() == 0;
+                boolean spec = specBox.getSelectedIndex() == 0;
+                hoistBox.setEnabled(keep);   // 지우면 옮길 주석이 없다
+                aliasBox.setEnabled(spec);   // 설명을 안 달면 별칭표도 없다
+                preview.setText(commentPreview(keep, hoistBox.getSelectedIndex() == 1, spec, aliasBox.getSelectedIndex() == 1,
+                        leftCk.isSelected()));
+                preview.setCaretPosition(0);
+            }
+        };
+        keepBox.setSelectedIndex(keepComments ? 0 : 1);
+        hoistBox.setSelectedIndex(hoistComments ? 1 : 0);
+        specBox.setSelectedIndex(specComments ? 0 : 1);
+        aliasBox.setSelectedIndex(aliasHeader ? 1 : 0);
+        ActionListener onChange = new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                sync.run();
+            }
+        };
+        keepBox.addActionListener(onChange);
+        hoistBox.addActionListener(onChange);
+        specBox.addActionListener(onChange);
+        aliasBox.addActionListener(onChange);
+
+        JPanel left = new JPanel(new java.awt.GridBagLayout());
+        java.awt.GridBagConstraints g = new java.awt.GridBagConstraints();
+        g.anchor = java.awt.GridBagConstraints.WEST;
+        g.insets = new java.awt.Insets(6, 4, 0, 4);
+        Object[][] rows = {
+            {"\uC6D0\uB798 \uC8FC\uC11D", keepBox, "\uBAA8\uB450 \uC9C0\uC6B0\uAE30: --, /* */, iBatis <!-- --> \uC8FC\uC11D\uC744 \uC9C0\uC6C1\uB2C8\uB2E4. \uD78C\uD2B8 /*+ */ \uB294 \uB0A8\uAE41\uB2C8\uB2E4."},
+            {"\uC6D0\uB798 \uC8FC\uC11D \uC704\uCE58", hoistBox, "\uD56D\uBAA9 \uC704 \uC904\uB85C: \uD56D\uBAA9 \uC55E\uB4A4\uC5D0 \uBD99\uC740 \uC8FC\uC11D\uC744 \uADF8 \uD56D\uBAA9 \uBC14\uB85C \uC717\uC904\uB85C \uC62E\uAE41\uB2C8\uB2E4."},
+            {"\uBA85\uC138 \uC124\uBA85", specBox, "\uCEEC\uB7FC -- \uC124\uBA85, \uD14C\uC774\uBE14 -- [\uD14C\uC774\uBE14] \uC124\uBA85, ON \uC870\uAC74 -- \uC870\uC778: \uC124\uBA85"},
+            {"\uD14C\uC774\uBE14 \uBCC4\uCE6D\uD45C", aliasBox, "SELECT\uB9C8\uB2E4 \uB2EC\uAE30: \uBC14\uAE65 \uCFFC\uB9AC\uB294 \uB9E8 \uC704, \uC11C\uBE0C\uCFFC\uB9AC\uB294 \uC5EC\uB294 \uAD04\uD638 \uC606\uC5D0 \uADF8 \uC548\uC758 \uD14C\uC774\uBE14\uB9CC."},
+        };
+        for (int i = 0; i < rows.length; i++) {
+            g.gridy = i * 2;
+            g.gridx = 0;
+            left.add(new JLabel((String) rows[i][0]), g);
+            g.gridx = 1;
+            left.add((JComponent) rows[i][1], g);
+            g.gridy = i * 2 + 1;
+            g.gridx = 0;
+            g.gridwidth = 2;
+            g.insets = new java.awt.Insets(0, 8, 6, 4);
+            JLabel help = new JLabel("<html><div style='width:230px'>" + ((String) rows[i][2]).replace("<", "&lt;") + "</div></html>");
+            help.setForeground(new Color(0x66, 0x66, 0x66));
+            left.add(help, g);
+            g.gridwidth = 1;
+            g.insets = new java.awt.Insets(6, 4, 0, 4);
+        }
+        g.gridy = rows.length * 2;
+        g.weighty = 1;
+        left.add(new JLabel(" "), g);
+
+        JPanel right = new JPanel(new BorderLayout());
+        right.setBorder(BorderFactory.createTitledBorder("\uC608\uC2DC \uACB0\uACFC (\uAC00\uC0C1\uC758 \uC1FC\uD551 \uD14C\uC774\uBE14)"));
+        right.add(new JScrollPane(preview), BorderLayout.CENTER);
+
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
+        JButton reset = new JButton("\uAE30\uBCF8\uAC12");
+        reset.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                keepBox.setSelectedIndex(0);
+                hoistBox.setSelectedIndex(1);
+                specBox.setSelectedIndex(0);
+                aliasBox.setSelectedIndex(0);
+            }
+        });
+        JButton ok = new JButton("\uD655\uC778");
+        ok.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                keepComments = keepBox.getSelectedIndex() == 0;
+                hoistComments = hoistBox.getSelectedIndex() == 1;
+                specComments = specBox.getSelectedIndex() == 0;
+                aliasHeader = aliasBox.getSelectedIndex() == 1;
+                commentSummary.setText(commentSummaryText(keepComments, hoistComments, specComments, aliasHeader));
+                d.dispose();
+            }
+        });
+        JButton cancel = new JButton("\uCDE8\uC18C");
+        cancel.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                d.dispose();
+            }
+        });
+        buttons.add(reset);
+        buttons.add(ok);
+        buttons.add(cancel);
+
+        JPanel root = new JPanel(new BorderLayout(8, 8));
+        root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        root.add(left, BorderLayout.WEST);
+        root.add(right, BorderLayout.CENTER);
+        root.add(buttons, BorderLayout.SOUTH);
+        d.setContentPane(root);
+        d.getRootPane().setDefaultButton(ok);
+        d.getRootPane().registerKeyboardAction(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                d.dispose();
+            }
+        }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        sync.run();
+        d.pack();
+        d.setLocationRelativeTo(this);
+        commentDialog = d;
+        d.setVisible(true);
+    }
+
+    /** 열려 있는 주석 설정창 (화면 캡처용) */
+    javax.swing.JDialog commentDialog;
 
     private String specBtnLabel() {
         // "테이블 명세 편집…" (테이블 n · 컬럼 m)
@@ -1170,10 +1314,10 @@ public class SqlMateGui extends JFrame {
                 }
             }
             SqlFormatter.defaultLeftKeywords = leftCk.isSelected();
-            SqlFormatter.defaultHoistComments = hoistCk.isSelected();
-            SqlFormatter.defaultSpecComments = specCommentsCk.isSelected();
-            SqlFormatter.defaultAliasHeader = aliasHeaderBox.getSelectedIndex() == 1;
-            SqlMateEngine.defaultKeepComments = keepCommentsBox.getSelectedIndex() == 0;
+            SqlFormatter.defaultHoistComments = hoistComments;
+            SqlFormatter.defaultSpecComments = specComments;
+            SqlFormatter.defaultAliasHeader = aliasHeader;
+            SqlMateEngine.defaultKeepComments = keepComments;
             SqlFormatter.defaultCompactExpr = compactCk.isSelected();
             SqlMateEngine.Report rep = SqlMateEngine.process(sql, spec, traces, schemaCk.isSelected());
             output.getHighlighter().removeAllHighlights();
