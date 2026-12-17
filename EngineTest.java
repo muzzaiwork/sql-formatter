@@ -322,6 +322,37 @@ public class EngineTest {
             SqlFormatter.defaultSpecComments = true;
         }
 
+        // 쿼리 트리: 추적 컬럼이 있으면 관련 부분(축약 쿼리와 같은 범위)만 담은 트리를 따로 만든다
+        String shop = "with ord as (select o.order_id, o.cust_id, sum(i.qty * i.unit_price) as order_amt from orders o join order_item i on o.order_id = i.order_id group by o.order_id, o.cust_id),\n"
+                + "pt as (select cust_id, sum(point) as tot_point from point_hist group by cust_id)\n"
+                + "select c.cust_nm, nvl(p.tot_point, 0) as point, x.order_amt,\n"
+                + " (select count(*) from review r where r.cust_id = c.cust_id) as review_cnt\n"
+                + "from customer c left join pt p on c.cust_id = p.cust_id join ord x on x.cust_id = c.cust_id\n"
+                + "where c.use_yn = 'Y' order by c.cust_nm";
+        rep = SqlMateEngine.process(shop, null, java.util.Arrays.asList("order_amt"));
+        String tt = rep.traceSkeleton == null ? "" : rep.traceSkeleton.toTree();
+        String full = rep.analysis.skeleton.toTree();
+        check("추적 쿼리 트리: 관련 없는 WITH·스칼라 서브쿼리·LEFT JOIN·ORDER BY 제외",
+                tt.startsWith("메인 쿼리 · 추적 ORDER_AMT\n") && tt.contains("WITH ORD") && !tt.contains("WITH PT")
+                        && !tt.contains("스칼라") && !tt.contains("LEFT JOIN") && !tt.contains("ORDER BY")
+                        && tt.contains("SELECT ORDER_AMT\n") && tt.contains("JOIN ORD X") && tt.contains("C.USE_YN = 'Y'"));
+        check("추적 쿼리 트리: 전체 트리는 그대로", full.contains("WITH PT") && full.contains("LEFT JOIN PT P") && full.contains("ORDER BY"));
+        boolean jumpOk = rep.traceSkeleton != null && SqlMateGui.firstLine(rep.traceSkeleton.kids.get(0).kids.get(0)) > 0;
+        check("추적 쿼리 트리: 결과 행 번호", jumpOk);
+        rep = SqlMateEngine.process(shop, null, java.util.Arrays.asList("order_amt", "point"));
+        check("추적 쿼리 트리: 컬럼마다 따로", rep.traceSkeleton != null && rep.traceSkeleton.kids.size() == 2
+                && rep.traceSkeleton.kids.get(1).toString().equals("메인 쿼리 · 추적 POINT") && rep.traceSkeleton.toTree().contains("WITH PT"));
+        rep = SqlMateEngine.process(shop, null, null);
+        check("추적 컬럼 없으면 관련 트리 없음", rep.traceSkeleton == null);
+        rep = SqlMateEngine.process(shop, null, java.util.Arrays.asList("no_such_col"));
+        check("추적 컬럼을 못 찾으면 관련 트리 없음(전체 트리)", rep.traceSkeleton == null);
+        rep = SqlMateEngine.process("<select id=\"s\">select c.cust_nm, x.order_amt from customer c join (select o.cust_id, sum(o.amt) as order_amt from orders o"
+                + " <dynamic prepend=\"where\"><isNotEmpty prepend=\"and\" property=\"d\">o.order_dt &gt;= #d#</isNotEmpty></dynamic>"
+                + " group by o.cust_id) x on x.cust_id = c.cust_id order by c.cust_nm</select>", null, java.util.Arrays.asList("order_amt"));
+        tt = rep.traceSkeleton == null ? "" : rep.traceSkeleton.toTree();
+        check("iBatis 추적 쿼리 트리", rep.ibatis && tt.contains("SELECT ORDER_AMT\n") && !tt.contains("ORDER BY") && tt.contains("#d#")
+                && SqlMateGui.firstLine(rep.traceSkeleton.kids.get(0)) > 0);
+
         System.out.println("EngineTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
