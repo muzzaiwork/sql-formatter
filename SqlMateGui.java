@@ -76,17 +76,9 @@ public class SqlMateGui extends JFrame {
     /** 컬럼 추적 탭: 추적한 컬럼에 영향을 주는 부분만 남긴 축약 쿼리 */
     private final JTextPane traceArea = new InfoText.Pane();
     private final JTabbedPane logTabs = new JTabbedPane();
-    /** 명세에 스키마가 있으면 테이블명 앞에 스키마를 붙여 정렬 */
-    /** 절 키워드(SELECT/FROM/WHERE/JOIN) 왼쪽 정렬. 끄면 키워드 끝을 맞추는 오른쪽 정렬 */
-    private final javax.swing.JCheckBox leftCk = new javax.swing.JCheckBox("\ud0a4\uc6cc\ub4dc \uc67c\ucabd \uc815\ub82c", true);
-    /** 주석 설정 (주석 설정창에서 바꾼다): 원래 주석 그대로 두기 · 항목 위 줄로 · 명세 설명 달기 · 테이블 별칭표 */
-    private boolean keepComments = true;
-    private boolean hoistComments = true;
-    private boolean specComments = true;
-    private boolean aliasHeader = false;
-    private final JLabel commentSummary = new JLabel();
-    private final javax.swing.JCheckBox compactCk = new javax.swing.JCheckBox("\uae34 \uc2dd \uc77d\uae30 \uc27d\uac8c", true);
-    private final javax.swing.JCheckBox schemaCk = new javax.swing.JCheckBox("\uD14C\uC774\uBE14\uBA85\uC5D0 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30(\uBA85\uC138 \uAE30\uC900)", true);
+    /** 정렬·주석 설정 (정렬·주석 설정창에서 바꾼다) */
+    private FormatSettings settings = new FormatSettings();
+    private final JLabel settingsSummary = new JLabel();
     private final javax.swing.JTree skeletonTree = new javax.swing.JTree(new javax.swing.tree.DefaultMutableTreeNode(""));
     /** 쿼리 트리를 추적 컬럼 관련 부분(축약 쿼리와 같은 범위)만 보일지. 추적 컬럼이 있을 때만 켤 수 있다 */
     private final javax.swing.JCheckBox skeletonTraceCk = new javax.swing.JCheckBox("추적 컬럼 관련만", true);
@@ -455,155 +447,219 @@ public class SqlMateGui extends JFrame {
             }
         });
         row2.add(specBtn);
-        schemaCk.setToolTipText("\uBA85\uC138\uC5D0 \uC2A4\uD0A4\uB9C8\uAC00 \uC788\uB294 \uD14C\uC774\uBE14\uC740 FROM/JOIN/INTO/UPDATE \uC758 \uD14C\uC774\uBE14\uBA85 \uC55E\uC5D0 \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC5EC \uC815\uB82C\uD569\uB2C8\uB2E4.");
-        row2.add(schemaCk);
-        leftCk.setToolTipText("SELECT/FROM/WHERE/JOIN \uc744 \uc67c\ucabd \ub05d\uc5d0 \ub9de\ucda5\ub2c8\ub2e4. \ub044\uba74 \ud0a4\uc6cc\ub4dc \ub05d\uc744 \ub9de\ucd94\ub294 \uc624\ub978\ucabd \uc815\ub82c(  FROM /  WHERE)\ub85c \ubc14\uafc9\ub2c8\ub2e4.");
-        row2.add(leftCk);
-        compactCk.setToolTipText("\uc9e7\uc740 \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac((SELECT A FROM T))\ub294 \ud55c \uc904\ub85c \ub450\uace0, \uae38\uc5b4\uc9c4 CASE \ub294 THEN \uc744 WHEN \uc544\ub798 \uc904\ub85c, \ud55c \uc904\ub85c \ub108\ubb34 \uae34 WHEN \uc870\uac74\uc740 AND/OR \ub9c8\ub2e4 \uc904\uc744 \ubc14\uafc9\ub2c8\ub2e4.");
-        row2.add(compactCk);
         p.add(row2);
 
-        // 셋째 줄: [주석 설정…] 버튼과 지금 설정 요약
+        // 셋째 줄: [정렬·주석 설정…] 버튼과 지금 설정 요약
         JPanel row3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        row3.add(new JLabel("\uC8FC\uC11D:"));
-        final JButton commentBtn = new JButton("\uC8FC\uC11D \uC124\uC815\u2026");
-        commentBtn.setToolTipText("\uC6D0\uB798 \uC8FC\uC11D\uC744 \uB458\uC9C0, \uBA85\uC138 \uC124\uBA85\u00B7\uD14C\uC774\uBE14 \uBCC4\uCE6D\uD45C\uB97C \uB2EC\uC9C0 \uACE0\uB985\uB2C8\uB2E4. \uACE0\uB974\uBA74\uC11C \uC608\uC2DC \uCFFC\uB9AC \uACB0\uACFC\uB97C \uBC14\uB85C \uBD05\uB2C8\uB2E4.");
-        commentBtn.addActionListener(new ActionListener() {
+        final JButton settingsBtn = new JButton("\uC815\uB82C\u00B7\uC8FC\uC11D \uC124\uC815\u2026");
+        settingsBtn.setToolTipText("\uD0A4\uC6CC\uB4DC \uC815\uB82C\u00B7\uAE34 \uC2DD\u00B7\uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30\uC640 \uC8FC\uC11D(\uC6D0\uB798 \uC8FC\uC11D, \uBA85\uC138 \uC124\uBA85, \uBCC4\uCE6D\uD45C)\uC744 \uACE0\uB985\uB2C8\uB2E4. \uACE0\uB974\uBA74\uC11C \uC608\uC2DC \uCFFC\uB9AC \uACB0\uACFC\uB97C \uBC14\uB85C \uBD05\uB2C8\uB2E4.");
+        settingsBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                openCommentSettings();
+                openSettings();
             }
         });
-        row3.add(commentBtn);
-        commentSummary.setForeground(new Color(0x55, 0x55, 0x55));
-        commentSummary.setText(commentSummaryText(keepComments, hoistComments, specComments, aliasHeader));
-        row3.add(commentSummary);
+        row3.add(settingsBtn);
+        settingsSummary.setForeground(new Color(0x55, 0x55, 0x55));
+        settingsSummary.setText(settings.summary());
+        row3.add(settingsSummary);
         p.add(row3);
         return p;
     }
 
-    /** 셋째 줄 버튼 옆 요약 ("\uC6D0\uB798 \uC8FC\uC11D \uADF8\uB300\uB85C \u00B7 \uD56D\uBAA9 \uC704 \uC904\uB85C \u00B7 \uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30 \u00B7 \uBCC4\uCE6D\uD45C \uC548 \uB2EC\uAE30") */
-    static String commentSummaryText(boolean keep, boolean hoist, boolean spec, boolean alias) {
-        StringBuilder sb = new StringBuilder(keep ? "\uC6D0\uB798 \uC8FC\uC11D \uADF8\uB300\uB85C" : "\uC6D0\uB798 \uC8FC\uC11D \uC9C0\uC6B0\uAE30");
-        if (keep) {
-            sb.append(hoist ? " \u00B7 \uD56D\uBAA9 \uC704 \uC904\uB85C" : " \u00B7 \uC81C\uC790\uB9AC");
+    /** 정렬·주석 설정 (설정창에서 바꾼다). 기본값은 필드 초기값 */
+    static final class FormatSettings {
+        boolean leftKeywords = true;
+        boolean compactExpr = true;
+        boolean addSchema = true;
+        boolean keepComments = true;
+        boolean hoistComments = true;
+        boolean specComments = true;
+        boolean aliasHeader = false;
+
+        FormatSettings copy() {
+            FormatSettings s = new FormatSettings();
+            s.leftKeywords = leftKeywords;
+            s.compactExpr = compactExpr;
+            s.addSchema = addSchema;
+            s.keepComments = keepComments;
+            s.hoistComments = hoistComments;
+            s.specComments = specComments;
+            s.aliasHeader = aliasHeader;
+            return s;
         }
-        sb.append(spec ? " \u00B7 \uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30" : " \u00B7 \uBA85\uC138 \uC124\uBA85 \uC548 \uB2EC\uAE30");
-        if (spec) {
-            sb.append(alias ? " \u00B7 \uBCC4\uCE6D\uD45C SELECT\uB9C8\uB2E4" : " \u00B7 \uBCC4\uCE6D\uD45C \uC548 \uB2EC\uAE30");
+
+        /** 셋째 줄 버튼 옆 요약 */
+        String summary() {
+            StringBuilder sb = new StringBuilder();
+            sb.append(leftKeywords ? "\uD0A4\uC6CC\uB4DC \uC67C\uCABD" : "\uD0A4\uC6CC\uB4DC \uC624\uB978\uCABD");
+            sb.append(compactExpr ? " \u00B7 \uAE34 \uC2DD \uC77D\uAE30 \uC27D\uAC8C" : " \u00B7 \uAE34 \uC2DD \uC608\uC804 \uC904\uBC14\uAFC8");
+            sb.append(addSchema ? " \u00B7 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30" : " \u00B7 \uC2A4\uD0A4\uB9C8 \uC548 \uBD99\uC774\uAE30");
+            sb.append("  |  ").append(keepComments ? "\uC6D0\uB798 \uC8FC\uC11D \uADF8\uB300\uB85C" : "\uC6D0\uB798 \uC8FC\uC11D \uC9C0\uC6B0\uAE30");
+            if (keepComments) {
+                sb.append(hoistComments ? " \u00B7 \uD56D\uBAA9 \uC704 \uC904\uB85C" : " \u00B7 \uC81C\uC790\uB9AC");
+            }
+            sb.append(specComments ? " \u00B7 \uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30" : " \u00B7 \uBA85\uC138 \uC124\uBA85 \uC548 \uB2EC\uAE30");
+            if (specComments) {
+                sb.append(aliasHeader ? " \u00B7 \uBCC4\uCE6D\uD45C SELECT\uB9C8\uB2E4" : " \u00B7 \uBCC4\uCE6D\uD45C \uC548 \uB2EC\uAE30");
+            }
+            return sb.toString();
         }
-        return sb.toString();
+
+        /** 이 설정으로 정렬기 기본값을 맞춘다 (변환 직전에) */
+        void applyDefaults() {
+            SqlFormatter.defaultLeftKeywords = leftKeywords;
+            SqlFormatter.defaultCompactExpr = compactExpr;
+            SqlFormatter.defaultHoistComments = hoistComments;
+            SqlFormatter.defaultSpecComments = specComments;
+            SqlFormatter.defaultAliasHeader = aliasHeader;
+            SqlMateEngine.defaultKeepComments = keepComments;
+        }
+
+        /** 설정창 미리보기: 예시 쿼리를 이 설정으로 정렬한 글 (전역 기본값은 건드리지 않는다) */
+        String preview() {
+            TableSpec spec = TableSpec.fromString(SETTINGS_SAMPLE_SPEC);
+            SqlFormatter.Options o = new SqlFormatter.Options();
+            o.spec = spec;
+            o.leftKeywords = leftKeywords;
+            o.compactExpr = compactExpr;
+            o.hoistComments = keepComments && hoistComments;
+            o.specComments = specComments;
+            o.aliasHeader = specComments && aliasHeader;
+            String sql = keepComments ? SETTINGS_SAMPLE : SqlMateEngine.stripComments(SETTINGS_SAMPLE, false, new int[1]);
+            if (addSchema) {
+                try {
+                    sql = SqlMateEngine.addSchemas(sql, false, spec, new ArrayList<String>());
+                } catch (RuntimeException e) {
+                    // 붙이지 못하면 그대로
+                }
+            }
+            return new SqlFormatter(o).format(sql).output;
+        }
     }
 
-    /** 미리보기 예시 쿼리 (가상의 쇼핑 테이블, 원래 주석·서브쿼리 포함) */
-    static final String COMMENT_SAMPLE = "-- \uC8FC\uBB38 \uBAA9\uB85D\n"
+    /** 미리보기 예시 쿼리 (가상의 쇼핑 테이블, 원래 주석·스칼라 서브쿼리·CASE 포함) */
+    static final String SETTINGS_SAMPLE = "-- \uC8FC\uBB38 \uBAA9\uB85D\n"
             + "select o.order_no, /* \uC774\uB984 */ c.cust_nm\n"
             + "     , (select max(i.qty) from tb_order_item i where i.order_no = o.order_no) max_qty -- \uCD5C\uB300 \uC218\uB7C9\n"
+            + "     , case when o.stts_cd = '10' then '\uC811\uC218' when o.stts_cd = '20' then '\uBC30\uC1A1\uC911' else '\uC644\uB8CC' end stts_nm\n"
             + "  from tb_order o\n"
             + "  join tb_cust c on c.cust_no = o.cust_no\n"
-            + " where o.stts_cd = '10'";
-    static final String COMMENT_SAMPLE_SPEC = "TB_ORDER,,\uC8FC\uBB38\nTB_ORDER,ORDER_NO,\uC8FC\uBB38\uBC88\uD638\nTB_ORDER,CUST_NO,\uACE0\uAC1D\uBC88\uD638\nTB_ORDER,STTS_CD,\uC8FC\uBB38\uC0C1\uD0DC\uCF54\uB4DC\n"
-            + "TB_CUST,,\uACE0\uAC1D\nTB_CUST,CUST_NO,\uACE0\uAC1D\uBC88\uD638\nTB_CUST,CUST_NM,\uACE0\uAC1D\uBA85\n"
-            + "TB_ORDER_ITEM,,\uC8FC\uBB38\uC0C1\uD488\nTB_ORDER_ITEM,ORDER_NO,\uC8FC\uBB38\uBC88\uD638\nTB_ORDER_ITEM,QTY,\uC218\uB7C9\n";
+            + " where o.stts_cd in ('10', '20')";
+    static final String SETTINGS_SAMPLE_SPEC = "SHOP.TB_ORDER,,\uC8FC\uBB38\nTB_ORDER,ORDER_NO,\uC8FC\uBB38\uBC88\uD638\nTB_ORDER,CUST_NO,\uACE0\uAC1D\uBC88\uD638\nTB_ORDER,STTS_CD,\uC8FC\uBB38\uC0C1\uD0DC\uCF54\uB4DC\n"
+            + "SHOP.TB_CUST,,\uACE0\uAC1D\nTB_CUST,CUST_NO,\uACE0\uAC1D\uBC88\uD638\nTB_CUST,CUST_NM,\uACE0\uAC1D\uBA85\n"
+            + "SHOP.TB_ORDER_ITEM,,\uC8FC\uBB38\uC0C1\uD488\nTB_ORDER_ITEM,ORDER_NO,\uC8FC\uBB38\uBC88\uD638\nTB_ORDER_ITEM,QTY,\uC218\uB7C9\n";
 
-    /** 주석 설정창 미리보기: 예시 쿼리를 이 설정으로 정렬한 글 (전역 기본값은 건드리지 않는다) */
-    static String commentPreview(boolean keep, boolean hoist, boolean spec, boolean alias, boolean leftKeywords) {
-        SqlFormatter.Options o = new SqlFormatter.Options();
-        o.spec = TableSpec.fromString(COMMENT_SAMPLE_SPEC);
-        o.leftKeywords = leftKeywords;
-        o.hoistComments = keep && hoist;
-        o.specComments = spec;
-        o.aliasHeader = spec && alias;
-        String sql = keep ? COMMENT_SAMPLE : SqlMateEngine.stripComments(COMMENT_SAMPLE, false, new int[1]);
-        return new SqlFormatter(o).format(sql).output;
-    }
-
-    /** 주석 설정창: 왼쪽 옵션 넷, 오른쪽 예시 결과 미리보기, 아래 확인·취소·기본값 */
-    private void openCommentSettings() {
-        final javax.swing.JDialog d = new javax.swing.JDialog(this, "\uC8FC\uC11D \uC124\uC815", true);
+    /** 정렬·주석 설정창: 왼쪽 옵션(정렬 셋, 주석 넷), 오른쪽 색 입힌 예시 결과, 아래 기본값·확인·취소 */
+    private void openSettings() {
+        final javax.swing.JDialog d = new javax.swing.JDialog(this, "\uC815\uB82C\u00B7\uC8FC\uC11D \uC124\uC815", true);
+        final javax.swing.JComboBox<String> leftBox = new javax.swing.JComboBox<String>(new String[] {"\uC67C\uCABD \uB9DE\uCDA4", "\uC624\uB978\uCABD \uB9DE\uCDA4"});
+        final javax.swing.JComboBox<String> compactBox = new javax.swing.JComboBox<String>(new String[] {"\uC77D\uAE30 \uC27D\uAC8C", "\uC608\uC804 \uC904\uBC14\uAFC8"});
+        final javax.swing.JComboBox<String> schemaBox = new javax.swing.JComboBox<String>(new String[] {"\uBA85\uC138 \uAE30\uC900\uC73C\uB85C \uBD99\uC774\uAE30", "\uBD99\uC774\uC9C0 \uC54A\uAE30"});
         final javax.swing.JComboBox<String> keepBox = new javax.swing.JComboBox<String>(new String[] {"\uADF8\uB300\uB85C \uB450\uAE30", "\uBAA8\uB450 \uC9C0\uC6B0\uAE30"});
         final javax.swing.JComboBox<String> hoistBox = new javax.swing.JComboBox<String>(new String[] {"\uC81C\uC790\uB9AC", "\uD56D\uBAA9 \uC704 \uC904\uB85C"});
         final javax.swing.JComboBox<String> specBox = new javax.swing.JComboBox<String>(new String[] {"\uB2EC\uAE30", "\uC548 \uB2EC\uAE30"});
         final javax.swing.JComboBox<String> aliasBox = new javax.swing.JComboBox<String>(new String[] {"\uC548 \uB2EC\uAE30", "SELECT\uB9C8\uB2E4 \uB2EC\uAE30"});
-        final JTextArea preview = new JTextArea(18, 64);
-        preview.setEditable(false);
+        final JTextPane preview = new InfoText.Pane();
         preview.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        final Runnable[] load = new Runnable[1];
         final Runnable sync = new Runnable() {
             public void run() {
-                boolean keep = keepBox.getSelectedIndex() == 0;
-                boolean spec = specBox.getSelectedIndex() == 0;
-                hoistBox.setEnabled(keep);   // 지우면 옮길 주석이 없다
-                aliasBox.setEnabled(spec);   // 설명을 안 달면 별칭표도 없다
-                preview.setText(commentPreview(keep, hoistBox.getSelectedIndex() == 1, spec, aliasBox.getSelectedIndex() == 1,
-                        leftCk.isSelected()));
+                FormatSettings s = read(leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox);
+                hoistBox.setEnabled(s.keepComments);   // 지우면 옮길 주석이 없다
+                aliasBox.setEnabled(s.specComments);   // 설명을 안 달면 별칭표도 없다
+                preview.setText(s.preview());
+                SqlSyntax.recolor(preview);
                 preview.setCaretPosition(0);
             }
         };
-        keepBox.setSelectedIndex(keepComments ? 0 : 1);
-        hoistBox.setSelectedIndex(hoistComments ? 1 : 0);
-        specBox.setSelectedIndex(specComments ? 0 : 1);
-        aliasBox.setSelectedIndex(aliasHeader ? 1 : 0);
+        load[0] = new Runnable() {
+            public void run() {
+                // 이 값들로 상자를 맞춘다 (settingsLoad 에 넣어 둔 설정)
+                FormatSettings s = settingsLoad;
+                leftBox.setSelectedIndex(s.leftKeywords ? 0 : 1);
+                compactBox.setSelectedIndex(s.compactExpr ? 0 : 1);
+                schemaBox.setSelectedIndex(s.addSchema ? 0 : 1);
+                keepBox.setSelectedIndex(s.keepComments ? 0 : 1);
+                hoistBox.setSelectedIndex(s.hoistComments ? 1 : 0);
+                specBox.setSelectedIndex(s.specComments ? 0 : 1);
+                aliasBox.setSelectedIndex(s.aliasHeader ? 1 : 0);
+            }
+        };
+        settingsLoad = settings;
+        load[0].run();
         ActionListener onChange = new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 sync.run();
             }
         };
-        keepBox.addActionListener(onChange);
-        hoistBox.addActionListener(onChange);
-        specBox.addActionListener(onChange);
-        aliasBox.addActionListener(onChange);
+        javax.swing.JComboBox<?>[] boxes = {leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox};
+        for (javax.swing.JComboBox<?> b : boxes) {
+            b.addActionListener(onChange);
+        }
 
         JPanel left = new JPanel(new java.awt.GridBagLayout());
         java.awt.GridBagConstraints g = new java.awt.GridBagConstraints();
         g.anchor = java.awt.GridBagConstraints.WEST;
-        g.insets = new java.awt.Insets(6, 4, 0, 4);
         Object[][] rows = {
+            {"[\uC815\uB82C]"},
+            {"\uD0A4\uC6CC\uB4DC", leftBox, "\uC67C\uCABD \uB9DE\uCDA4: SELECT/FROM/WHERE/JOIN \uC744 \uC67C\uCABD \uB05D\uC5D0. \uC624\uB978\uCABD \uB9DE\uCDA4: \uD0A4\uC6CC\uB4DC \uB05D\uC744 \uB9DE\uCDA4(  FROM /  WHERE)."},
+            {"\uAE34 \uC2DD", compactBox, "\uC77D\uAE30 \uC27D\uAC8C: \uC9E7\uC740 \uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC\uB294 \uD55C \uC904\uB85C, \uAE38\uC5B4\uC9C4 CASE \uB294 THEN \uC744 WHEN \uC544\uB798 \uC904\uB85C."},
+            {"\uD14C\uC774\uBE14 \uC2A4\uD0A4\uB9C8", schemaBox, "\uBA85\uC138\uC5D0 SCHEMA.TABLE \uB85C \uC801\uD78C \uD14C\uC774\uBE14\uC740 FROM/JOIN \uB4F1\uC5D0\uC11C \uC2A4\uD0A4\uB9C8\uB97C \uBD99\uC785\uB2C8\uB2E4."},
+            {"[\uC8FC\uC11D]"},
             {"\uC6D0\uB798 \uC8FC\uC11D", keepBox, "\uBAA8\uB450 \uC9C0\uC6B0\uAE30: --, /* */, iBatis <!-- --> \uC8FC\uC11D\uC744 \uC9C0\uC6C1\uB2C8\uB2E4. \uD78C\uD2B8 /*+ */ \uB294 \uB0A8\uAE41\uB2C8\uB2E4."},
             {"\uC6D0\uB798 \uC8FC\uC11D \uC704\uCE58", hoistBox, "\uD56D\uBAA9 \uC704 \uC904\uB85C: \uD56D\uBAA9 \uC55E\uB4A4\uC5D0 \uBD99\uC740 \uC8FC\uC11D\uC744 \uADF8 \uD56D\uBAA9 \uBC14\uB85C \uC717\uC904\uB85C \uC62E\uAE41\uB2C8\uB2E4."},
             {"\uBA85\uC138 \uC124\uBA85", specBox, "\uCEEC\uB7FC -- \uC124\uBA85, \uD14C\uC774\uBE14 -- [\uD14C\uC774\uBE14] \uC124\uBA85, ON \uC870\uAC74 -- \uC870\uC778: \uC124\uBA85"},
             {"\uD14C\uC774\uBE14 \uBCC4\uCE6D\uD45C", aliasBox, "SELECT\uB9C8\uB2E4 \uB2EC\uAE30: \uBC14\uAE65 \uCFFC\uB9AC\uB294 \uB9E8 \uC704, \uC11C\uBE0C\uCFFC\uB9AC\uB294 \uC5EC\uB294 \uAD04\uD638 \uC606\uC5D0 \uADF8 \uC548\uC758 \uD14C\uC774\uBE14\uB9CC."},
         };
-        for (int i = 0; i < rows.length; i++) {
-            g.gridy = i * 2;
+        int y = 0;
+        for (Object[] r : rows) {
+            g.gridy = y++;
             g.gridx = 0;
-            left.add(new JLabel((String) rows[i][0]), g);
+            if (r.length == 1) {
+                g.gridwidth = 2;
+                g.insets = new java.awt.Insets(y == 1 ? 0 : 10, 2, 2, 4);
+                JLabel h = new JLabel(((String) r[0]).replace("[", "").replace("]", ""));
+                h.setFont(h.getFont().deriveFont(Font.BOLD));
+                left.add(h, g);
+                g.gridwidth = 1;
+                continue;
+            }
+            g.insets = new java.awt.Insets(4, 8, 0, 4);
+            left.add(new JLabel((String) r[0]), g);
             g.gridx = 1;
-            left.add((JComponent) rows[i][1], g);
-            g.gridy = i * 2 + 1;
+            left.add((JComponent) r[1], g);
+            g.gridy = y++;
             g.gridx = 0;
             g.gridwidth = 2;
-            g.insets = new java.awt.Insets(0, 8, 6, 4);
-            JLabel help = new JLabel("<html><div style='width:230px'>" + ((String) rows[i][2]).replace("<", "&lt;") + "</div></html>");
+            g.insets = new java.awt.Insets(0, 12, 4, 4);
+            JLabel help = new JLabel("<html><div style='width:250px'>" + ((String) r[2]).replace("<", "&lt;") + "</div></html>");
             help.setForeground(new Color(0x66, 0x66, 0x66));
             left.add(help, g);
             g.gridwidth = 1;
-            g.insets = new java.awt.Insets(6, 4, 0, 4);
         }
-        g.gridy = rows.length * 2;
+        g.gridy = y;
         g.weighty = 1;
         left.add(new JLabel(" "), g);
 
         JPanel right = new JPanel(new BorderLayout());
         right.setBorder(BorderFactory.createTitledBorder("\uC608\uC2DC \uACB0\uACFC (\uAC00\uC0C1\uC758 \uC1FC\uD551 \uD14C\uC774\uBE14)"));
-        right.add(new JScrollPane(preview), BorderLayout.CENTER);
+        JScrollPane sp = new JScrollPane(preview);
+        sp.setPreferredSize(new Dimension(640, 420));
+        right.add(sp, BorderLayout.CENTER);
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 4));
         JButton reset = new JButton("\uAE30\uBCF8\uAC12");
         reset.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                keepBox.setSelectedIndex(0);
-                hoistBox.setSelectedIndex(1);
-                specBox.setSelectedIndex(0);
-                aliasBox.setSelectedIndex(0);
+                settingsLoad = new FormatSettings();
+                load[0].run();
             }
         });
         JButton ok = new JButton("\uD655\uC778");
         ok.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                keepComments = keepBox.getSelectedIndex() == 0;
-                hoistComments = hoistBox.getSelectedIndex() == 1;
-                specComments = specBox.getSelectedIndex() == 0;
-                aliasHeader = aliasBox.getSelectedIndex() == 1;
-                commentSummary.setText(commentSummaryText(keepComments, hoistComments, specComments, aliasHeader));
+                settings = read(leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox);
+                settingsSummary.setText(settings.summary());
                 d.dispose();
             }
         });
@@ -632,12 +688,27 @@ public class SqlMateGui extends JFrame {
         sync.run();
         d.pack();
         d.setLocationRelativeTo(this);
-        commentDialog = d;
+        settingsDialog = d;
         d.setVisible(true);
     }
 
-    /** 열려 있는 주석 설정창 (화면 캡처용) */
-    javax.swing.JDialog commentDialog;
+    private static FormatSettings read(javax.swing.JComboBox<?> left, javax.swing.JComboBox<?> compact, javax.swing.JComboBox<?> schema,
+            javax.swing.JComboBox<?> keep, javax.swing.JComboBox<?> hoist, javax.swing.JComboBox<?> spec, javax.swing.JComboBox<?> alias) {
+        FormatSettings s = new FormatSettings();
+        s.leftKeywords = left.getSelectedIndex() == 0;
+        s.compactExpr = compact.getSelectedIndex() == 0;
+        s.addSchema = schema.getSelectedIndex() == 0;
+        s.keepComments = keep.getSelectedIndex() == 0;
+        s.hoistComments = hoist.getSelectedIndex() == 1;
+        s.specComments = spec.getSelectedIndex() == 0;
+        s.aliasHeader = alias.getSelectedIndex() == 1;
+        return s;
+    }
+
+    /** 설정창 [기본값]·처음 열 때 상자에 넣을 설정 */
+    private FormatSettings settingsLoad;
+    /** 열려 있는 설정창 (화면 캡처용) */
+    javax.swing.JDialog settingsDialog;
 
     private String specBtnLabel() {
         // "테이블 명세 편집…" (테이블 n · 컬럼 m)
@@ -1313,13 +1384,8 @@ public class SqlMateGui extends JFrame {
                     traces.add(c.trim());
                 }
             }
-            SqlFormatter.defaultLeftKeywords = leftCk.isSelected();
-            SqlFormatter.defaultHoistComments = hoistComments;
-            SqlFormatter.defaultSpecComments = specComments;
-            SqlFormatter.defaultAliasHeader = aliasHeader;
-            SqlMateEngine.defaultKeepComments = keepComments;
-            SqlFormatter.defaultCompactExpr = compactCk.isSelected();
-            SqlMateEngine.Report rep = SqlMateEngine.process(sql, spec, traces, schemaCk.isSelected());
+            settings.applyDefaults();
+            SqlMateEngine.Report rep = SqlMateEngine.process(sql, spec, traces, settings.addSchema);
             output.getHighlighter().removeAllHighlights();
             highlightInput(sql, rep);
 

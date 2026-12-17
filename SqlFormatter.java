@@ -2452,9 +2452,22 @@ public class SqlFormatter {
                     local.put(blk, l);
                 }
                 addOnce(l, entry);
-            } else {
-                addOnce(top, entry);
             }
+        }
+        Set<String> placed = new HashSet<String>();
+        for (List<String> l : local.values()) {
+            placed.addAll(l);
+        }
+        for (String[] e : ents) {
+            String entry = e[0] + "=" + e[1];
+            if (o.selAt.containsKey(Integer.valueOf(e[2]))) {
+                continue;
+            }
+            // 안쪽 블록인데 자리가 없는 것은 길이를 재려고 미리 그려 본 서브쿼리일 수 있다: 그 서브쿼리 자리에 이미 적었으면 맨 위에 또 적지 않는다
+            if (Integer.parseInt(e[3]) > 1 && placed.contains(entry)) {
+                continue;
+            }
+            addOnce(top, entry);
         }
         // 뒤쪽 자리부터 끼워 넣어야 앞쪽 위치가 밀리지 않는다
         List<int[]> spots = new ArrayList<int[]>();

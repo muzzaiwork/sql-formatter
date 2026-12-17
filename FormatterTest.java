@@ -424,6 +424,13 @@ public class FormatterTest {
         }
         r = new SqlFormatter(so2).format(blockOut);
         check("블록별 별칭표 다시 정렬해도 같음", r.verified && r.output.equals(blockOut));
+        // 긴 식 읽기 쉽게(한 줄로 둘지 재 보는 스칼라 서브쿼리)에서도 서브쿼리 테이블을 맨 위에 또 적지 않는다
+        SqlFormatter.Options so3 = new SqlFormatter.Options();
+        so3.spec = shop2;
+        so3.aliasHeader = true;
+        so3.compactExpr = true;
+        r = new SqlFormatter(so3).format("select o.order_no, (select max(i.qty) from tb_order_item i where i.order_no = o.order_no) mq from tb_order o");
+        check("재 본 서브쿼리 테이블은 맨 위에 없음", r.verified && r.output.startsWith("-- 테이블: O=주문\n") && r.output.contains("( -- 테이블: I=주문상품\n"));
         // UNION 갈래·WITH 처럼 괄호 안 서브쿼리가 아니면 맨 위 별칭표에 함께 적는다
         r = new SqlFormatter(so2).format("select o.order_no from tb_order o union all select o.cust_no from tb_cust o");
         check("UNION 갈래 겹치는 별칭은 맨 위에", r.verified && r.output.startsWith("-- 테이블: O=주문, O=고객\nSELECT"));

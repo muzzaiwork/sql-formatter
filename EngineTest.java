@@ -357,17 +357,25 @@ public class EngineTest {
         check("iBatis 추적 쿼리 트리", rep.ibatis && tt.contains("SELECT ORDER_AMT\n") && !tt.contains("ORDER BY") && tt.contains("#d#")
                 && SqlMateGui.firstLine(rep.traceSkeleton.kids.get(0)) > 0);
 
-        // 주석 설정창 미리보기·요약 (전역 기본값은 건드리지 않는다)
-        String pv = SqlMateGui.commentPreview(true, false, true, false, true);
-        check("주석 설정 미리보기 기본", pv.contains("-- 주문 목록") && pv.contains("-- [테이블] 주문") && !pv.contains("-- 테이블:")
-                && SqlFormatter.defaultAliasHeader == false);
-        pv = SqlMateGui.commentPreview(false, true, true, true, true);
-        check("주석 설정 미리보기 지우기·별칭표", !pv.contains("주문 목록") && !pv.contains("최대 수량") && pv.startsWith("-- 테이블: O=주문, C=고객\n")
-                && pv.contains("( -- 테이블: I=주문상품"));
-        pv = SqlMateGui.commentPreview(true, false, false, true, true);
-        check("주석 설정 미리보기 설명 안 달기", pv.contains("-- 최대 수량") && !pv.contains("[테이블]") && !pv.contains("-- 테이블:"));
-        check("주석 설정 요약", SqlMateGui.commentSummaryText(true, true, true, false).equals("원래 주석 그대로 · 항목 위 줄로 · 명세 설명 달기 · 별칭표 안 달기")
-                && SqlMateGui.commentSummaryText(false, true, false, true).equals("원래 주석 지우기 · 명세 설명 안 달기"));
+        // 정렬·주석 설정창 미리보기·요약 (전역 기본값은 건드리지 않는다)
+        SqlMateGui.FormatSettings fs = new SqlMateGui.FormatSettings();
+        String pv = fs.preview();
+        check("설정 미리보기 기본", pv.contains("-- 주문 목록") && pv.contains("-- [테이블] 주문") && !pv.contains("-- 테이블:")
+                && pv.contains("FROM   SHOP.TB_ORDER O") && SqlFormatter.defaultAliasHeader == false);
+        fs.keepComments = false;
+        fs.aliasHeader = true;
+        fs.addSchema = false;
+        fs.leftKeywords = false;
+        pv = fs.preview();
+        check("설정 미리보기 지우기·별칭표·스키마 끔·오른쪽", !pv.contains("주문 목록") && !pv.contains("최대 수량") && pv.startsWith("-- 테이블: O=주문, C=고객\n")
+                && pv.contains("( -- 테이블: I=주문상품") && !pv.contains("SHOP.") && pv.contains("\n  FROM TB_ORDER O"));
+        fs = new SqlMateGui.FormatSettings();
+        fs.specComments = false;
+        fs.aliasHeader = true;
+        pv = fs.preview();
+        check("설정 미리보기 설명 안 달기", pv.contains("-- 최대 수량") && !pv.contains("[테이블]") && !pv.contains("-- 테이블:"));
+        check("설정 요약", new SqlMateGui.FormatSettings().summary().equals(
+                "키워드 왼쪽 · 긴 식 읽기 쉽게 · 스키마 붙이기  |  원래 주석 그대로 · 항목 위 줄로 · 명세 설명 달기 · 별칭표 안 달기"));
 
         System.out.println("EngineTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
