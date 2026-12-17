@@ -84,9 +84,17 @@ public class SqlMateGui extends JFrame {
     private final JLabel settingsSummary = new JLabel();
     private final javax.swing.JTree skeletonTree = new javax.swing.JTree(new javax.swing.tree.DefaultMutableTreeNode(""));
     /** 쿼리 트리를 추적 컬럼 관련 부분(축약 쿼리와 같은 범위)만 보일지. 추적 컬럼이 있을 때만 켤 수 있다 */
-    private final javax.swing.JCheckBox skeletonTraceCk = new javax.swing.JCheckBox("추적 컬럼 관련만", true);
     private SqlAnalyzer.Result skeletonAll;
     private SqlAnalyzer.Node skeletonTrace;
+    private Look.Segmented skeletonSeg;   // [ 전체 구조 | 경로 강조 | 추적 경로만 ]
+    private final JLabel skeletonNote = new JLabel();
+    private final JLabel skeletonHead = new JLabel();
+    private static final String SKELETON_HEAD_HINT = "<html><b>\ucffc\ub9ac \ud2b8\ub9ac</b>&nbsp;&nbsp;<span style='color:#6B7280'>\u25b6 \ud3bc\uce58\uae30/\uc811\uae30 \u00b7 \ub9c8\ub514 \ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58</span></html>"; // 추적 중: A, B 외 n개 (누르면 고르기 창)
+    /** 0 전체 구조, 1 경로 강조, 2 추적 경로만 */
+    private int skeletonMode;
+    private int skeletonModeWant = 2; // 사용자가 마지막에 고른 칸 (추적 컬럼이 비면 전체 구조로 두었다가 다시 돌린다)
+    private java.util.Set<String> skeletonKeep = new java.util.HashSet<String>();   // 경로 강조: 경로에 드는 마디 (위치 열쇠)
+    private java.util.Map<String, java.util.Set<String>> skeletonKeepCols = new java.util.HashMap<String, java.util.Set<String>>(); // 그 SELECT 의 경로 컬럼
     private List<SqlAnalyzer.Line> analysisLines = new ArrayList<SqlAnalyzer.Line>();
     /** 결과 창이 전체 정렬 결과를 보여 주는 중인지 (축약 쿼리·원문일 때는 행 이동을 하지 않는다) */
     private boolean outputIsFormatted;
@@ -1390,7 +1398,32 @@ public class SqlMateGui extends JFrame {
                 super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
                 Object u = value instanceof javax.swing.tree.DefaultMutableTreeNode
                         ? ((javax.swing.tree.DefaultMutableTreeNode) value).getUserObject() : null;
-                if (u instanceof SqlAnalyzer.Node && !sel) {
+                if (u instanceof SqlAnalyzer.Node && ((SqlAnalyzer.Node) u).text.startsWith(TRACE_ROOT)) {
+                    // 추적 경로 트리의 맨 위 마디: "ITEM_CNT  \ucd94\uc801 \uacbd\ub85c" (컬럼 이름을 앞에)
+                    String col = ((SqlAnalyzer.Node) u).text.substring(TRACE_ROOT.length());
+                    setText(sel ? col + "  \ucd94\uc801 \uacbd\ub85c" : "<html><b><font color='#2F6FDB'>" + col
+                            + "</font></b>&nbsp;&nbsp;<font color='#6B7280'>\ucd94\uc801 \uacbd\ub85c</font></html>");
+                } else if (u instanceof SqlAnalyzer.Node && !sel && skeletonMode == 1
+                        && keepPath((javax.swing.tree.DefaultMutableTreeNode) value) != null) {
+                    // 경로 강조: 경로 밖 마디는 흐리게, 경로 SELECT 는 경로 컬럼만 진하게
+                    String text = ((SqlAnalyzer.Node) u).text;
+                    String key = keepPath((javax.swing.tree.DefaultMutableTreeNode) value);
+                    if (!skeletonKeep.contains(key)) {
+                        setText("<html><font color='" + DIM + "'>" + esc(text) + "</font></html>");
+                    } else if (text.trim().startsWith("SELECT") && skeletonKeepCols.containsKey(key)) {
+                        java.util.Set<String> keepCols = skeletonKeepCols.get(key);
+                        StringBuilder h = new StringBuilder("<html><b><font color='#0000C0'>SELECT</font></b>&nbsp;");
+                        List<String> cs = selectCols(text);
+                        for (int i = 0; i < cs.size(); i++) {
+                            boolean on = keepCols.contains(cs.get(i));
+                            h.append(i == 0 ? "" : "<font color='" + DIM + "'>,&nbsp;</font>")
+                                    .append(on ? "<b>" + esc(cs.get(i)) + "</b>" : "<font color='" + DIM + "'>" + esc(cs.get(i)) + "</font>");
+                        }
+                        setText(h.append("</html>").toString());
+                    } else {
+                        setText(InfoText.html(text));
+                    }
+                } else if (u instanceof SqlAnalyzer.Node && !sel) {
                     setText(InfoText.html(((SqlAnalyzer.Node) u).text));
                 }
                 // 마우스를 올린 마디는 로그·분석 칸과 같은 연한 파랑
@@ -1430,13 +1463,50 @@ public class SqlMateGui extends JFrame {
         skeletonTree.addMouseMotionListener(treeMouse);
         JPanel panel = new JPanel(new BorderLayout());
         panel.setBorder(BorderFactory.createLineBorder(Look.LINE));
-        JLabel head = new JLabel("\ucffc\ub9ac \ud2b8\ub9ac (\u25b6 \ud3bc\uce58\uae30/\uc811\uae30, \ub9c8\ub514 \ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58\ub85c \uc774\ub3d9)");
-        head.setFont(Look.ui(Font.BOLD, 12));
-        head.setOpaque(true);
-        head.setBackground(Look.HEADER);
-        head.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE),
-                BorderFactory.createEmptyBorder(5, 8, 5, 8)));
-        panel.add(head, BorderLayout.NORTH);
+        // 머리 줄: 왼쪽 제목·안내, 오른쪽 '추적 중: …' + [ 전체 구조 | 추적 경로만 ]
+        JLabel head = skeletonHead;
+        head.setText(SKELETON_HEAD_HINT);
+        head.setFont(Look.ui(Font.PLAIN, 12));
+        head.setBorder(BorderFactory.createEmptyBorder(5, 8, 5, 8));
+        skeletonSeg = new Look.Segmented(new String[] {"\uc804\uccb4 \uad6c\uc870", "\uacbd\ub85c \uac15\uc870", "\ucd94\uc801 \uacbd\ub85c\ub9cc"},
+                new String[] {"\ucffc\ub9ac \uc804\uccb4 \ubf08\ub300\ub97c \ubd05\ub2c8\ub2e4.", "\uc804\uccb4 \ubf08\ub300\ub97c \uadf8\ub300\ub85c \ub450\uace0, \ucd94\uc801 \uceec\ub7fc \uac12\uc774 \ud758\ub7ec\uc624\ub294 \uae38\ub9cc \uc9c4\ud558\uac8c, \ub098\uba38\uc9c0\ub294 \ud750\ub9ac\uac8c \ubd05\ub2c8\ub2e4.", "\ucd94\uc801 \uceec\ub7fc \uac12\uc774 \ud758\ub7ec\uc624\ub294 \uae38(\uac12\uc744 \ub9cc\ub4dc\ub294 \ube14\ub85d\uacfc \ud589 \uc218\ub97c \ubc14\uafb8\ub294 \uc870\uc778\u00b7\uc870\uac74)\ub9cc \ubd05\ub2c8\ub2e4. \ucd94\uc801 \uceec\ub7fc\uc744 \ub123\uace0 \ubcc0\ud658\ud558\uba74 \uc4f8 \uc218 \uc788\uc2b5\ub2c8\ub2e4."});
+        skeletonSeg.setEnabled(false);
+        skeletonSeg.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                skeletonMode = skeletonSeg.getSelected();
+                skeletonModeWant = skeletonMode;
+                showSkeleton();
+            }
+        });
+        skeletonNote.setFont(Look.ui(Font.PLAIN, 12));
+        skeletonNote.setForeground(Look.MUTED);
+        skeletonNote.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6));
+        skeletonNote.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        skeletonNote.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (pickBtn != null && pickBtn.isEnabled()) {
+                    openPicker();
+                }
+            }
+
+            public void mouseEntered(java.awt.event.MouseEvent e) {
+                skeletonNote.setForeground(Look.ACCENT);
+            }
+
+            public void mouseExited(java.awt.event.MouseEvent e) {
+                skeletonNote.setForeground(Look.MUTED);
+            }
+        });
+        JPanel headRight = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 10, 3));
+        headRight.setOpaque(false);
+        headRight.add(skeletonNote);
+        headRight.add(skeletonSeg);
+        JPanel headBar = new JPanel(new BorderLayout());
+        headBar.setBackground(Look.HEADER);
+        headBar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE));
+        headBar.add(head, BorderLayout.CENTER);
+        headBar.add(headRight, BorderLayout.EAST);
+        panel.add(headBar, BorderLayout.NORTH);
         JScrollPane treeSp = new JScrollPane(skeletonTree);
         treeSp.setBorder(BorderFactory.createEmptyBorder());
         panel.add(treeSp, BorderLayout.CENTER);
@@ -1467,17 +1537,9 @@ public class SqlMateGui extends JFrame {
                 expandSkeleton();
             }
         });
-        skeletonTraceCk.setToolTipText("추적 컬럼이 있을 때, 그 컬럼의 축약 쿼리와 같은 범위(값이 흐르는 블록과 행 수를 바꾸는 조인·조건)만 보입니다. 끄면 전체 트리.");
-        skeletonTraceCk.setEnabled(false);
-        skeletonTraceCk.addActionListener(new java.awt.event.ActionListener() {
-            public void actionPerformed(java.awt.event.ActionEvent e) {
-                showSkeleton();
-            }
-        });
         bar.add(ex);
         bar.add(col);
         bar.add(fold);
-        bar.add(skeletonTraceCk);
         panel.add(bar, BorderLayout.SOUTH);
         return panel;
     }
@@ -1499,15 +1561,66 @@ public class SqlMateGui extends JFrame {
     private void setSkeleton(SqlAnalyzer.Result a, SqlAnalyzer.Node trace) {
         skeletonAll = a;
         skeletonTrace = a == null ? null : trace;
-        skeletonTraceCk.setEnabled(skeletonTrace != null);
+        skeletonMode = skeletonTrace == null ? 0 : skeletonModeWant;
+        skeletonSeg.setEnabled(skeletonTrace != null);
+        skeletonSeg.setSelected(skeletonMode);
+        List<String> cols = new ArrayList<String>();
+        if (skeletonTrace != null) {
+            for (SqlAnalyzer.Node k : skeletonTrace.kids) {
+                String t = k.text;
+                int i = t.indexOf("\ucd94\uc801 ");
+                if (i >= 0) {
+                    t = t.substring(i + 3);
+                    int e = t.indexOf(':');
+                    cols.add((e > 0 ? t.substring(0, e) : t).trim());
+                }
+            }
+        }
+        skeletonNote.setText(traceNote(cols));
+        skeletonNote.setVisible(!cols.isEmpty());
+        // 추적 중 표시가 있으면 자리가 모자라니 안내 글은 빼고 제목만
+        skeletonHead.setText(cols.isEmpty() ? SKELETON_HEAD_HINT : "<html><b>\ucffc\ub9ac \ud2b8\ub9ac</b></html>");
+        StringBuilder tip = new StringBuilder("<html>\ucd94\uc801 \uceec\ub7fc ").append(cols.size()).append("\uac1c");
+        for (int k = 0; k < cols.size(); k++) {
+            tip.append(k % 4 == 0 ? "<br>" : ", ").append(cols.get(k));
+        }
+        skeletonNote.setToolTipText(tip.append("<br><span style='color:#6B7280'>\ub204\ub974\uba74 \ucd94\uc801\ud560 \uceec\ub7fc\uc744 \ub2e4\uc2dc \uace0\ub985\ub2c8\ub2e4.</span></html>").toString());
         showSkeleton();
     }
 
-    /** 체크 상태에 따라 전체 트리 또는 추적 컬럼 관련 트리를 보인다 */
+    /** "\ucd94\uc801 \uc911: A, B \uc678 n\uac1c \u25be" (이름은 24자 안쪽까지, 적어도 하나) */
+    static String traceNote(List<String> cols) {
+        if (cols.isEmpty()) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder();
+        int shown = 0;
+        for (String c : cols) {
+            if (shown > 0 && b.length() + 2 + c.length() > 24) {
+                break;
+            }
+            b.append(shown == 0 ? "" : ", ").append(c);
+            shown++;
+        }
+        return "\ucd94\uc801 \uc911: " + b + (shown < cols.size() ? " \uc678 " + (cols.size() - shown) + "\uac1c" : "") + " \u25be";
+    }
+
+    /** 엔진이 붙이는 추적 경로 트리 맨 위 마디 이름의 앞부분 */
+    private static final String TRACE_ROOT = "\uba54\uc778 \ucffc\ub9ac \u00b7 \ucd94\uc801 ";
+
+    /** 전환 버튼에 따라 전체 트리 또는 추적 경로 트리를 보인다 */
     private void showSkeleton() {
         javax.swing.tree.DefaultMutableTreeNode root = new javax.swing.tree.DefaultMutableTreeNode("");
-        SqlAnalyzer.Node src = skeletonTrace != null && skeletonTraceCk.isSelected() ? skeletonTrace
+        SqlAnalyzer.Node src = skeletonTrace != null && skeletonMode == 2 ? skeletonTrace
                 : skeletonAll == null ? null : skeletonAll.skeleton;
+        skeletonKeep = new java.util.HashSet<String>();
+        skeletonKeepCols = new java.util.HashMap<String, java.util.Set<String>>();
+        if (skeletonTrace != null && skeletonMode == 1) {
+            // 컬럼마다의 경로 트리를 위치 열쇠로 모아 둔다 (전체 트리 마디와 같은 열쇠면 경로)
+            for (SqlAnalyzer.Node top : skeletonTrace.kids) {
+                collectKeep(top, "");
+            }
+        }
         if (src != null) {
             for (SqlAnalyzer.Node k : src.kids) {
                 root.add(treeOf(k));
@@ -1515,7 +1628,77 @@ public class SqlMateGui extends JFrame {
         }
         skeletonTree.setModel(new javax.swing.tree.DefaultTreeModel(root));
         expandSkeleton();
+        // 추적 컬럼이 여럿이면 컬럼마다 나오는 경로 트리를 첫 번째만 펼치고 나머지는 접어 목록처럼 보인다
+        if (src != null && src == skeletonTrace && root.getChildCount() >= 2) {
+            for (int i = 1; i < root.getChildCount(); i++) {
+                skeletonTree.collapsePath(new javax.swing.tree.TreePath(
+                        ((javax.swing.tree.DefaultMutableTreeNode) root.getChildAt(i)).getPath()));
+            }
+        }
     }
+
+    /** 마디 위치 열쇠의 한 칸: SELECT 는 컬럼 목록과 상관없이 "SELECT", 나머지는 두 칸 공백 앞까지 */
+    static String skeletonKey(String text) {
+        String t = text.trim();
+        if (t.startsWith("SELECT")) {
+            return "SELECT";
+        }
+        int i = t.indexOf("  ");
+        return i > 0 ? t.substring(0, i) : t;
+    }
+
+    /** SELECT 마디의 컬럼 이름들 ("SELECT A, B  (2\uac1c)" → A, B) */
+    static List<String> selectCols(String text) {
+        String t = text.trim();
+        t = t.startsWith("SELECT") ? t.substring(6).trim() : t;
+        int i = t.indexOf("  (");
+        if (i >= 0) {
+            t = t.substring(0, i);
+        }
+        List<String> out = new ArrayList<String>();
+        for (String c : t.split(", ")) {
+            out.add(c.trim());
+        }
+        return out;
+    }
+
+    private void collectKeep(SqlAnalyzer.Node n, String path) {
+        for (SqlAnalyzer.Node k : n.kids) {
+            String q = path + "/" + skeletonKey(k.text);
+            skeletonKeep.add(q);
+            if (k.text.trim().startsWith("SELECT")) {
+                java.util.Set<String> cs = skeletonKeepCols.get(q);
+                if (cs == null) {
+                    cs = new java.util.HashSet<String>();
+                    skeletonKeepCols.put(q, cs);
+                }
+                cs.addAll(selectCols(k.text));
+            }
+            collectKeep(k, q);
+        }
+    }
+
+    /** 전체 트리 마디의 위치 열쇠 ("\uba54\uc778 \ucffc\ub9ac" 아래부터). 메인 쿼리 밖(문장 이름 등)이면 null */
+    private static String keepPath(javax.swing.tree.DefaultMutableTreeNode v) {
+        Object[] ps = v.getUserObjectPath();
+        StringBuilder b = null;
+        for (Object o : ps) {
+            if (!(o instanceof SqlAnalyzer.Node)) {
+                continue;
+            }
+            String t = ((SqlAnalyzer.Node) o).text;
+            if (b == null) {
+                if (t.startsWith("\uba54\uc778 \ucffc\ub9ac")) {
+                    b = new StringBuilder();
+                }
+                continue;
+            }
+            b.append('/').append(skeletonKey(t));
+        }
+        return b == null || b.length() == 0 ? null : b.toString();
+    }
+
+    private static final String DIM = "#B8BEC8";
 
     private static javax.swing.tree.DefaultMutableTreeNode treeOf(SqlAnalyzer.Node n) {
         javax.swing.tree.DefaultMutableTreeNode t = new javax.swing.tree.DefaultMutableTreeNode(n);
@@ -3541,6 +3724,126 @@ public class SqlMateGui extends JFrame {
                     g2.dispose();
                 }
             };
+        }
+
+        /** 붙은 전환 버튼 [ 가 | 나 ]: 고른 칸은 흰 바탕·파란 굵은 글자. 막혀 있으면 회색 */
+        static final class Segmented extends javax.swing.JComponent {
+            private final String[] items;
+            private final String[] tips;
+            private int sel;
+            private int hover = -1;
+            private final List<ActionListener> listeners = new ArrayList<ActionListener>();
+
+            Segmented(String[] items, String[] tips) {
+                this.items = items;
+                this.tips = tips;
+                setFont(ui(Font.PLAIN, 12));
+                setToolTipText("");
+                java.awt.event.MouseAdapter m = new java.awt.event.MouseAdapter() {
+                    public void mouseClicked(java.awt.event.MouseEvent e) {
+                        int i = itemAt(e.getX());
+                        if (isEnabled() && i >= 0 && i != sel) {
+                            setSelected(i);
+                            for (ActionListener l : listeners) {
+                                l.actionPerformed(new ActionEvent(Segmented.this, ActionEvent.ACTION_PERFORMED, items[i]));
+                            }
+                        }
+                    }
+
+                    public void mouseMoved(java.awt.event.MouseEvent e) {
+                        int i = isEnabled() ? itemAt(e.getX()) : -1;
+                        if (i != hover) {
+                            hover = i;
+                            setCursor(java.awt.Cursor.getPredefinedCursor(i >= 0 && i != sel ? java.awt.Cursor.HAND_CURSOR : java.awt.Cursor.DEFAULT_CURSOR));
+                            repaint();
+                        }
+                    }
+
+                    public void mouseExited(java.awt.event.MouseEvent e) {
+                        hover = -1;
+                        repaint();
+                    }
+                };
+                addMouseListener(m);
+                addMouseMotionListener(m);
+            }
+
+            void addActionListener(ActionListener l) {
+                listeners.add(l);
+            }
+
+            int getSelected() {
+                return sel;
+            }
+
+            void setSelected(int i) {
+                sel = i;
+                repaint();
+            }
+
+            private int width(int i) {
+                return getFontMetrics(getFont().deriveFont(Font.BOLD)).stringWidth(items[i]) + 26;
+            }
+
+            private int itemAt(int x) {
+                int left = 2;
+                for (int i = 0; i < items.length; i++) {
+                    if (x >= left && x < left + width(i)) {
+                        return i;
+                    }
+                    left += width(i);
+                }
+                return -1;
+            }
+
+            public String getToolTipText(java.awt.event.MouseEvent e) {
+                int i = itemAt(e.getX());
+                return i < 0 ? null : tips[i];
+            }
+
+            public Dimension getPreferredSize() {
+                int w = 4;
+                for (int i = 0; i < items.length; i++) {
+                    w += width(i);
+                }
+                return new Dimension(w, 26);
+            }
+
+            public Dimension getMaximumSize() {
+                return getPreferredSize();
+            }
+
+            protected void paintComponent(Graphics g0) {
+                java.awt.Graphics2D g = (java.awt.Graphics2D) g0.create();
+                g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                int w = getWidth() - 1;
+                int h = getHeight() - 1;
+                g.setColor(new Color(0xF1, 0xF4, 0xF9));
+                g.fillRoundRect(0, 0, w, h, 10, 10);
+                g.setColor(LINE);
+                g.drawRoundRect(0, 0, w, h, 10, 10);
+                int x = 2;
+                for (int i = 0; i < items.length; i++) {
+                    int iw = width(i);
+                    boolean on = i == sel;
+                    if (on && isEnabled()) {
+                        g.setColor(Color.WHITE);
+                        g.fillRoundRect(x, 2, iw - 1, h - 4, 8, 8);
+                        g.setColor(new Color(0xC9, 0xD6, 0xEA));
+                        g.drawRoundRect(x, 2, iw - 1, h - 4, 8, 8);
+                    } else if (i == hover) {
+                        g.setColor(new Color(0xE3, 0xEE, 0xFD));
+                        g.fillRoundRect(x, 2, iw - 1, h - 4, 8, 8);
+                    }
+                    g.setFont(on && isEnabled() ? getFont().deriveFont(Font.BOLD) : getFont());
+                    g.setColor(!isEnabled() ? new Color(0xB8, 0xBE, 0xC8) : on ? ACCENT : new Color(0x4B, 0x55, 0x63));
+                    java.awt.FontMetrics fm = g.getFontMetrics();
+                    g.drawString(items[i], x + (iw - fm.stringWidth(items[i])) / 2, (h + fm.getAscent() - fm.getDescent()) / 2 + 1);
+                    x += iw;
+                }
+                g.dispose();
+            }
         }
 
         /** 납작한 탭: 테두리 없이, 고른 탭은 파란 글자 + 밑줄 */
