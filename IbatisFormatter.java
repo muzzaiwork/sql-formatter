@@ -1604,7 +1604,7 @@ public class IbatisFormatter {
         } catch (RuntimeException e) {
             return null;
         }
-        String restored = restoreTags(cdataCloseBeforeAnno(out, local), em.tags, base);
+        String restored = restoreTags(cdataCloseBeforeAnno(cdataCloseThenComment(out, local), local), em.tags, base);
         return restored == null || !twins ? restored : placeTwins(restored, em, local);
     }
 
@@ -1644,7 +1644,12 @@ public class IbatisFormatter {
                     lines[i] = m.group(1) + lines[i].substring(m.end());
                     // 다시 정렬한 경우: CDATA 뒤에 원래 있던 같은 설명이 남은 줄이면 그 줄을 뺀다
                     // (같은 글자의 주석이 한 번만 남아 원문 주석 수와 같다. 빼지 않으면 정렬할 때마다 한 줄씩 는다)
-                    if (lines[i].trim().equals(a)) {
+                    // 뒤에 태그 표식(/*~T4>*/ 등)이 붙어 있으면 표식은 설명 뒤로 옮긴다
+                    String rest = lines[i].trim();
+                    java.util.regex.Matcher tm = TRAIL_TAG_MARKS.matcher(rest);
+                    String nm = tm.find() ? tm.group() : "";
+                    if (rest.substring(0, rest.length() - nm.length()).trim().equals(a)) {
+                        lines[j] = lines[j] + nm;
                         lines[i] = null;
                     }
                     break;
@@ -1697,6 +1702,70 @@ public class IbatisFormatter {
                 sb.append('\n');
             }
             sb.append(lines[i]);
+        }
+        return sb.toString();
+    }
+
+    private static final Pattern CLOSE_THEN_COMMENT = Pattern.compile("^\\s*((?:/\\*~C\\d+\\]\\*/)+)\\s*(--.*)$");
+
+    /**
+     * CDATA 닫는 표식 뒤에 줄 주석만 있는 줄(원문 "]]&gt; -- 메모")은 표식과 주석을 앞 줄 끝으로 올린다.
+     * 그대로 두면 "]]&gt;" 만 앞 줄로 가고 주석은 혼자 다음 줄에 남아, 다시 정렬할 때마다 자리가 바뀐다.
+     * 앞 줄 끝이 명세 설명이면 설명 대신 원래 주석을 둔다 (주석이 이미 있는 줄에 설명을 달지 않는 것과 같다).
+     * 앞 줄에 다른 줄 주석이 있으면 옮기지 않는다 (주석 안으로 들어가므로).
+     */
+    static String cdataCloseThenComment(String out, List<String> added) {
+        if (out.indexOf("/*~C") < 0) {
+            return out;
+        }
+        String[] lines = out.split("\n", -1);
+        boolean changed = false;
+        for (int i = 1; i < lines.length; i++) {
+            java.util.regex.Matcher m = CLOSE_THEN_COMMENT.matcher(lines[i]);
+            if (!m.find()) {
+                continue;
+            }
+            int j = i - 1;
+            while (j > 0 && lines[j] != null && lines[j].trim().isEmpty()) {
+                j--;
+            }
+            if (lines[j] == null || lines[j].trim().isEmpty()) {
+                continue;
+            }
+            String prev = trimEnd(lines[j]);
+            int drop = -1;
+            for (int k = 0; k < added.size(); k++) {
+                String a = added.get(k);
+                if (prev.endsWith("  " + a)) {
+                    prev = trimEnd(prev.substring(0, prev.length() - a.length()));
+                    drop = k;
+                    break;
+                }
+            }
+            if (prev.indexOf("--") >= 0) {
+                continue;
+            }
+            if (drop >= 0) {
+                added.remove(drop);
+            }
+            lines[j] = prev + " " + m.group(1) + "  " + m.group(2);
+            lines[i] = null;
+            changed = true;
+        }
+        if (!changed) {
+            return out;
+        }
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        for (String ln : lines) {
+            if (ln == null) {
+                continue;
+            }
+            if (!first) {
+                sb.append('\n');
+            }
+            sb.append(ln);
+            first = false;
         }
         return sb.toString();
     }

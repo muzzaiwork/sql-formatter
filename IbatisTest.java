@@ -328,6 +328,29 @@ public class IbatisTest {
             System.out.println(r.output);
         }
 
+        // WITH 안 동적 태그의 CDATA 뒤 주석·명세 설명: 두 번 정렬해도 같고, 닫는 괄호는 WITH 열에
+        SqlFormatter.Options wo = new SqlFormatter.Options();
+        wo.spec = TableSpec.fromString("TB_ORDER,,주문\nTB_ORDER,ORDER_NO,주문번호\nTB_ORDER,ORDER_DT,주문일자\n");
+        String[] withCdata = {
+            "<select id=\"w\">with base as (\n select order_no from tb_order\n <dynamic prepend=\"where\">\n"
+                + "  <isNotEmpty property=\"f\" prepend=\"and\"><![CDATA[ order_dt >= #f# ]]></isNotEmpty>\n"
+                + "  <isNotEmpty property=\"t\" prepend=\"and\"><![CDATA[ order_dt < #t# ]]></isNotEmpty>\n </dynamic>\n)\nselect order_no from base\n</select>",
+            "<select id=\"w\">with base as (\n select order_no from tb_order\n <dynamic prepend=\"where\">\n"
+                + "  <isNotEmpty property=\"f\" prepend=\"and\"><![CDATA[ order_dt >= #f# ]]> -- 메모\n  </isNotEmpty>\n </dynamic>\n)\nselect order_no from base\n</select>"};
+        for (int k = 0; k < withCdata.length; k++) {
+            for (int sp = 0; sp < 2; sp++) {
+                SqlFormatter wf = new SqlFormatter(sp == 0 ? new SqlFormatter.Options() : wo);
+                IbatisFormatter.Result w1 = new IbatisFormatter(wf).format(withCdata[k]);
+                IbatisFormatter.Result w2 = new IbatisFormatter(wf).format(w1.output);
+                boolean ok = w1.verified && w1.output.equals(w2.output) && w1.output.contains("\n    )\n")
+                        && (k == 0 || w1.output.contains("]]>  -- 메모\n"));
+                check("WITH 안 CDATA 다시 정렬 같음 #" + k + (sp == 0 ? "" : " (명세)"), ok);
+                if (!ok) {
+                    System.out.println(w1.output + "\n-----\n" + w2.output);
+                }
+            }
+        }
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

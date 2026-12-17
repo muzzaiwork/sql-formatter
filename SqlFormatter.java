@@ -1209,8 +1209,7 @@ public class SqlFormatter {
                 writeToken(o, c.body.open, true);
                 o.nl(b + 4);
                 renderQuery(o, c.body.query, b + 4);
-                o.nl(b);
-                writeToken(o, c.body.close, false);
+                closeWithBody(o, c.body.close, b);
             } else {
                 renderGroup(o, c.body, true);
             }
@@ -1220,6 +1219,48 @@ public class SqlFormatter {
             }
         }
         o.blank(b);
+    }
+
+    /**
+     * WITH 항목의 닫는 괄호. 괄호 앞 줄에 주석만 있으면(마지막 조건 다음 줄의 주석, iBatis CDATA 뒤 주석)
+     * 주석은 본문 열에 두고 괄호는 다음 줄 WITH 열에 둔다.
+     * (그대로 쓰면 주석이 줄 맨 앞에 붙고, 줄 주석 뒤 괄호가 앞 식의 열로 밀려 다시 정렬할 때마다 모양이 바뀐다)
+     */
+    private void closeWithBody(Out o, SqlTokenizer.Token close, int b) {
+        List<SqlTokenizer.Token> l = close.leadingComments;
+        boolean real = false;
+        if (l != null) {
+            for (SqlTokenizer.Token c : l) {
+                real |= !isMarker(c.text);
+            }
+        }
+        if (!real) {
+            o.nl(b);
+            writeToken(o, close, false);
+            return;
+        }
+        o.nl(b + 4);
+        boolean space = false;
+        for (SqlTokenizer.Token c : l) {
+            if (isMarker(c.text)) {
+                o.mark(c.text);
+                continue;
+            }
+            if (space) {
+                o.sp();
+            }
+            o.tok(c.text);
+            o.lineHasComment = true;
+            space = true;
+        }
+        o.needNl = false;
+        o.nl(b);
+        close.leadingComments = null;
+        try {
+            writeToken(o, close, false);
+        } finally {
+            close.leadingComments = l;
+        }
     }
 
     // =====================================================================

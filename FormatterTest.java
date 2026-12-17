@@ -444,6 +444,12 @@ public class FormatterTest {
         check("별칭표 120자 넘으면 나눔", r.verified && hls[0].startsWith("-- 테이블: ") && hls[1].startsWith("-- 테이블: ")
                 && hls[0].length() <= 120);
 
+        // WITH 본문 끝 줄의 주석만 있는 줄: 주석은 본문 열, 닫는 괄호는 WITH 열 (다시 정렬해도 같음)
+        expect("WITH 닫는 괄호 앞 주석 줄", "with base as (\n select order_no from tb_order where order_dt >= 1\n/*c*/ -- x\n) select order_no from base",
+                "WITH\nBASE AS (\n    SELECT ORDER_NO\n      FROM TB_ORDER\n     WHERE ORDER_DT >= 1\n    /*c*/ -- x\n)\n\nSELECT ORDER_NO\n  FROM BASE");
+        r = new SqlFormatter().format("WITH\nBASE AS (\n    SELECT ORDER_NO\n      FROM TB_ORDER\n     WHERE ORDER_DT >= 1\n    /*c*/ -- x\n)\n\nSELECT ORDER_NO\n  FROM BASE");
+        check("WITH 닫는 괄호 앞 주석 줄 다시 정렬", r.output.equals("WITH\nBASE AS (\n    SELECT ORDER_NO\n      FROM TB_ORDER\n     WHERE ORDER_DT >= 1\n    /*c*/ -- x\n)\n\nSELECT ORDER_NO\n  FROM BASE"));
+
         System.out.println("FormatterTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

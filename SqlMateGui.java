@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
+import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
@@ -90,7 +91,7 @@ public class SqlMateGui extends JFrame {
     /** 결과 칸이 오류 때문에 원문을 보여 주는 중인지 ([결과 복사]를 막는다) */
     private boolean outputHasErrors;
     /** 결과 칸 테두리 (제목을 상황에 따라 바꾼다) */
-    private javax.swing.border.TitledBorder resBorder;
+    private JLabel resHead;
     private JPanel resPanel;
     static final String RES_TITLE = "\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)";
     static final String RES_TITLE_ERROR = "\uC6D0\uBB38 (\uC624\uB958\uAC00 \uC788\uC5B4 \uC815\uB82C\uD558\uC9C0 \uC54A\uC74C)";
@@ -100,6 +101,8 @@ public class SqlMateGui extends JFrame {
     /** 시작할 때 명세를 불러오지 못했으면 자동 저장으로 파일을 덮어쓰지 않는다 */
     private boolean specLoadFailed;
     private final JLabel status = new JLabel(" ");
+    /** 상태 줄 오른쪽: 결과 줄 수 · 걸린 시간 */
+    private final JLabel statusInfo = new JLabel();
     /** 상태 줄 기본 글자색 (처음 setStatus 때 기억) */
     private Color statusFg;
     /** 마지막으로 변환한 입력 (변환 전·[지우기] 뒤에는 null). 입력이 이것과 다르면 결과 칸은 지난 결과다. */
@@ -224,7 +227,8 @@ public class SqlMateGui extends JFrame {
     public SqlMateGui() {
         super("SqlMate - Oracle SQL \uD3EC\uB9E4\uD130");
         setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
-        setLayout(new BorderLayout(6, 6));
+        setLayout(new BorderLayout(0, 0));
+        getContentPane().setBackground(Look.BG);
 
         specEditor = new SpecEditor(this, input);
         // 저장해 둔 테이블 명세를 먼저 복원한다(버튼 라벨의 건수가 바로 맞도록).
@@ -241,7 +245,7 @@ public class SqlMateGui extends JFrame {
             }
         }));
 
-        Font mono = new Font(Font.MONOSPACED, Font.PLAIN, 13);
+        Font mono = Look.mono(13);
         input.setFont(mono);
         logArea.setFont(mono);
         analysisArea.setFont(mono);
@@ -284,7 +288,8 @@ public class SqlMateGui extends JFrame {
         logTabs.addTab(TRACE_TAB, titled("\uceec\ub7fc \ucd94\uc801 \ucd95\uc57d \ucffc\ub9ac (\ucd94\uc801 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac)", traceArea, true));
         setTraceExtracts(null);
         resPanel = titled(RES_TITLE, output, true);
-        resBorder = (javax.swing.border.TitledBorder) resPanel.getBorder();
+        resHead = (JLabel) resPanel.getClientProperty("head");
+        resPanel.add(buildFindBar(), BorderLayout.SOUTH);
 
         JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
         outSplit.setResizeWeight(0.62);
@@ -293,10 +298,31 @@ public class SqlMateGui extends JFrame {
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, inPanel, outSplit);
         split.setResizeWeight(0.45);
         split.setContinuousLayout(true);
+        split.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
+        split.setBackground(Look.BG);
+        outSplit.setBorder(BorderFactory.createEmptyBorder());
+        split.setDividerSize(8);
+        outSplit.setDividerSize(8);
         add(split, BorderLayout.CENTER);
 
-        status.setBorder(BorderFactory.createEmptyBorder(2, 8, 4, 8));
-        add(status, BorderLayout.SOUTH);
+        // 상태 줄: 왼쪽 ✓/✕/! 표시와 안내, 오른쪽 결과 줄 수·걸린 시간과 지금 설정
+        status.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 12));
+        status.setIconTextGap(6);
+        statusInfo.setForeground(Look.MUTED);
+        settingsSummary.setForeground(Look.MUTED);
+        settingsSummary.setFont(Look.ui(Font.PLAIN, 11));
+        statusInfo.setFont(Look.ui(Font.PLAIN, 11));
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        right.setOpaque(false);
+        right.add(statusInfo);
+        right.add(settingsSummary);
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.setBackground(Color.WHITE);
+        bar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Look.LINE),
+                BorderFactory.createEmptyBorder(5, 10, 5, 8)));
+        bar.add(status, BorderLayout.CENTER);
+        bar.add(right, BorderLayout.EAST);
+        add(bar, BorderLayout.SOUTH);
 
         // Ctrl+Enter 로 변환 (창 어디에 커서가 있어도). 추적 컬럼 칸에서는 Enter 만 눌러도 변환
         javax.swing.AbstractAction runAction = new javax.swing.AbstractAction() {
@@ -366,20 +392,335 @@ public class SqlMateGui extends JFrame {
         setPreferredSize(new Dimension(Math.max(w, 900), Math.max(h, 600)));
         pack();
         setLocationRelativeTo(null);
+
+        // 글자 크기: 코드 칸에서 Ctrl+휠, 어디서나 Ctrl+= / Ctrl+- / Ctrl+0(기본 크기)
+        installZoom(input);
+        installZoom(output);
+        installZoom(logArea);
+        installZoom(analysisArea);
+        installZoom(traceArea);
+        installZoom(skeletonTree);
+        bindKey("control F", "find", new Runnable() {
+            public void run() {
+                openFind();
+            }
+        });
+        Runnable bigger = new Runnable() {
+            public void run() {
+                setCodeFontSize(codeFontSize + 1, true);
+            }
+        };
+        Runnable smaller = new Runnable() {
+            public void run() {
+                setCodeFontSize(codeFontSize - 1, true);
+            }
+        };
+        Runnable reset = new Runnable() {
+            public void run() {
+                setCodeFontSize(CODE_FONT_DEFAULT, true);
+            }
+        };
+        bindKey("control EQUALS", "zoomIn", bigger);
+        bindKey("control shift EQUALS", "zoomIn2", bigger);
+        bindKey("control ADD", "zoomIn3", bigger);
+        bindKey("control MINUS", "zoomOut", smaller);
+        bindKey("control SUBTRACT", "zoomOut2", smaller);
+        bindKey("control 0", "zoomReset", reset);
+        bindKey("control NUMPAD0", "zoomReset2", reset);
+        // 결과가 바뀌면 찾기 표시도 새로
+        output.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                later();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                later();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+            }
+
+            private void later() {
+                if (findBar.isVisible()) {
+                    SwingUtilities.invokeLater(new Runnable() {
+                        public void run() {
+                            refreshFind(false);
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    private void bindKey(String key, String name, final Runnable r) {
+        getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key), name);
+        getRootPane().getActionMap().put(name, new javax.swing.AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                r.run();
+            }
+        });
+    }
+
+    // ---- 글자 크기 (Ctrl+휠, Ctrl+=/-, Ctrl+0) ----
+
+    static final int CODE_FONT_DEFAULT = 13, CODE_FONT_MIN = 9, CODE_FONT_MAX = 32;
+    private int codeFontSize = CODE_FONT_DEFAULT;
+    private final List<JComponent> codePanes = new ArrayList<JComponent>();
+    private javax.swing.Timer zoomTipTimer;
+
+    /** 코드 칸(입력·결과·로그·분석·추적·트리)의 글자 크기를 함께 바꾼다 */
+    private void setCodeFontSize(int size, boolean tell) {
+        size = Math.max(CODE_FONT_MIN, Math.min(CODE_FONT_MAX, size));
+        codeFontSize = size;
+        Font f = Look.mono(size);
+        for (JComponent c : codePanes) {
+            c.setFont(f);
+            c.revalidate();
+            c.repaint();
+            java.awt.Container sp = SwingUtilities.getAncestorOfClass(JScrollPane.class, c);
+            if (sp != null) {
+                JScrollPane s = (JScrollPane) sp;
+                if (s.getRowHeader() != null && s.getRowHeader().getView() != null) {
+                    s.getRowHeader().getView().revalidate();
+                    s.getRowHeader().getView().repaint();
+                }
+                s.getVerticalScrollBar().setUnitIncrement(Math.max(16, size + 4));
+            }
+        }
+        if (tell) {
+            if (zoomTipTimer == null) {
+                zoomTipTimer = new javax.swing.Timer(1500, new ActionListener() {
+                    public void actionPerformed(ActionEvent e) {
+                        statusInfo.setText(lastStatusInfo);
+                    }
+                });
+                zoomTipTimer.setRepeats(false);
+            }
+            if (!zoomTipTimer.isRunning()) {
+                lastStatusInfo = statusInfo.getText();
+            }
+            statusInfo.setText("\uAE00\uC790 \uD06C\uAE30 " + size + (size == CODE_FONT_DEFAULT ? " (\uAE30\uBCF8)" : ""));
+            zoomTipTimer.restart();
+        }
+    }
+
+    private String lastStatusInfo = "";
+
+    /** Ctrl+휠이면 글자 크기를 바꾸고, 아니면 원래대로 스크롤 (휠 이벤트를 스크롤 창에 넘긴다) */
+    private void installZoom(final JComponent c) {
+        codePanes.add(c);
+        c.addMouseWheelListener(new java.awt.event.MouseWheelListener() {
+            public void mouseWheelMoved(java.awt.event.MouseWheelEvent e) {
+                if (e.isControlDown()) {
+                    if (e.getWheelRotation() != 0) {
+                        setCodeFontSize(codeFontSize - Integer.signum(e.getWheelRotation()), true);
+                    }
+                    e.consume();
+                    return;
+                }
+                java.awt.Container p = c.getParent();
+                if (p != null) {
+                    p.dispatchEvent(SwingUtilities.convertMouseEvent(c, e, p));
+                }
+            }
+        });
+    }
+
+    // ---- 결과 칸 찾기 (Ctrl+F) ----
+
+    private final JPanel findBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+    private final JTextField findField = new JTextField(22);
+    private final JLabel findCount = new JLabel();
+    private final List<Object> findTags = new ArrayList<Object>();
+    private final List<int[]> findHits = new ArrayList<int[]>();
+    private int findCur = -1;
+    private static final javax.swing.text.Highlighter.HighlightPainter FIND_ALL =
+            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 236, 130));
+    private static final javax.swing.text.Highlighter.HighlightPainter FIND_CUR =
+            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 170, 60));
+
+    private JPanel buildFindBar() {
+        findBar.setBackground(Look.HEADER);
+        findBar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Look.LINE));
+        JLabel l = new JLabel("\uCC3E\uAE30");
+        l.setForeground(Look.MUTED);
+        findField.setToolTipText("Enter: \uB2E4\uC74C, Shift+Enter: \uC774\uC804, Esc: \uB2EB\uAE30 (\uB300\uC18C\uBB38\uC790 \uAD6C\uBD84 \uC5C6\uC74C)");
+        Look.FlatButton prev = new Look.FlatButton("\u25B2 \uC774\uC804", null, false);
+        Look.FlatButton next = new Look.FlatButton("\u25BC \uB2E4\uC74C", null, false);
+        Look.FlatButton close = new Look.FlatButton("\u2715", null, false);
+        close.setToolTipText("\uCC3E\uAE30 \uB2EB\uAE30 (Esc)");
+        findCount.setForeground(Look.MUTED);
+        findBar.add(l);
+        findBar.add(findField);
+        findBar.add(prev);
+        findBar.add(next);
+        findBar.add(findCount);
+        findBar.add(close);
+        findBar.setVisible(false);
+        findField.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                refreshFind(true);
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                refreshFind(true);
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+            }
+        });
+        findField.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                stepFind((e.getModifiers() & ActionEvent.SHIFT_MASK) != 0 ? -1 : 1);
+            }
+        });
+        prev.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                stepFind(-1);
+            }
+        });
+        next.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                stepFind(1);
+            }
+        });
+        close.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                closeFind();
+            }
+        });
+        findField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("shift ENTER"), "findPrev");
+        findField.getActionMap().put("findPrev", new javax.swing.AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                stepFind(-1);
+            }
+        });
+        findField.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ESCAPE"), "findClose");
+        findField.getActionMap().put("findClose", new javax.swing.AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                closeFind();
+            }
+        });
+        return findBar;
+    }
+
+    /** Ctrl+F: 찾기 줄을 열고, 결과 칸에서 골라 둔 글자가 있으면 그것으로 찾는다 */
+    private void openFind() {
+        String sel = output.getSelectedText();
+        findBar.setVisible(true);
+        resPanel.revalidate();
+        if (sel != null && !sel.isEmpty() && sel.indexOf('\n') < 0) {
+            findField.setText(sel);
+        }
+        findField.selectAll();
+        findField.requestFocusInWindow();
+        refreshFind(true);
+    }
+
+    private void closeFind() {
+        clearFindMarks();
+        findBar.setVisible(false);
+        findCount.setText("");
+        resPanel.revalidate();
+        output.requestFocusInWindow();
+    }
+
+    private void clearFindMarks() {
+        for (Object t : findTags) {
+            output.getHighlighter().removeHighlight(t);
+        }
+        findTags.clear();
+    }
+
+    /** 결과 칸에서 찾는 글자를 모두 노란색으로. jump 이면 커서 뒤 첫 결과로 옮긴다 */
+    private void refreshFind(boolean jump) {
+        clearFindMarks();
+        findHits.clear();
+        findCur = -1;
+        if (!findBar.isVisible()) {
+            return;
+        }
+        String q = findField.getText();
+        if (q.isEmpty()) {
+            findCount.setText("");
+            return;
+        }
+        String text;
+        try {
+            text = output.getDocument().getText(0, output.getDocument().getLength());
+        } catch (javax.swing.text.BadLocationException e) {
+            return;
+        }
+        String lt = text.toLowerCase(java.util.Locale.ROOT), lq = q.toLowerCase(java.util.Locale.ROOT);
+        for (int i = lt.indexOf(lq); i >= 0 && findHits.size() < 5000; i = lt.indexOf(lq, i + Math.max(1, lq.length()))) {
+            findHits.add(new int[]{i, i + q.length()});
+        }
+        if (findHits.isEmpty()) {
+            findCount.setText("\uC5C6\uC74C");
+            findCount.setForeground(STATUS_ERROR);
+            findBar.revalidate();
+            return;
+        }
+        findCount.setForeground(Look.MUTED);
+        int caret = output.getSelectionStart();
+        int pick = 0;
+        for (int k = 0; k < findHits.size(); k++) {
+            if (findHits.get(k)[0] >= caret) {
+                pick = k;
+                break;
+            }
+        }
+        findCur = pick;
+        paintFind(jump);
+    }
+
+    private void stepFind(int dir) {
+        if (findHits.isEmpty()) {
+            refreshFind(true);
+            return;
+        }
+        findCur = (findCur + dir + findHits.size()) % findHits.size();
+        paintFind(true);
+    }
+
+    private void paintFind(boolean jump) {
+        clearFindMarks();
+        try {
+            for (int k = 0; k < findHits.size(); k++) {
+                int[] h = findHits.get(k);
+                findTags.add(output.getHighlighter().addHighlight(h[0], h[1], k == findCur ? FIND_CUR : FIND_ALL));
+            }
+            if (jump && findCur >= 0) {
+                int[] h = findHits.get(findCur);
+                output.setCaretPosition(h[0]);
+                output.moveCaretPosition(h[0]);
+                @SuppressWarnings("deprecation") // 1.8 에는 modelToView2D 가 없다
+                Rectangle r = output.modelToView(h[0]);
+                if (r != null) {
+                    r.grow(0, r.height * 3);
+                    output.scrollRectToVisible(r);
+                }
+            }
+        } catch (javax.swing.text.BadLocationException ignore) {
+            // 결과가 바뀌는 중이면 다음에
+        }
+        findCount.setText((findCur + 1) + " / " + findHits.size());
+        findBar.revalidate();
     }
 
     private JPanel buildOptions() {
-        JPanel p = new JPanel();
-        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
-
-        JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        JButton runBtn = new JButton("\uBCC0\uD658 (Ctrl+Enter)");
+        // 한 줄 도구 막대: [▶ 변환] 붙여넣기 결과 복사 지우기 | 추적 컬럼 [  ] | 컬럼 설명 등록… 정렬·주석 설정…
+        JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 8));
+        p.setBackground(Color.WHITE);
+        p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE),
+                BorderFactory.createEmptyBorder(0, 4, 0, 4)));
+        JButton runBtn = new Look.FlatButton("\uBCC0\uD658  Ctrl+Enter", Look.icon("run", Color.WHITE), true);
         runBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 run();
             }
         });
-        JButton copyBtn = new JButton("\uACB0\uACFC \uBCF5\uC0AC");
+        JButton copyBtn = new Look.FlatButton("\uACB0\uACFC \uBCF5\uC0AC", Look.icon("copy", Look.TEXT), false);
         copyBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 int st = copyState(output.getText(), lastRunInput, input.getText(), outputHasErrors);
@@ -399,13 +740,13 @@ public class SqlMateGui extends JFrame {
                 setStatus("\uACB0\uACFC\uB97C \uD074\uB9BD\uBCF4\uB4DC\uC5D0 \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4.");
             }
         });
-        JButton pasteBtn = new JButton("\uBD99\uC5EC\uB123\uAE30");
+        JButton pasteBtn = new Look.FlatButton("\uBD99\uC5EC\uB123\uAE30", Look.icon("paste", Look.TEXT), false);
         pasteBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 paste();
             }
         });
-        JButton clearBtn = new JButton("\uC9C0\uC6B0\uAE30");
+        JButton clearBtn = new Look.FlatButton("\uC9C0\uC6B0\uAE30", Look.icon("clear", Look.TEXT), false);
         clearBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 input.setText("");
@@ -420,20 +761,25 @@ public class SqlMateGui extends JFrame {
                 staleShown = false;
                 outputHasErrors = false;
                 setResultTitle(RES_TITLE);
+                statusInfo.setText("");
                 setStatus(" ");
             }
         });
-        row1.add(runBtn);
-        row1.add(pasteBtn);
-        row1.add(copyBtn);
-        row1.add(clearBtn);
-        p.add(row1);
-
-        JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        row2.add(new JLabel("\uCD94\uC801 \uCEEC\uB7FC(\uC27C\uD45C \uAD6C\uBD84, \uC120\uD0DD):"));
-        traceField.setPreferredSize(new Dimension(220, 24));
-        row2.add(traceField);
-        final JButton specBtn = new JButton(specBtnLabel());
+        p.add(runBtn);
+        p.add(pasteBtn);
+        p.add(copyBtn);
+        p.add(clearBtn);
+        p.add(Look.separator());
+        JLabel traceLabel = new JLabel("\uCD94\uC801 \uCEEC\uB7FC");
+        traceLabel.setForeground(Look.MUTED);
+        p.add(traceLabel);
+        traceField.setPreferredSize(new Dimension(170, 28));
+        traceField.setToolTipText("\uAC12\uC774 \uC5B4\uB514\uC11C \uC624\uB294\uC9C0 \uB530\uB77C\uAC08 \uCEEC\uB7FC (\uC120\uD0DD, \uC5EC\uB7EC \uAC1C\uBA74 \uC27C\uD45C). Enter \uB85C \uBCC0\uD658");
+        traceField.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Look.LINE),
+                BorderFactory.createEmptyBorder(2, 6, 2, 6)));
+        p.add(traceField);
+        p.add(Look.separator());
+        final JButton specBtn = new Look.FlatButton(specBtnLabel(), Look.icon("spec", Look.TEXT), false);
         specBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 specEditor.show(specBtn);
@@ -446,23 +792,16 @@ public class SqlMateGui extends JFrame {
                 specSaveTimer.restart();
             }
         });
-        row2.add(specBtn);
-        p.add(row2);
-
-        // 셋째 줄: [정렬·주석 설정…] 버튼과 지금 설정 요약
-        JPanel row3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
-        final JButton settingsBtn = new JButton("\uC815\uB82C\u00B7\uC8FC\uC11D \uC124\uC815\u2026");
+        p.add(specBtn);
+        final JButton settingsBtn = new Look.FlatButton("\uC815\uB82C\u00B7\uC8FC\uC11D \uC124\uC815\u2026", Look.icon("settings", Look.TEXT), false);
         settingsBtn.setToolTipText("\uD0A4\uC6CC\uB4DC \uC815\uB82C\u00B7\uAE34 \uC2DD\u00B7\uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30\uC640 \uC8FC\uC11D(\uC6D0\uB798 \uC8FC\uC11D, \uBA85\uC138 \uC124\uBA85, \uBCC4\uCE6D\uD45C)\uC744 \uACE0\uB985\uB2C8\uB2E4. \uACE0\uB974\uBA74\uC11C \uC608\uC2DC \uCFFC\uB9AC \uACB0\uACFC\uB97C \uBC14\uB85C \uBD05\uB2C8\uB2E4.");
         settingsBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 openSettings();
             }
         });
-        row3.add(settingsBtn);
-        settingsSummary.setForeground(new Color(0x55, 0x55, 0x55));
+        p.add(settingsBtn);
         settingsSummary.setText(settings.summary());
-        row3.add(settingsSummary);
-        p.add(row3);
         return p;
     }
 
@@ -685,6 +1024,7 @@ public class SqlMateGui extends JFrame {
                 d.dispose();
             }
         }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        Look.style(d.getRootPane());
         sync.run();
         d.pack();
         d.setLocationRelativeTo(this);
@@ -861,10 +1201,21 @@ public class SqlMateGui extends JFrame {
             }
         });
         JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder("\ucffc\ub9ac \ud2b8\ub9ac (\u25b6 \ud3bc\uce58\uae30/\uc811\uae30, \ub354\ube14\ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58\ub85c \uc774\ub3d9)"));
-        panel.add(new JScrollPane(skeletonTree), BorderLayout.CENTER);
-        JPanel bar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 2));
-        JButton ex = new JButton("\ubaa8\ub450 \ud3bc\uce58\uae30");
+        panel.setBorder(BorderFactory.createLineBorder(Look.LINE));
+        JLabel head = new JLabel("\ucffc\ub9ac \ud2b8\ub9ac (\u25b6 \ud3bc\uce58\uae30/\uc811\uae30, \ub354\ube14\ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58\ub85c \uc774\ub3d9)");
+        head.setFont(Look.ui(Font.BOLD, 12));
+        head.setOpaque(true);
+        head.setBackground(Look.HEADER);
+        head.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE),
+                BorderFactory.createEmptyBorder(5, 8, 5, 8)));
+        panel.add(head, BorderLayout.NORTH);
+        JScrollPane treeSp = new JScrollPane(skeletonTree);
+        treeSp.setBorder(BorderFactory.createEmptyBorder());
+        panel.add(treeSp, BorderLayout.CENTER);
+        JPanel bar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 6));
+        bar.setBackground(Color.WHITE);
+        bar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Look.LINE));
+        JButton ex = new Look.FlatButton("\ubaa8\ub450 \ud3bc\uce58\uae30", null, false);
         ex.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
                 for (int i = 0; i < skeletonTree.getRowCount(); i++) {
@@ -872,7 +1223,7 @@ public class SqlMateGui extends JFrame {
                 }
             }
         });
-        JButton col = new JButton("\ubaa8\ub450 \uc811\uae30");
+        JButton col = new Look.FlatButton("\ubaa8\ub450 \uc811\uae30", null, false);
         col.setToolTipText("\ubb38\uc7a5(\uba54\uc778 \ucffc\ub9ac) \uc904\ub9cc \ub0a8\uae30\uace0 \ubaa8\ub450 \uc811\uc2b5\ub2c8\ub2e4.");
         col.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -881,7 +1232,7 @@ public class SqlMateGui extends JFrame {
                 }
             }
         });
-        JButton fold = new JButton("\uc870\uac74\ub9cc \uc811\uae30");
+        JButton fold = new Look.FlatButton("\uc870\uac74\ub9cc \uc811\uae30", null, false);
         fold.setToolTipText("\uc870\uac74 \ubaa9\ub85d\uc740 \uc811\uace0 SELECT\u00b7FROM\u00b7\ud558\uc704 \ucffc\ub9ac \uad6c\uc870\ub9cc \ud3bc\uce69\ub2c8\ub2e4.");
         fold.addActionListener(new java.awt.event.ActionListener() {
             public void actionPerformed(java.awt.event.ActionEvent e) {
@@ -1018,9 +1369,20 @@ public class SqlMateGui extends JFrame {
     }
 
     private JPanel titled(String title, JTextComponent area, boolean gutter) {
+        // 머리 띠(굵은 제목) + 얇은 테두리
         JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createTitledBorder(title));
+        panel.setBorder(BorderFactory.createLineBorder(Look.LINE));
+        JLabel head = new JLabel(title);
+        head.setFont(Look.ui(Font.BOLD, 12));
+        head.setForeground(Look.TEXT);
+        head.setOpaque(true);
+        head.setBackground(Look.HEADER);
+        head.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE),
+                BorderFactory.createEmptyBorder(5, 8, 5, 8)));
+        panel.add(head, BorderLayout.NORTH);
+        panel.putClientProperty("head", head);
         JScrollPane sp = new JScrollPane(area);
+        sp.setBorder(BorderFactory.createEmptyBorder());
         if (gutter) {
             sp.setRowHeaderView(new LineGutter(area));
         }
@@ -1376,6 +1738,11 @@ public class SqlMateGui extends JFrame {
         // \uC774\uBC88 \uC785\uB825\uC744 \uAE30\uC5B5\uD574 \uB454\uB2E4 (\uC774\uD6C4 \uC785\uB825\uC774 \uBC14\uB00C\uBA74 checkStale \uC774 \uC0C1\uD0DC \uC904\uC744 \uBC14\uAFBC\uB2E4)
         lastRunInput = sql;
         staleShown = false;
+        long started = System.nanoTime();
+        if (zoomTipTimer != null) {
+            zoomTipTimer.stop();
+        }
+        statusInfo.setText("");
         try {
             TableSpec spec = buildSpec();
             List<String> traces = new ArrayList<String>();
@@ -1438,6 +1805,7 @@ public class SqlMateGui extends JFrame {
                 int raw = IbatisFormatter.rawKeptCount(rep.issues);
                 Color done = raw > 0 ? STATUS_WARN : STATUS_OK;
                 setStatus(doneStatus(rep.ibatis, raw), done);
+                statusInfo.setText(lineCount(rep.formatted) + "\uC904 \u00B7 " + String.format(java.util.Locale.ROOT, "%.2f", (System.nanoTime() - started) / 1e9) + "\uCD08");
                 if (!rep.traceExtracts.isEmpty()) {
                     setStatus(status.getText() + " \ucd95\uc57d \ucffc\ub9ac\ub294 \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.", done);
                 }
@@ -1451,6 +1819,19 @@ public class SqlMateGui extends JFrame {
             logTabs.setSelectedIndex(0);
             setStatus("\uC624\uB958: " + ex.getMessage(), STATUS_ERROR);
         }
+    }
+
+    static int lineCount(String s) {
+        if (s == null || s.isEmpty()) {
+            return 0;
+        }
+        int n = 1;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) == '\n') {
+                n++;
+            }
+        }
+        return n;
     }
 
     /** \uBCC0\uD658 \uC131\uACF5 \uC0C1\uD0DC \uC904. \uD574\uC11D\uD558\uC9C0 \uBABB\uD574 \uC6D0\uBB38 \uADF8\uB300\uB85C \uB454 \uAD6C\uAC04\uC774 \uC788\uC73C\uBA74 \uADF8 \uAC74\uC218\uB97C \uC54C\uB9B0\uB2E4 (C57) */
@@ -1481,9 +1862,8 @@ public class SqlMateGui extends JFrame {
     }
 
     private void setResultTitle(String t) {
-        if (resBorder != null && !t.equals(resBorder.getTitle())) {
-            resBorder.setTitle(t);
-            resPanel.repaint();
+        if (resHead != null && !t.equals(resHead.getText())) {
+            resHead.setText(t);
         }
     }
     static final String STALE_MSG = "\uC785\uB825\uC774 \uBC14\uB00C\uC5C8\uC2B5\uB2C8\uB2E4 \u2014 Ctrl+Enter \uB85C \uB2E4\uC2DC \uBCC0\uD658\uD558\uC138\uC694. (\uC624\uB978\uCABD\uC740 \uC9C0\uB09C \uC785\uB825\uC758 \uACB0\uACFC)";
@@ -1536,6 +1916,9 @@ public class SqlMateGui extends JFrame {
         }
         status.setForeground(color == null ? statusFg : color);
         status.setText(text);
+        status.setToolTipText(text == null || text.trim().isEmpty() ? null : text);
+        status.setIcon(color == STATUS_ERROR ? Look.icon("error", STATUS_ERROR) : color == STATUS_WARN ? Look.icon("warn", STATUS_WARN)
+                : color == STATUS_OK ? Look.icon("ok", STATUS_OK) : null);
     }
 
     // 빨간색: 오류, 주황색: 경고. 입력칸에서 해당 위치를 칠하고 첫 오류로 커서를 옮긴다.
@@ -1787,6 +2170,219 @@ public class SqlMateGui extends JFrame {
         return off <= s.length() ? off : s.length();
     }
 
+    // =====================================================================
+    // 모양: 색·글꼴·납작한 버튼·아이콘 (표준 Swing 만, 그림 파일 없음)
+    // =====================================================================
+    static final class Look {
+        static final Color ACCENT = new Color(0x2F, 0x6F, 0xDE);
+        static final Color ACCENT_HOVER = new Color(0x3B, 0x7C, 0xEB);
+        static final Color ACCENT_DOWN = new Color(0x25, 0x59, 0xB8);
+        static final Color BG = new Color(0xF4, 0xF6, 0xF9);
+        static final Color HEADER = new Color(0xEE, 0xF1, 0xF5);
+        static final Color LINE = new Color(0xD5, 0xDA, 0xE1);
+        static final Color TEXT = new Color(0x1F, 0x29, 0x37);
+        static final Color MUTED = new Color(0x6B, 0x72, 0x80);
+
+        private Look() {
+        }
+
+        /** 설치된 글꼴 중 첫 번째 (없으면 null) */
+        static String firstFont(String... names) {
+            try {
+                java.util.Set<String> have = new java.util.HashSet<String>(java.util.Arrays.asList(
+                        java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()));
+                for (String n : names) {
+                    if (have.contains(n)) {
+                        return n;
+                    }
+                }
+            } catch (Throwable ignore) {
+                // 글꼴 목록을 못 읽으면 기본 글꼴
+            }
+            return null;
+        }
+
+        /** 화면 글꼴: 맑은 고딕 등 한글 글꼴이 있으면 그것, 없으면 자바 기본 */
+        static Font ui(int style, int size) {
+            String n = firstFont("Malgun Gothic", "\uB9D1\uC740 \uACE0\uB515", "Apple SD Gothic Neo", "NanumGothic", "Noto Sans KR", "Noto Sans CJK KR");
+            return new Font(n != null ? n : Font.DIALOG, style, size);
+        }
+
+        /** 코드 글꼴: D2Coding(한글 고정폭)이 있으면 그것, 없으면 자바 기본 고정폭(한글 대체 글꼴 포함) */
+        static Font mono(int size) {
+            String n = firstFont("D2Coding", "D2Coding ligature");
+            return new Font(n != null ? n : Font.MONOSPACED, Font.PLAIN, size);
+        }
+
+        /** 화면 전체 글꼴을 맞춘다 (창을 만들기 전에 부른다) */
+        static void install() {
+            Font f = ui(Font.PLAIN, 12);
+            String[] keys = {"Button.font", "Label.font", "CheckBox.font", "ComboBox.font", "TabbedPane.font", "TextField.font",
+                "ToolTip.font", "TitledBorder.font", "Tree.font", "Table.font", "TableHeader.font", "List.font", "Menu.font",
+                "MenuItem.font", "PopupMenu.font", "OptionPane.messageFont", "OptionPane.buttonFont", "RadioButton.font"};
+            for (String k : keys) {
+                javax.swing.UIManager.put(k, new javax.swing.plaf.FontUIResource(f));
+            }
+        }
+
+        /** 둥근 모서리 납작한 버튼. primary 면 파란 바탕 흰 글자 */
+        static final class FlatButton extends JButton {
+            FlatButton(String text, Icon icon, boolean primary) {
+                super(text, icon);
+                flat(this, primary);
+            }
+        }
+
+        /** 어떤 JButton 이든 납작한 모양으로 (다른 창의 버튼에도 쓴다) */
+        static void flat(JButton b, boolean primary) {
+            b.setUI(new FlatUI(primary));
+            b.setFocusPainted(false);
+            b.setContentAreaFilled(false);
+            b.setBorderPainted(false);
+            b.setOpaque(false);
+            b.setRolloverEnabled(true);
+            b.setIconTextGap(6);
+            b.setBorder(BorderFactory.createEmptyBorder(6, 12, 6, 12));
+            b.setForeground(primary ? Color.WHITE : TEXT);
+            b.setFont(ui(primary ? Font.BOLD : Font.PLAIN, 12));
+            b.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        }
+
+        /** 창 안의 버튼을 모두 납작하게(기본 버튼은 파랗게), 글 칸은 얇은 테두리로 */
+        static void style(java.awt.Container root) {
+            JButton def = root instanceof javax.swing.JRootPane ? ((javax.swing.JRootPane) root).getDefaultButton() : null;
+            styleAll(root, def);
+        }
+
+        private static void styleAll(java.awt.Container c, JButton def) {
+            for (java.awt.Component k : c.getComponents()) {
+                if (k instanceof JButton && !(((JButton) k).getUI() instanceof FlatUI)
+                        && !(k.getParent() instanceof javax.swing.JComboBox) && !(k instanceof javax.swing.plaf.basic.BasicArrowButton)) {
+                    flat((JButton) k, k == def);
+                } else if (k instanceof JTextField && !(k.getParent() instanceof javax.swing.JComboBox)
+                        && !(k.getParent() instanceof javax.swing.JTable)) {
+                    ((JTextField) k).setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(LINE),
+                            BorderFactory.createEmptyBorder(3, 6, 3, 6)));
+                }
+                if (k instanceof java.awt.Container && !(k instanceof javax.swing.JComboBox)) {
+                    styleAll((java.awt.Container) k, def);
+                }
+            }
+        }
+
+        static final class FlatUI extends javax.swing.plaf.basic.BasicButtonUI {
+            private final boolean primary;
+
+            FlatUI(boolean primary) {
+                this.primary = primary;
+            }
+
+            public void paint(Graphics g, JComponent c) {
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                javax.swing.ButtonModel m = ((javax.swing.AbstractButton) c).getModel();
+                Color bg;
+                boolean line = !primary;
+                if (!m.isEnabled()) {
+                    bg = new Color(0xF1, 0xF3, 0xF6);
+                    line = true;
+                } else if (primary) {
+                    bg = m.isPressed() ? ACCENT_DOWN : m.isRollover() ? ACCENT_HOVER : ACCENT;
+                } else {
+                    bg = m.isPressed() ? new Color(0xE3, 0xE8, 0xEF) : m.isRollover() ? new Color(0xEE, 0xF2, 0xF8) : Color.WHITE;
+                }
+                g2.setColor(bg);
+                g2.fillRoundRect(0, 0, c.getWidth() - 1, c.getHeight() - 1, 8, 8);
+                if (line) {
+                    g2.setColor(m.isRollover() && m.isEnabled() ? new Color(0xB8, 0xC2, 0xD0) : LINE);
+                    g2.drawRoundRect(0, 0, c.getWidth() - 1, c.getHeight() - 1, 8, 8);
+                }
+                g2.dispose();
+                super.paint(g, c);
+            }
+
+            protected void paintText(Graphics g, javax.swing.AbstractButton b, java.awt.Rectangle r, String text) {
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g;
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                FontMetrics fm = g.getFontMetrics();
+                g.setColor(b.getModel().isEnabled() ? b.getForeground() : MUTED);
+                javax.swing.plaf.basic.BasicGraphicsUtils.drawStringUnderlineCharAt(g, text, b.getDisplayedMnemonicIndex(), r.x, r.y + fm.getAscent());
+            }
+        }
+
+        /** 16px 선 아이콘 (그림 파일 없이 그린다) */
+        static Icon icon(final String kind, final Color c) {
+            return new Icon() {
+                public int getIconWidth() {
+                    return 16;
+                }
+
+                public int getIconHeight() {
+                    return 16;
+                }
+
+                public void paintIcon(java.awt.Component comp, Graphics g, int x, int y) {
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                    g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.translate(x, y);
+                    g2.setColor(c);
+                    g2.setStroke(new java.awt.BasicStroke(1.6f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+                    if ("run".equals(kind)) {
+                        g2.fillPolygon(new int[] {4, 4, 13}, new int[] {2, 14, 8}, 3);
+                    } else if ("paste".equals(kind)) {
+                        g2.drawRoundRect(3, 3, 10, 12, 3, 3);
+                        g2.fillRoundRect(5, 1, 6, 4, 2, 2);
+                        g2.drawLine(6, 9, 10, 9);
+                        g2.drawLine(6, 12, 10, 12);
+                    } else if ("copy".equals(kind)) {
+                        g2.drawRoundRect(5, 5, 9, 9, 3, 3);
+                        g2.drawLine(2, 10, 2, 4);
+                        g2.drawLine(2, 2, 2, 2);
+                        g2.drawArc(2, 2, 4, 4, 90, 90);
+                        g2.drawLine(4, 2, 10, 2);
+                    } else if ("clear".equals(kind)) {
+                        g2.drawLine(4, 4, 12, 12);
+                        g2.drawLine(12, 4, 4, 12);
+                    } else if ("spec".equals(kind)) {
+                        for (int i = 0; i < 3; i++) {
+                            g2.fillOval(2, 3 + i * 4, 3, 3);
+                            g2.drawLine(7, 4 + i * 4, 14, 4 + i * 4);
+                        }
+                    } else if ("settings".equals(kind)) {
+                        int[] knob = {10, 5, 8};
+                        for (int i = 0; i < 3; i++) {
+                            int yy = 3 + i * 5;
+                            g2.drawLine(2, yy, 14, yy);
+                            g2.fillOval(knob[i] - 2, yy - 2, 5, 5);
+                        }
+                    } else if ("ok".equals(kind) || "error".equals(kind) || "warn".equals(kind)) {
+                        g2.fillOval(1, 1, 14, 14);
+                        g2.setColor(Color.WHITE);
+                        g2.setStroke(new java.awt.BasicStroke(1.8f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+                        if ("ok".equals(kind)) {
+                            g2.drawPolyline(new int[] {5, 7, 11}, new int[] {8, 10, 6}, 3);
+                        } else if ("error".equals(kind)) {
+                            g2.drawLine(5, 5, 11, 11);
+                            g2.drawLine(11, 5, 5, 11);
+                        } else {
+                            g2.drawLine(8, 4, 8, 9);
+                            g2.fillOval(7, 11, 2, 2);
+                        }
+                    }
+                    g2.dispose();
+                }
+            };
+        }
+
+        /** 도구 막대 사이 세로 구분선 */
+        static JComponent separator() {
+            JPanel s = new JPanel();
+            s.setBackground(LINE);
+            s.setPreferredSize(new Dimension(1, 22));
+            return s;
+        }
+    }
+
     public static void main(String[] args) {
         SwingUtilities.invokeLater(new Runnable() {
             public void run() {
@@ -1795,6 +2391,7 @@ public class SqlMateGui extends JFrame {
                 } catch (Exception ignore) {
                     // 기본 Look&Feel 사용
                 }
+                Look.install();
                 new SqlMateGui().setVisible(true);
             }
         });
