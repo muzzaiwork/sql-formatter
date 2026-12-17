@@ -67,6 +67,8 @@ public class SqlLineage {
         public String executable;
         /** 축약 쿼리 앞에 붙일 설명(주석) 줄 */
         public final List<String> executableNotes = new ArrayList<String>();
+        /** 축약 쿼리의 구조(원본 토큰을 그대로 씀). 쿼리 트리를 추적 컬럼 관련 부분만으로 좁힐 때 쓴다. 축약이 없으면 null */
+        public SqlParser.QueryNode executableQuery;
         /** INSERT ... SELECT 에서 대상 컬럼을 SELECT 항목 위치로 찾았을 때의 설명 */
         public String insertNote;
 
@@ -307,6 +309,7 @@ public class SqlLineage {
                 starQual = null;
             }
         }
+        r.executableQuery = r.executable == null ? null : sliceQuery;
         if (r.executable == null) {
             r.executableNotes.clear();
             if (!r.traces.isEmpty()) {
@@ -350,7 +353,11 @@ public class SqlLineage {
      * 결과 값에 영향이 없는 SELECT 컬럼과 최종 ORDER BY, 쓰이지 않는 WITH 만 뺀다.
      * 만들 수 없거나 재검증에 실패하면 null.
      */
+    /** 마지막으로 만든 축약 쿼리의 구조 (executableSlice 가 성공했을 때만 의미 있음) */
+    private SqlParser.QueryNode sliceQuery;
+
     private String executableSlice(SqlParser.Statement st, int idx, String col, List<String> notes) {
+        sliceQuery = null;
         try {
             return executableSliceInner(st, idx, col, notes);
         } catch (RuntimeException e) {
@@ -430,6 +437,7 @@ public class SqlLineage {
         if (p.hasErrors() || sts.size() != 1 || sts.get(0).query == null) {
             return null;
         }
+        sliceQuery = q;
         return text; // iBatis 바인드(#이름#)·엔티티(&amp;lt;)는 입력 그대로 둔다
     }
 

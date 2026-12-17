@@ -36,6 +36,11 @@ public class SqlMateEngine {
         String issueLog = "";   // 로그 중 오류·경고 목록 부분 (스키마를 붙여 정렬할 때 원문 기준 목록으로 바꿔 넣는다)
         /** 구조·조인 분석 (오류가 없을 때만). iBatis 는 펼친 SQL 을 정렬 결과와 짝지어 행 번호를 채운다 */
         public SqlAnalyzer.Result analysis;
+        /**
+         * 추적 컬럼과 관련된 부분만 남긴 쿼리 트리 (자식 하나가 추적 컬럼 하나).
+         * 축약 쿼리와 같은 범위다. 어느 컬럼도 축약을 만들지 못했으면 null (GUI 는 전체 트리를 보인다)
+         */
+        public SqlAnalyzer.Node traceSkeleton;
     }
 
     /** 주석이 아닌 토큰만 */
@@ -498,6 +503,32 @@ public class SqlMateEngine {
         }
     }
 
+    /**
+     * 추적 컬럼 하나의 '관련 부분만' 쿼리 트리 마디를 rep.traceSkeleton 에 붙인다.
+     * 범위는 축약 쿼리(영향 요소만 남긴 쿼리)와 같다. 축약이 없으면 그 컬럼은 이유 한 줄만 남긴다.
+     */
+    static void addTraceSkeleton(Report rep, SqlLineage.Result res, TableSpec spec, java.util.Map<SqlTokenizer.Token, Integer> lines) {
+        if (rep.traceSkeleton == null) {
+            rep.traceSkeleton = new SqlAnalyzer.Node("", 0);
+        }
+        String col = res.target == null ? "" : res.target;
+        SqlAnalyzer.Node n = null;
+        if (res.executableQuery != null) {
+            try {
+                // "메인 쿼리 · 추적 ORDER_AMT"
+                n = new SqlAnalyzer(spec, lines == null || lines.isEmpty() ? null : lines)
+                        .skeletonOf(res.executableQuery, "메인 쿼리 · 추적 " + col);
+            } catch (RuntimeException e) {
+                n = null;
+            }
+        }
+        if (n == null) {
+            // "추적 X: 관련 부분만 고를 수 없습니다(축약 쿼리를 만들지 못함)"
+            n = new SqlAnalyzer.Node("추적 " + col + ": 관련 부분만 고를 수 없습니다(축약 쿼리를 만들지 못함)", 0);
+        }
+        rep.traceSkeleton.kids.add(n);
+    }
+
     static Report processCore(String input, TableSpec spec, List<String> traceColumns) {
         Report rep = new Report();
         SqlFormatter.Options opt = new SqlFormatter.Options();
@@ -510,6 +541,7 @@ public class SqlMateEngine {
         // 1. 형식 판별
         rep.ibatis = IbatisFormatter.isIbatis(input);
         SqlParser.Statement traceTarget = null;
+        java.util.Map<SqlTokenizer.Token, Integer> traceLines = null; // 추적 대상 토큰 → 정렬 결과 행 번호
         String traceNote = null;
         boolean twinNote = false;
 
@@ -528,10 +560,20 @@ public class SqlMateEngine {
             if (!rep.hasErrors && traceColumns != null && !traceColumns.isEmpty()) {
                 String expanded = IbatisFormatter.expandAll(r.root);
                 twinNote = IbatisFormatter.hasExclusiveTwins(r.root);
-                SqlParser p = new SqlParser(SqlTokenizer.tokenize(expanded));
+                List<SqlTokenizer.Token> etoks = SqlTokenizer.tokenize(expanded);
+                SqlParser p = new SqlParser(etoks);
                 List<SqlParser.Statement> sts = p.parseStatements();
                 if (!p.hasErrors() && !sts.isEmpty()) {
                     traceTarget = sts.get(0);
+                    try {
+                        // 쿼리 트리 마디를 더블클릭하면 정렬 결과로 이동할 수 있게 펼친 토큰과 결과 토큰을 짝짓는다
+                        // (추적 대상은 엔티티(&gt; 등)를 바꾸지 않은 펼친 글이므로 결과도 그대로 둔 채 짝짓는다)
+                        List<SqlTokenizer.Token> outToks = rep.formatted == null ? new ArrayList<SqlTokenizer.Token>()
+                                : codeTokens(SqlTokenizer.tokenize(maskXml(rep.formatted)));
+                        traceLines = matchLines(codeTokens(etoks), outToks, new int[1]);
+                    } catch (RuntimeException e) {
+                        traceLines = null;
+                    }
                     traceNote = "\u203B iBatis \uB3D9\uC801 \uC870\uAC74\uC740 \uBAA8\uB450 \uCC38(\uD0DC\uADF8 \uB0B4\uC6A9\uC774 \uBAA8\uB450 \uD3EC\uD568)\uC774\uB77C\uACE0 \uAC00\uC815\uD558\uACE0 \uCD94\uC801\uD588\uC2B5\uB2C8\uB2E4.";
                 } else {
                     traceNote = "\u203B \uB3D9\uC801 \uD0DC\uADF8\uB97C \uD3BC\uCE5C SQL \uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC5B4 \uCEEC\uB7FC \uCD94\uC801\uC744 \uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uD655\uC778 \uBD88\uAC00).";
@@ -547,6 +589,7 @@ public class SqlMateEngine {
             if (!rep.hasErrors) {
                 rep.analysis = analyze(rep, r.statements, r.outLines, null, spec);
             }
+            traceLines = r.outLines;
             for (SqlParser.Statement st : r.statements) {
                 if (st.query != null) {
                     traceTarget = st;
@@ -577,6 +620,7 @@ public class SqlMateEngine {
                         res.message = "\uCEEC\uB7FC \uCD94\uC801 \uC911 \uB0B4\uBD80 \uC624\uB958\uAC00 \uC788\uC5B4 \uCD94\uC801\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uD655\uC778 \uBD88\uAC00). \uD3EC\uB9E4\uD305 \uACB0\uACFC\uB294 \uC815\uC0C1\uC785\uB2C8\uB2E4. (" + e + ")";
                     }
                     sb.append(res.toText());
+                    addTraceSkeleton(rep, res, spec, traceLines);
                     String ex = res.extractsOnly();
                     if (ex != null && !ex.trim().isEmpty()) {
                         rep.traceExtracts.add("-- \uCD94\uC801 \uCEEC\uB7FC: " + col.toUpperCase() + "\n"
@@ -585,6 +629,16 @@ public class SqlMateEngine {
                     }
                 }
                 rep.traces.add(sb.toString());
+            }
+            // 어느 컬럼도 관련 부분을 고르지 못했으면 전체 트리를 그대로 보인다
+            boolean any = false;
+            if (rep.traceSkeleton != null) {
+                for (SqlAnalyzer.Node k : rep.traceSkeleton.kids) {
+                    any |= !k.kids.isEmpty();
+                }
+            }
+            if (!any) {
+                rep.traceSkeleton = null;
             }
         }
 
