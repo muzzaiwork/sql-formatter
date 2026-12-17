@@ -20,6 +20,8 @@ import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JTable;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -93,6 +95,29 @@ public class SqlMateGui extends JFrame {
     /** 결과 칸 테두리 (제목을 상황에 따라 바꾼다) */
     private JLabel resHead;
     private JPanel resPanel;
+    private JPanel inPanel;
+    private JSplitPane outSplit;
+    private JSplitPane mainSplit;
+    /** 아래 탭이 접혀 탭 이름 줄만 보이는지 */
+    private boolean bottomFolded;
+    private boolean justSelected;
+    private int bottomOpenLoc = -1;
+    private boolean inputFolded;
+    private int inputOpenLoc = -1;
+    private JButton inputFoldBtn;
+    private JPanel inputStrip;
+    /** 고를 수 있는 추적 컬럼 (마지막 변환의 결과 컬럼) */
+    private final List<String> outputColumns = new ArrayList<String>();
+    private JButton pickBtn;
+    /** 결과 칸의 테이블 별칭 → 정의 위치 (클릭 이동) */
+    private List<SqlMateEngine.AliasLinks.Link> aliasLinks = new ArrayList<SqlMateEngine.AliasLinks.Link>();
+    private SqlMateEngine.AliasLinks.Link hoverLink;
+    private Object hoverTag;
+    private Object flashTag;
+    private final java.util.ArrayDeque<int[]> jumpBack = new java.util.ArrayDeque<int[]>();
+    private JDialog pickDialog;
+    private JLabel traceHint;
+    private boolean syncingPicks;
     static final String RES_TITLE = "\uD3EC\uB9E4\uD305 \uACB0\uACFC (\uC815\uB82C\uB41C \uCFFC\uB9AC)";
     static final String RES_TITLE_ERROR = "\uC6D0\uBB38 (\uC624\uB958\uAC00 \uC788\uC5B4 \uC815\uB82C\uD558\uC9C0 \uC54A\uC74C)";
     static final String RES_TITLE_ORIGINAL = "\uC6D0\uBB38 (\uC815\uB82C \uC804\uD6C4\uAC00 \uB2EC\uB77C \uC6D0\uBCF8 \uC720\uC9C0)";
@@ -285,18 +310,60 @@ public class SqlMateGui extends JFrame {
         logTabs.addTab("\ucffc\ub9ac \ud2b8\ub9ac", buildSkeletonPanel(mono));
         traceArea.setFont(mono);
         traceArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-        logTabs.addTab(TRACE_TAB, titled("\uceec\ub7fc \ucd94\uc801 \ucd95\uc57d \ucffc\ub9ac (\ucd94\uc801 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac)", traceArea, true));
+        JPanel tracePanel = new JPanel(new BorderLayout(0, 0));
+        JPanel traceBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+        traceBar.setBackground(Color.WHITE);
+        JLabel traceLabel = new JLabel("\ucd94\uc801 \uceec\ub7fc");
+        traceLabel.setForeground(Look.TEXT);
+        traceBar.add(traceLabel);
+        traceField.setPreferredSize(new Dimension(220, 28));
+        traceField.setToolTipText("\uac12\uc774 \uc5b4\ub514\uc11c \uc624\ub294\uc9c0 \ub530\ub77c\uac08 \uceec\ub7fc (\uc5ec\ub7ec \uac1c\uba74 \uc27c\ud45c). Enter \ub85c \ubcc0\ud658");
+        traceField.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Look.LINE),
+                BorderFactory.createEmptyBorder(2, 6, 2, 6)));
+        traceBar.add(traceField);
+        JButton traceRun = new Look.FlatButton("\ucd94\uc801", Look.icon("run", Look.ACCENT), false);
+        traceRun.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                run();
+            }
+        });
+        pickBtn = new Look.FlatButton("\ubaa9\ub85d\uc5d0\uc11c \uace0\ub974\uae30\u2026", Look.icon("spec", Look.TEXT), false);
+        pickBtn.setToolTipText("\ubcc0\ud658\ud55c \ucffc\ub9ac\uc758 \uacb0\uacfc \uceec\ub7fc \ubaa9\ub85d\uc5d0\uc11c \ucc3e\uc544 \uccb4\ud06c\ud574 \uace0\ub985\ub2c8\ub2e4.");
+        pickBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                openPicker();
+            }
+        });
+        traceBar.add(pickBtn);
+        traceBar.add(traceRun);
+        traceHint = new JLabel(" ");
+        traceHint.setForeground(Look.MUTED);
+        traceBar.add(traceHint);
+        setOutputColumns(new ArrayList<String>());
+        tracePanel.add(traceBar, BorderLayout.NORTH);
+        tracePanel.add(titled("\uceec\ub7fc \ucd94\uc801 \ucd95\uc57d \ucffc\ub9ac (\ucd94\uc801 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac)", traceArea, true), BorderLayout.CENTER);
+        logTabs.addTab(TRACE_TAB, tracePanel);
         logTabs.addTab(BIND_TAB, buildBindPanel(mono));
         setTraceExtracts(null);
         resPanel = titled(RES_TITLE, output, true);
         resHead = (JLabel) resPanel.getClientProperty("head");
         resPanel.add(buildFindBar(), BorderLayout.SOUTH);
 
-        JSplitPane outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
-        outSplit.setResizeWeight(0.62);
+        outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
+        outSplit.setResizeWeight(0.72);
+        logTabs.setUI(new Look.FlatTabsUI());
+        logTabs.setBackground(Color.WHITE);
+        logTabs.setMinimumSize(new Dimension(100, 0));
+        resPanel.setMinimumSize(new Dimension(100, 80));
+        installBottomFold();
+        installTracePopup();
+        installAliasJump();
         outSplit.setContinuousLayout(true);
 
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, inPanel, outSplit);
+        this.inPanel = inPanel;
+        addFoldButton(inPanel);
+        mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, inPanel, outSplit);
+        JSplitPane split = mainSplit;
         split.setResizeWeight(0.45);
         split.setContinuousLayout(true);
         split.setBorder(BorderFactory.createEmptyBorder(8, 8, 4, 8));
@@ -936,15 +1003,6 @@ public class SqlMateGui extends JFrame {
         p.add(copyBtn);
         p.add(clearBtn);
         p.add(Look.separator());
-        JLabel traceLabel = new JLabel("\uCD94\uC801 \uCEEC\uB7FC");
-        traceLabel.setForeground(Look.MUTED);
-        p.add(traceLabel);
-        traceField.setPreferredSize(new Dimension(170, 28));
-        traceField.setToolTipText("\uAC12\uC774 \uC5B4\uB514\uC11C \uC624\uB294\uC9C0 \uB530\uB77C\uAC08 \uCEEC\uB7FC (\uC120\uD0DD, \uC5EC\uB7EC \uAC1C\uBA74 \uC27C\uD45C). Enter \uB85C \uBCC0\uD658");
-        traceField.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Look.LINE),
-                BorderFactory.createEmptyBorder(2, 6, 2, 6)));
-        p.add(traceField);
-        p.add(Look.separator());
         final JButton specBtn = new Look.FlatButton(specBtnLabel(), Look.icon("spec", Look.TEXT), false);
         specBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
@@ -1281,7 +1339,7 @@ public class SqlMateGui extends JFrame {
             }
         }
         if (extracts == null || extracts.isEmpty()) {
-            traceArea.setText("-- \uc704 '\ucd94\uc801 \uceec\ub7fc' \uce78\uc5d0 \uceec\ub7fc\uba85(\uc5ec\ub7ec \uac1c\uba74 \uc27c\ud45c)\uc744 \ub123\uace0 \ubcc0\ud658\ud558\uba74, \uadf8 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac\uac00 \uc5ec\uae30\uc5d0 \ub098\uc635\ub2c8\ub2e4.\n-- \ucd94\uc801 \uacbd\ub85c\u00b7\uc6d0\ucc9c\u00b7\uac00\uacf5 \ub85c\uc9c1 \uc124\uba85\uc740 '\ub85c\uadf8' \ud0ed\uc5d0 \ub098\uc635\ub2c8\ub2e4.\n");
+            traceArea.setText("-- \ubc14\ub85c \uc704 '\ucd94\uc801 \uceec\ub7fc' \uce78\uc5d0 \uceec\ub7fc\uba85(\uc5ec\ub7ec \uac1c\uba74 \uc27c\ud45c)\uc744 \ub123\uace0 \ubcc0\ud658\ud558\uba74, \uadf8 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac\uac00 \uc5ec\uae30\uc5d0 \ub098\uc635\ub2c8\ub2e4.\n-- \ucd94\uc801 \uacbd\ub85c\u00b7\uc6d0\ucc9c\u00b7\uac00\uacf5 \ub85c\uc9c1 \uc124\uba85\uc740 '\ub85c\uadf8' \ud0ed\uc5d0 \ub098\uc635\ub2c8\ub2e4.\n");
             SqlSyntax.recolor(traceArea);
             if (idx >= 0) {
                 logTabs.setTitleAt(idx, TRACE_TAB);
@@ -1555,6 +1613,696 @@ public class SqlMateGui extends JFrame {
         sp.setPreferredSize(new Dimension(500, 200));
         panel.add(sp, BorderLayout.CENTER);
         return panel;
+    }
+
+    private static boolean hasWarnings(List<SqlTokenizer.Issue> issues) {
+        for (SqlTokenizer.Issue i : issues) {
+            if (i.warning) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 마지막 변환의 결과 컬럼 (고르기 목록) */
+    private void setOutputColumns(List<String> cols) {
+        outputColumns.clear();
+        outputColumns.addAll(cols);
+        if (pickBtn == null) {
+            return;
+        }
+        pickBtn.setEnabled(!cols.isEmpty());
+        pickBtn.setText(cols.isEmpty() ? "\ubaa9\ub85d\uc5d0\uc11c \uace0\ub974\uae30\u2026" : "\ubaa9\ub85d\uc5d0\uc11c \uace0\ub974\uae30 (" + cols.size() + ")\u2026");
+        traceHint.setText(cols.isEmpty() ? "\ubcc0\ud658\ud558\uba74 \uacb0\uacfc \uceec\ub7fc \ubaa9\ub85d\uc5d0\uc11c \uace0\ub97c \uc218 \uc788\uc2b5\ub2c8\ub2e4. \uc9c1\uc811 \uc801\uc5b4\ub3c4 \ub429\ub2c8\ub2e4 (\uc5ec\ub7ec \uac1c\uba74 \uc27c\ud45c)."
+                : "\uc9c1\uc811 \uc801\uac70\ub098 \ubaa9\ub85d\uc5d0\uc11c \uace0\ub974\uace0 Enter. \uacb0\uacfc \uce78\uc5d0\uc11c \uceec\ub7fc\uc744 \uc624\ub978\ucabd \ud074\ub9ad\ud574\ub3c4 \ub429\ub2c8\ub2e4.");
+    }
+
+    /** 결과 컬럼이 많을 때(SELECT 100개 등)를 위한 고르기 창: 찾기 + 체크 목록 */
+    private void openPicker() {
+        if (outputColumns.isEmpty()) {
+            return;
+        }
+        final JDialog d = new JDialog(this, "\ucd94\uc801\ud560 \uceec\ub7fc \uace0\ub974\uae30", true);
+        d.setLayout(new BorderLayout(0, 0));
+        final List<String> cols = new ArrayList<String>(outputColumns);
+        final boolean[] on = new boolean[cols.size()];
+        java.util.Set<String> now = traceSet();
+        for (int i = 0; i < cols.size(); i++) {
+            on[i] = now.contains(cols.get(i).toUpperCase(java.util.Locale.ROOT));
+        }
+        final JLabel count = new JLabel(" ");
+        count.setForeground(Look.MUTED);
+        count.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 10));
+        final javax.swing.table.AbstractTableModel m = new javax.swing.table.AbstractTableModel() {
+            public int getRowCount() {
+                return cols.size();
+            }
+
+            public int getColumnCount() {
+                return 3;
+            }
+
+            public String getColumnName(int c) {
+                return c == 0 ? "" : c == 1 ? "\uc21c\uc11c" : "\uacb0\uacfc \uceec\ub7fc";
+            }
+
+            public Class<?> getColumnClass(int c) {
+                return c == 0 ? Boolean.class : c == 1 ? Integer.class : String.class;
+            }
+
+            public Object getValueAt(int r, int c) {
+                return c == 0 ? (Object) Boolean.valueOf(on[r]) : c == 1 ? (Object) Integer.valueOf(r + 1) : cols.get(r);
+            }
+
+            public boolean isCellEditable(int r, int c) {
+                return c == 0;
+            }
+
+            public void setValueAt(Object v, int r, int c) {
+                on[r] = Boolean.TRUE.equals(v);
+                fireTableCellUpdated(r, c);
+            }
+        };
+        final Runnable recount = new Runnable() {
+            public void run() {
+                int n = 0;
+                for (boolean b : on) {
+                    n += b ? 1 : 0;
+                }
+                count.setText(n + "\uac1c \uace0\ub984 \u00b7 \uc804\uccb4 " + cols.size() + "\uac1c");
+            }
+        };
+        m.addTableModelListener(new javax.swing.event.TableModelListener() {
+            public void tableChanged(javax.swing.event.TableModelEvent e) {
+                recount.run();
+            }
+        });
+        final JTable t = new JTable(m);
+        final javax.swing.table.TableRowSorter<javax.swing.table.AbstractTableModel> sorter =
+                new javax.swing.table.TableRowSorter<javax.swing.table.AbstractTableModel>(m);
+        t.setRowSorter(sorter);
+        t.setRowHeight(24);
+        t.setShowGrid(false);
+        t.setIntercellSpacing(new Dimension(0, 0));
+        t.setFillsViewportHeight(true);
+        t.getTableHeader().setReorderingAllowed(false);
+        t.getColumnModel().getColumn(0).setMaxWidth(36);
+        t.getColumnModel().getColumn(1).setMaxWidth(56);
+        t.setFont(Look.mono(13));
+        javax.swing.table.DefaultTableCellRenderer padR = new javax.swing.table.DefaultTableCellRenderer() {
+            public java.awt.Component getTableCellRendererComponent(JTable tb, Object v, boolean sel, boolean f, int r, int c) {
+                super.getTableCellRendererComponent(tb, v, sel, false, r, c);
+                setBorder(BorderFactory.createEmptyBorder(0, 4, 0, 10));
+                setHorizontalAlignment(javax.swing.SwingConstants.RIGHT);
+                setForeground(sel ? tb.getSelectionForeground() : Look.MUTED);
+                return this;
+            }
+        };
+        t.getColumnModel().getColumn(1).setCellRenderer(padR);
+        t.getColumnModel().getColumn(2).setCellRenderer(new javax.swing.table.DefaultTableCellRenderer() {
+            public java.awt.Component getTableCellRendererComponent(JTable tb, Object v, boolean sel, boolean f, int r, int c) {
+                super.getTableCellRendererComponent(tb, v, sel, false, r, c);
+                setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 6));
+                return this;
+            }
+        });
+        // 한 번 클릭으로 체크가 바뀌게 (줄 어디를 눌러도)
+        t.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                int vr = t.rowAtPoint(e.getPoint());
+                if (vr < 0 || t.columnAtPoint(e.getPoint()) == 0) {
+                    return;
+                }
+                int r = t.convertRowIndexToModel(vr);
+                m.setValueAt(Boolean.valueOf(!on[r]), r, 0);
+            }
+        });
+        final JTextField find = new JTextField();
+        find.setToolTipText("\uceec\ub7fc \uc774\ub984 \uc77c\ubd80\ub97c \uc801\uc73c\uba74 \uac78\ub7ec \ubcf4\uc5ec \uc90d\ub2c8\ub2e4. Enter \ub294 \ubcf4\uc774\ub294 \uc904\uc774 \ud558\ub098\uc77c \ub54c \uadf8 \uc904\uc744 \uccb4\ud06c\ud569\ub2c8\ub2e4.");
+        find.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            private void apply() {
+                final String q = find.getText().trim().toUpperCase(java.util.Locale.ROOT);
+                sorter.setRowFilter(q.isEmpty() ? null : new javax.swing.RowFilter<javax.swing.table.AbstractTableModel, Integer>() {
+                    public boolean include(Entry<? extends javax.swing.table.AbstractTableModel, ? extends Integer> en) {
+                        return cols.get(en.getIdentifier()).toUpperCase(java.util.Locale.ROOT).contains(q);
+                    }
+                });
+            }
+
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                apply();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                apply();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                apply();
+            }
+        });
+        find.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                if (t.getRowCount() == 1) {
+                    int r = t.convertRowIndexToModel(0);
+                    m.setValueAt(Boolean.TRUE, r, 0);
+                    find.selectAll();
+                }
+            }
+        });
+        JPanel top = new JPanel(new BorderLayout(6, 0));
+        top.setBackground(Color.WHITE);
+        top.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
+        JLabel fl = new JLabel("\ucc3e\uae30");
+        top.add(fl, BorderLayout.WEST);
+        top.add(find, BorderLayout.CENTER);
+        d.add(top, BorderLayout.NORTH);
+        JScrollPane sp = new JScrollPane(t);
+        sp.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, Look.LINE));
+        sp.getViewport().setBackground(Color.WHITE);
+        d.add(sp, BorderLayout.CENTER);
+        JPanel bottom = new JPanel(new BorderLayout());
+        bottom.setBackground(Color.WHITE);
+        bottom.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 8));
+        bottom.add(count, BorderLayout.WEST);
+        JPanel bb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        bb.setOpaque(false);
+        JButton all = new Look.FlatButton("\uc804\uccb4 \uc120\ud0dd", null, false);
+        all.setToolTipText("\uc9c0\uae08 \ubcf4\uc774\ub294 \uceec\ub7fc\uc744 \ubaa8\ub450 \uccb4\ud06c\ud569\ub2c8\ub2e4 (\ucc3e\uae30\ub85c \uac78\ub800\uc73c\uba74 \uac78\ub9b0 \uac83\ub9cc).");
+        all.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                for (int v = 0; v < t.getRowCount(); v++) {
+                    on[t.convertRowIndexToModel(v)] = true;
+                }
+                m.fireTableDataChanged();
+            }
+        });
+        JButton none = new Look.FlatButton("\uc804\uccb4 \ud574\uc81c", null, false);
+        none.setToolTipText("\uc9c0\uae08 \ubcf4\uc774\ub294 \uceec\ub7fc\uc758 \uccb4\ud06c\ub97c \ubaa8\ub450 \ud489\ub2c8\ub2e4 (\ucc3e\uae30\ub85c \uac78\ub800\uc73c\uba74 \uac78\ub9b0 \uac83\ub9cc).");
+        none.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                for (int v = 0; v < t.getRowCount(); v++) {
+                    on[t.convertRowIndexToModel(v)] = false;
+                }
+                m.fireTableDataChanged();
+            }
+        });
+        JButton cancel = new Look.FlatButton("\ucde8\uc18c", null, false);
+        cancel.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                d.dispose();
+            }
+        });
+        JButton go = new Look.FlatButton("\ucd94\uc801", Look.icon("run", Color.WHITE), true);
+        go.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < cols.size(); i++) {
+                    if (on[i]) {
+                        sb.append(sb.length() > 0 ? ", " : "").append(cols.get(i));
+                    }
+                }
+                d.dispose();
+                traceField.setText(sb.toString());
+                run();
+                selectTraceTab();
+            }
+        });
+        bb.add(all);
+        bb.add(none);
+        bb.add(cancel);
+        bb.add(go);
+        bottom.add(bb, BorderLayout.EAST);
+        d.add(bottom, BorderLayout.SOUTH);
+        d.getRootPane().setDefaultButton(go);
+        d.getRootPane().registerKeyboardAction(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                d.dispose();
+            }
+        }, KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), JComponent.WHEN_IN_FOCUSED_WINDOW);
+        recount.run();
+        Look.style(d.getRootPane());
+        d.setSize(480, 520);
+        d.setLocationRelativeTo(pickBtn);
+        pickDialog = d;
+        d.setVisible(true);
+        pickDialog = null;
+    }
+
+    /** 추적 컬럼 칸에 적힌 이름들 (대문자) */
+    private java.util.Set<String> traceSet() {
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>();
+        for (String c : traceField.getText().split(",")) {
+            if (!c.trim().isEmpty()) {
+                out.add(c.trim().toUpperCase(java.util.Locale.ROOT));
+            }
+        }
+        return out;
+    }
+
+    /** 정렬 결과에서 오른쪽 클릭한 낱말이 결과 컬럼이면 "\uc774 \uceec\ub7fc \ucd94\uc801" */
+    private void installTracePopup() {
+        output.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                maybePopup(e);
+            }
+
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                maybePopup(e);
+            }
+
+            private void maybePopup(java.awt.event.MouseEvent e) {
+                if (!e.isPopupTrigger()) {
+                    return;
+                }
+                final String col = columnAt(e.getPoint());
+                javax.swing.JPopupMenu m = new javax.swing.JPopupMenu();
+                if (col != null) {
+                    javax.swing.JMenuItem it = new javax.swing.JMenuItem("'" + col + "' \uceec\ub7fc \ucd94\uc801");
+                    it.addActionListener(new ActionListener() {
+                        public void actionPerformed(ActionEvent ev) {
+                            traceField.setText(col);
+                            run();
+                            selectTraceTab();
+                        }
+                    });
+                    m.add(it);
+                } else {
+                    javax.swing.JMenuItem it = new javax.swing.JMenuItem(outputColumns.isEmpty()
+                            ? "\ucd94\uc801\ud560 \uceec\ub7fc\uc774 \uc5c6\uc2b5\ub2c8\ub2e4 (SELECT \ub97c \ubcc0\ud658\ud55c \ub4a4 \uc4f8 \uc218 \uc788\uc2b5\ub2c8\ub2e4)"
+                            : "\uacb0\uacfc \uceec\ub7fc \uc774\ub984(SELECT \ubaa9\ub85d\uc758 \uceec\ub7fc\u00b7\ubcc4\uce6d) \uc704\uc5d0\uc11c \uc624\ub978\ucabd \ud074\ub9ad\ud558\uc138\uc694");
+                    it.setEnabled(false);
+                    m.add(it);
+                }
+                m.show(output, e.getX(), e.getY());
+            }
+        });
+    }
+
+    private void selectTraceTab() {
+        for (int i = 0; i < logTabs.getTabCount(); i++) {
+            if (logTabs.getTitleAt(i).startsWith(TRACE_TAB)) {
+                logTabs.setSelectedIndex(i);
+                setBottomFolded(false);
+            }
+        }
+    }
+
+    /** 결과 칸 좌표의 낱말 (점 뒤 이름) 이 결과 컬럼이면 그 이름, 아니면 null */
+    String columnAt(java.awt.Point pt) {
+        if (outputColumns.isEmpty()) {
+            return null;
+        }
+        @SuppressWarnings("deprecation")
+        int pos = output.viewToModel(pt);
+        String text = output.getText();
+        if (pos < 0 || pos > text.length()) {
+            return null;
+        }
+        int a = pos;
+        int b = pos;
+        while (a > 0 && identChar(text.charAt(a - 1))) {
+            a--;
+        }
+        while (b < text.length() && identChar(text.charAt(b))) {
+            b++;
+        }
+        if (a >= b) {
+            return null;
+        }
+        String w = text.substring(a, b);
+        for (String c : outputColumns) {
+            if (c.equalsIgnoreCase(w)) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    private static boolean identChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '#';
+    }
+
+    /** 결과 칸: 테이블 별칭에 마우스를 올리면 손가락·밑줄·설명, 짧게 클릭하면 정의(FROM/JOIN) 줄로 이동. Alt+← 로 돌아온다 */
+    private void installAliasJump() {
+        output.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                aliasLinks = new ArrayList<SqlMateEngine.AliasLinks.Link>();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                aliasLinks = new ArrayList<SqlMateEngine.AliasLinks.Link>();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+            }
+        });
+        output.addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            public void mouseMoved(java.awt.event.MouseEvent e) {
+                setHover(linkAt(e.getPoint()));
+            }
+        });
+        output.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseExited(java.awt.event.MouseEvent e) {
+                setHover(null);
+            }
+
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getButton() != java.awt.event.MouseEvent.BUTTON1 || e.getClickCount() != 1 || e.isShiftDown()
+                        || output.getSelectionStart() != output.getSelectionEnd()) {
+                    return;
+                }
+                SqlMateEngine.AliasLinks.Link l = linkAt(e.getPoint());
+                if (l != null) {
+                    jumpTo(l);
+                }
+            }
+        });
+        output.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT,
+                java.awt.event.InputEvent.ALT_DOWN_MASK), "aliasBack");
+        output.getActionMap().put("aliasBack", new javax.swing.AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                jumpBackNow();
+            }
+        });
+    }
+
+    /** 마우스 자리의 별칭 링크 (글자 위에 정말 있을 때만) */
+    SqlMateEngine.AliasLinks.Link linkAt(java.awt.Point pt) {
+        if (aliasLinks.isEmpty()) {
+            return null;
+        }
+        @SuppressWarnings("deprecation")
+        int pos = output.viewToModel(pt);
+        if (pos < 0) {
+            return null;
+        }
+        for (SqlMateEngine.AliasLinks.Link l : aliasLinks) {
+            if (pos >= l.refStart && pos <= l.refEnd) {
+                try {
+                    @SuppressWarnings("deprecation")
+                    java.awt.Rectangle a = output.modelToView(l.refStart);
+                    @SuppressWarnings("deprecation")
+                    java.awt.Rectangle b = output.modelToView(l.refEnd);
+                    if (a != null && b != null && pt.x >= a.x && pt.x <= b.x && pt.y >= a.y && pt.y <= a.y + a.height) {
+                        return l;
+                    }
+                } catch (javax.swing.text.BadLocationException ignore) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    private void setHover(SqlMateEngine.AliasLinks.Link l) {
+        if (l == hoverLink) {
+            return;
+        }
+        hoverLink = l;
+        if (hoverTag != null) {
+            output.getHighlighter().removeHighlight(hoverTag);
+            hoverTag = null;
+        }
+        if (l == null) {
+            output.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.TEXT_CURSOR));
+            output.setToolTipText(null);
+            return;
+        }
+        output.setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+        try {
+            hoverTag = output.getHighlighter().addHighlight(l.refStart, l.refEnd, new UnderlinePainter(Look.ACCENT));
+        } catch (javax.swing.text.BadLocationException ignore) {
+            hoverTag = null;
+        }
+        String desc = null;
+        try {
+            TableSpec spec = buildSpec();
+            String tn = l.table == null ? "" : l.table.substring(l.table.lastIndexOf('.') + 1);
+            desc = spec == null ? null : spec.tableDesc(tn);
+        } catch (RuntimeException ignore) {
+            desc = null;
+        }
+        output.setToolTipText("<html><b>" + esc(l.alias) + "</b> = " + esc(l.table)
+                + (desc != null && !desc.isEmpty() ? " (" + esc(desc) + ")" : "") + " \u00b7 " + lineOf(l.defStart) + "\ud589"
+                + "<br><span style='color:#6B7280'>\ud074\ub9ad\ud558\uba74 \uadf8 \uc904\ub85c \uc774\ub3d9, Alt+\u2190 \ub85c \ub3cc\uc544\uc624\uae30</span></html>");
+    }
+
+    private static String esc(String s) {
+        return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    private int lineOf(int offset) {
+        javax.swing.text.Element root = output.getDocument().getDefaultRootElement();
+        return root.getElementIndex(offset) + 1;
+    }
+
+    private void jumpTo(SqlMateEngine.AliasLinks.Link l) {
+        java.awt.Rectangle vr = output.getVisibleRect();
+        jumpBack.push(new int[] {output.getCaretPosition(), vr.x, vr.y});
+        if (jumpBack.size() > 50) {
+            jumpBack.removeLast();
+        }
+        showOffset(l.defStart, l.defEnd);
+        setStatus("'" + l.alias + "' \uc740(\ub294) " + lineOf(l.defStart) + "\ud589\uc758 " + l.table + " \uc785\ub2c8\ub2e4. Alt+\u2190 \ub85c \ub3cc\uc544\uac11\ub2c8\ub2e4.");
+    }
+
+    private void jumpBackNow() {
+        int[] b = jumpBack.poll();
+        if (b == null) {
+            return;
+        }
+        output.setCaretPosition(Math.min(b[0], output.getDocument().getLength()));
+        output.scrollRectToVisible(new java.awt.Rectangle(b[1], b[2], output.getVisibleRect().width, output.getVisibleRect().height));
+        setStatus("\uc6d0\ub798 \uc790\ub9ac\ub85c \ub3cc\uc544\uc654\uc2b5\ub2c8\ub2e4.");
+    }
+
+    /** 그 줄을 가운데쯤 보이게 하고 잠깐 노랗게 칠한다 */
+    private void showOffset(int start, int end) {
+        try {
+            output.requestFocusInWindow();
+            output.setCaretPosition(start);
+            output.moveCaretPosition(end);
+            @SuppressWarnings("deprecation")
+            java.awt.Rectangle r = output.modelToView(start);
+            if (r != null) {
+                java.awt.Rectangle vr = output.getVisibleRect();
+                int y = Math.max(0, r.y - vr.height / 3);
+                output.scrollRectToVisible(new java.awt.Rectangle(0, y, 1, vr.height));
+            }
+            javax.swing.text.Element line = output.getDocument().getDefaultRootElement()
+                    .getElement(output.getDocument().getDefaultRootElement().getElementIndex(start));
+            if (flashTag != null) {
+                output.getHighlighter().removeHighlight(flashTag);
+            }
+            flashTag = output.getHighlighter().addHighlight(line.getStartOffset(), Math.max(line.getStartOffset(), line.getEndOffset() - 1),
+                    new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(0xFF, 0xE6, 0x80)));
+            final Object tag = flashTag;
+            javax.swing.Timer tm = new javax.swing.Timer(1600, new ActionListener() {
+                public void actionPerformed(ActionEvent e) {
+                    output.getHighlighter().removeHighlight(tag);
+                    if (flashTag == tag) {
+                        flashTag = null;
+                    }
+                }
+            });
+            tm.setRepeats(false);
+            tm.start();
+        } catch (javax.swing.text.BadLocationException ignore) {
+            // 위치가 바뀌었으면 이동하지 않는다
+        }
+    }
+
+    /** 글자 아래 밑줄 */
+    static final class UnderlinePainter implements javax.swing.text.Highlighter.HighlightPainter {
+        private final Color c;
+
+        UnderlinePainter(Color c) {
+            this.c = c;
+        }
+
+        public void paint(Graphics g, int p0, int p1, java.awt.Shape bounds, javax.swing.text.JTextComponent t) {
+            try {
+                @SuppressWarnings("deprecation")
+                java.awt.Rectangle a = t.modelToView(p0);
+                @SuppressWarnings("deprecation")
+                java.awt.Rectangle b = t.modelToView(p1);
+                g.setColor(c);
+                int y = a.y + a.height - 2;
+                g.fillRect(a.x, y, Math.max(1, b.x - a.x), 2);
+            } catch (javax.swing.text.BadLocationException ignore) {
+                // 그리지 않는다
+            }
+        }
+    }
+
+    /** 탭 이름 줄 높이 (접었을 때 남길 높이) */
+    private int tabStripHeight() {
+        int h = 26;
+        if (logTabs.getTabCount() > 0) {
+            java.awt.Rectangle r = logTabs.getBoundsAt(0);
+            if (r != null && r.height > 0) {
+                h = r.y + r.height + 2;
+            }
+        }
+        return h;
+    }
+
+    /** 아래 탭 접기/펼치기: 탭을 누르면 펼치고, 펼친 채 고른 탭을 다시 누르면 접는다 */
+    private void installBottomFold() {
+        logTabs.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                int i = logTabs.indexAtLocation(e.getX(), e.getY());
+                if (i < 0) {
+                    return;
+                }
+                if (bottomFolded) {
+                    setBottomFolded(false);
+                } else if (!justSelected && i == logTabs.getSelectedIndex()) {
+                    final int sel = i;
+                    SwingUtilities.invokeLater(new Runnable() {
+                        public void run() {
+                            if (logTabs.getSelectedIndex() == sel) {
+                                setBottomFolded(true);
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        logTabs.addChangeListener(new javax.swing.event.ChangeListener() {
+            public void stateChanged(javax.swing.event.ChangeEvent e) {
+                justSelected = true;
+                SwingUtilities.invokeLater(new Runnable() {
+                    public void run() {
+                        justSelected = false;
+                    }
+                });
+                if (bottomFolded && logTabs.getSelectedIndex() > 0) {
+                    setBottomFolded(false);
+                }
+            }
+        });
+        for (int t = 0; t < logTabs.getTabCount(); t++) {
+            logTabs.setToolTipTextAt(t, "\ud0ed\uc744 \ub204\ub974\uba74 \ud3bc\uce58\uace0, \uace0\ub978 \ud0ed\uc744 \ud55c \ubc88 \ub354 \ub204\ub974\uba74 \uc811\uc2b5\ub2c8\ub2e4.");
+        }
+        outSplit.addComponentListener(new java.awt.event.ComponentAdapter() {
+            private boolean first = true;
+
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                if (first && outSplit.getHeight() > 0) {
+                    first = false;
+                    if (!bottomFolded) {
+                        outSplit.setDividerLocation(0.72);
+                    }
+                }
+                if (bottomFolded) {
+                    outSplit.setDividerLocation(Math.max(0, outSplit.getHeight() - outSplit.getDividerSize() - tabStripHeight()));
+                }
+            }
+        });
+    }
+
+    void setBottomFolded(boolean fold) {
+        if (outSplit == null || fold == bottomFolded) {
+            return;
+        }
+        int full = outSplit.getHeight() - outSplit.getDividerSize();
+        if (fold) {
+            int loc = outSplit.getDividerLocation();
+            if (loc > 0 && loc < full - tabStripHeight() - 20) {
+                bottomOpenLoc = loc;
+            }
+            bottomFolded = true;
+            outSplit.setDividerLocation(Math.max(0, full - tabStripHeight()));
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() {
+                    if (bottomFolded) {
+                        outSplit.setDividerLocation(Math.max(0, outSplit.getHeight() - outSplit.getDividerSize() - tabStripHeight()));
+                    }
+                }
+            });
+        } else {
+            bottomFolded = false;
+            final int to = bottomOpenLoc > 0 ? bottomOpenLoc : (int) (full * 0.72);
+            outSplit.setDividerLocation(to);
+            // 같은 순간에 결과 칸 내용이 바뀌면 배치가 옛 위치로 돌아가므로 한 번 더
+            SwingUtilities.invokeLater(new Runnable() {
+                public void run() {
+                    if (!bottomFolded) {
+                        outSplit.setDividerLocation(to);
+                    }
+                }
+            });
+        }
+    }
+
+    /** 입력 칸 머리 띠 오른쪽에 접기 버튼을 단다 */
+    private void addFoldButton(JPanel panel) {
+        JLabel head = (JLabel) panel.getClientProperty("head");
+        panel.remove(head);
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.setBackground(Look.HEADER);
+        bar.setBorder(head.getBorder());
+        head.setBorder(BorderFactory.createEmptyBorder());
+        bar.add(head, BorderLayout.CENTER);
+        inputFoldBtn = smallHeadButton("\u25c0 \uc811\uae30", "\uc785\ub825 \uce78\uc744 \uc811\uc5b4 \uacb0\uacfc\ub97c \ub113\uac8c \ubd05\ub2c8\ub2e4. \uc67c\ucabd \u25b6 \ub97c \ub204\ub974\uba74 \ub2e4\uc2dc \ud3bc\uce69\ub2c8\ub2e4.");
+        inputFoldBtn.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                setInputFolded(true);
+            }
+        });
+        bar.add(inputFoldBtn, BorderLayout.EAST);
+        panel.add(bar, BorderLayout.NORTH);
+        inputStrip = new JPanel(new BorderLayout());
+        inputStrip.setBackground(Look.HEADER);
+        inputStrip.setBorder(BorderFactory.createLineBorder(Look.LINE));
+        JButton open = smallHeadButton("\u25b6", "\uc785\ub825 \uce78 \ud3bc\uce58\uae30");
+        open.setBorder(BorderFactory.createEmptyBorder(4, 0, 4, 0));
+        open.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                setInputFolded(false);
+            }
+        });
+        inputStrip.add(open, BorderLayout.NORTH);
+        JLabel v = new JLabel("<html><div style='text-align:center'>\uc785<br>\ub825</div></html>", javax.swing.SwingConstants.CENTER);
+        v.setForeground(Look.MUTED);
+        v.setVerticalAlignment(javax.swing.SwingConstants.TOP);
+        v.setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+        inputStrip.add(v, BorderLayout.CENTER);
+        inputStrip.setPreferredSize(new Dimension(30, 100));
+        inputStrip.setMinimumSize(new Dimension(30, 0));
+        inputStrip.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                setInputFolded(false);
+            }
+        });
+    }
+
+    private static JButton smallHeadButton(String text, String tip) {
+        JButton b = new Look.FlatButton(text, null, false);
+        b.setBorder(BorderFactory.createEmptyBorder(1, 8, 1, 8));
+        b.setFont(Look.ui(Font.PLAIN, 11));
+        b.setToolTipText(tip);
+        return b;
+    }
+
+    void setInputFolded(boolean fold) {
+        if (mainSplit == null || fold == inputFolded) {
+            return;
+        }
+        inputFolded = fold;
+        if (fold) {
+            inputOpenLoc = mainSplit.getDividerLocation();
+            mainSplit.setLeftComponent(inputStrip);
+            mainSplit.setDividerLocation(30);
+        } else {
+            mainSplit.setLeftComponent(inPanel);
+            mainSplit.setDividerLocation(inputOpenLoc > 0 ? inputOpenLoc : (int) (mainSplit.getWidth() * 0.45));
+            input.requestFocusInWindow();
+        }
+        mainSplit.revalidate();
+        mainSplit.repaint();
     }
 
     private void scheduleRecolor() {
@@ -1950,6 +2698,7 @@ public class SqlMateGui extends JFrame {
                 logTabs.setSelectedIndex(0);
             }
             setTraceExtracts(rep.hasErrors ? null : rep.traceExtracts);
+            setOutputColumns(rep.hasErrors ? new ArrayList<String>() : rep.outputColumns);
 
             // 결과 창: 성공 시 정렬된 쿼리, 오류 시 원본 쿼리를 보여주고 오류 부분을 빨간색으로 칠한다.
             if (rep.hasErrors) {
@@ -1982,6 +2731,18 @@ public class SqlMateGui extends JFrame {
                     setStatus(status.getText() + " \ucd95\uc57d \ucffc\ub9ac\ub294 \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.", done);
                 }
             }
+            aliasLinks = rep.hasErrors ? new ArrayList<SqlMateEngine.AliasLinks.Link>() : SqlMateEngine.AliasLinks.find(output.getText());
+            jumpBack.clear();
+            // 오류·경고가 없고 로그 탭을 보고 있으면 아래 칸을 접어 결과를 넓게, 있으면 펼친다
+            boolean quiet = !rep.hasErrors && rep.verified && IbatisFormatter.rawKeptCount(rep.issues) == 0 && !hasWarnings(rep.issues);
+            if (!quiet) {
+                setBottomFolded(false);
+                if (rep.hasErrors) {
+                    setInputFolded(false);
+                }
+            } else if (logTabs.getSelectedIndex() == 0) {
+                setBottomFolded(true);
+            }
         } catch (Throwable ex) {
             logArea.setText("\uBCC0\uD658 \uC911 \uC624\uB958\uAC00 \uBC1C\uC0DD\uD588\uC2B5\uB2C8\uB2E4: " + ex);
             output.setText("");
@@ -1989,6 +2750,7 @@ public class SqlMateGui extends JFrame {
             outputIsFormatted = false;
             setResultTitle(RES_TITLE);
             logTabs.setSelectedIndex(0);
+            setBottomFolded(false);
             setStatus("\uC624\uB958: " + ex.getMessage(), STATUS_ERROR);
         }
     }
@@ -2544,6 +3306,63 @@ public class SqlMateGui extends JFrame {
                     g2.dispose();
                 }
             };
+        }
+
+        /** 납작한 탭: 테두리 없이, 고른 탭은 파란 글자 + 밑줄 */
+        static final class FlatTabsUI extends javax.swing.plaf.basic.BasicTabbedPaneUI {
+            protected void installDefaults() {
+                super.installDefaults();
+                tabInsets = new java.awt.Insets(6, 12, 6, 12);
+                selectedTabPadInsets = new java.awt.Insets(0, 0, 0, 0);
+                tabAreaInsets = new java.awt.Insets(0, 4, 0, 4);
+                contentBorderInsets = new java.awt.Insets(1, 0, 0, 0);
+            }
+
+            protected void paintTabArea(Graphics g, int placement, int sel) {
+                g.setColor(Color.WHITE);
+                java.awt.Rectangle r = rects.length > 0 ? rects[0] : new java.awt.Rectangle(0, 0, 0, 24);
+                g.fillRect(0, 0, tabPane.getWidth(), r.y + r.height);
+                super.paintTabArea(g, placement, sel);
+            }
+
+            protected void paintTabBackground(Graphics g, int placement, int i, int x, int y, int w, int h, boolean isSel) {
+                if (!isSel && getRolloverTab() == i) {
+                    g.setColor(new Color(0xF1, 0xF5, 0xFB));
+                    g.fillRect(x, y, w, h);
+                }
+            }
+
+            protected void paintTabBorder(Graphics g, int placement, int i, int x, int y, int w, int h, boolean isSel) {
+                if (isSel) {
+                    g.setColor(ACCENT);
+                    g.fillRect(x + 4, y + h - 3, w - 8, 3);
+                }
+            }
+
+            protected void paintFocusIndicator(Graphics g, int placement, java.awt.Rectangle[] rs, int i, java.awt.Rectangle ir,
+                    java.awt.Rectangle tr, boolean isSel) {
+            }
+
+            protected void paintContentBorder(Graphics g, int placement, int sel) {
+                java.awt.Rectangle r = rects.length > 0 ? rects[0] : new java.awt.Rectangle(0, 0, 0, 24);
+                g.setColor(LINE);
+                g.fillRect(0, r.y + r.height, tabPane.getWidth(), 1);
+            }
+
+            protected void paintText(Graphics g, int placement, Font font, FontMetrics fm, int i, String title,
+                    java.awt.Rectangle tr, boolean isSel) {
+                ((java.awt.Graphics2D) g).setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING,
+                        java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                Font f = isSel ? font.deriveFont(Font.BOLD) : font;
+                g.setFont(f);
+                g.setColor(isSel ? ACCENT : MUTED);
+                FontMetrics m = g.getFontMetrics(f);
+                g.drawString(title, tr.x + (tr.width - m.stringWidth(title)) / 2, tr.y + m.getAscent());
+            }
+
+            protected int calculateTabWidth(int placement, int i, FontMetrics fm) {
+                return super.calculateTabWidth(placement, i, fm) + 8;
+            }
         }
 
         /** 도구 막대 사이 세로 구분선 */

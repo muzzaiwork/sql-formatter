@@ -210,6 +210,28 @@ public class SqlLineage {
     // 진입점
     // =====================================================================
 
+    /** 추적할 수 있는 결과 컬럼 이름 (맨 바깥 첫 SELECT 의 항목 이름, 별칭 없는 식은 뺀다). GUI 의 고르기 목록용 */
+    public static List<String> outputNames(SqlParser.Statement st) {
+        List<String> out = new ArrayList<String>();
+        if (st == null || st.query == null) {
+            return out;
+        }
+        List<SqlParser.SelectBlock> branches = new ArrayList<SqlParser.SelectBlock>();
+        flatten(st.query, branches);
+        if (branches.isEmpty()) {
+            return out;
+        }
+        Set<String> seen = new LinkedHashSet<String>();
+        for (SqlParser.Item it : branches.get(0).items) {
+            String n = it.outputName();
+            if (n != null && !n.isEmpty() && !"*".equals(n)) {
+                seen.add(n);
+            }
+        }
+        out.addAll(seen);
+        return out;
+    }
+
     public Result trace(SqlParser.Statement st, String column) {
         Result r = new Result();
         String want = column.trim();

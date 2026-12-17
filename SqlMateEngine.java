@@ -30,6 +30,8 @@ public class SqlMateEngine {
         public final List<SqlTokenizer.Issue> issues = new ArrayList<SqlTokenizer.Issue>();
         public final List<String> warnings = new ArrayList<String>();
         public final List<String> traces = new ArrayList<String>();
+        /** 고를 수 있는 추적 컬럼 (맨 바깥 SELECT 의 결과 컬럼 이름). 오류가 있거나 SELECT 가 아니면 빈 목록 */
+        public final List<String> outputColumns = new ArrayList<String>();
         public final List<String> traceExtracts = new ArrayList<String>(); // 축약 쿼리(영향 요소만 남긴 쿼리)만 — GUI 결과 창용
         public String text;   // 전체(로그 + 포매팅 결과 + 추적) 합본 — 테스트·전체 복사용
         public String log;     // 로그 부분만(입력 유형, 오류/경고, 검증 상태) — GUI 가 결과 쿼리와 분리해 표시
@@ -52,6 +54,220 @@ public class SqlMateEngine {
             }
         }
         return r;
+    }
+
+    /**
+     * 정렬 결과에서 테이블 별칭(A.ITEM_NO 의 A)을 그 별칭을 정의한 FROM/JOIN 자리와 잇는다 (GUI 의 클릭 이동용).
+     * 괄호마다·UNION 마다·iBatis 문장마다 범위를 나누고, 안쪽 범위에 없으면 바깥 범위에서 찾는다(상관 서브쿼리).
+     */
+    static final class AliasLinks {
+        static final class Link {
+            int refStart;
+            int refEnd;
+            int defStart;
+            int defEnd;
+            String alias;
+            String table;
+        }
+
+        private static final java.util.Set<String> STOP = new java.util.HashSet<String>(java.util.Arrays.asList(
+                "WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "FULL", "CROSS", "OUTER", "NATURAL", "GROUP", "ORDER",
+                "CONNECT", "START", "HAVING", "UNION", "INTERSECT", "MINUS", "EXCEPT", "USING", "SET", "VALUES", "SELECT",
+                "FROM", "INTO", "PARTITION", "SAMPLE", "PIVOT", "UNPIVOT", "MODEL", "WINDOW", "FETCH", "OFFSET", "FOR",
+                "WHEN", "THEN", "ELSE", "END", "AND", "OR", "NOT", "RETURNING", "LOG", "QUALIFY", "LIMIT", "WITH", "AS",
+                "MATCHED", "MERGE", "UPDATE", "DELETE", "INSERT", "APPLY", "LATERAL", "BY", "NOCYCLE", "SIBLINGS"));
+        private static final java.util.Set<String> SPLIT = new java.util.HashSet<String>(java.util.Arrays.asList(
+                "WHERE", "GROUP", "ORDER", "CONNECT", "START", "HAVING", "UNION", "INTERSECT", "MINUS", "EXCEPT", "SET",
+                "VALUES", "SELECT", "RETURNING", "FETCH", "OFFSET", "WINDOW", "MODEL", "QUALIFY"));
+
+        /** 범위(괄호 묶음 + UNION 조각 + 문장) 하나 */
+        private static final class Scope {
+            final Scope parent;
+            final java.util.Map<String, Link> defs = new java.util.HashMap<String, Link>();
+            boolean fromList;  // FROM 목록 안 (쉼표 뒤에 다음 테이블)
+            int expect;        // 0 없음, 1 테이블 이름 차례, 2 별칭 차례
+            Link pending;      // 별칭을 기다리는 정의 (테이블 이름 또는 인라인 뷰)
+
+            Scope(Scope parent) {
+                this.parent = parent;
+            }
+        }
+
+        static List<Link> find(String text) {
+            List<Link> out = new ArrayList<Link>();
+            if (text == null || text.isEmpty()) {
+                return out;
+            }
+            // iBatis 문장(<select> 등) 경계: 문장마다 별칭 범위를 새로 연다
+            java.util.TreeSet<Integer> stmtStarts = new java.util.TreeSet<Integer>();
+            java.util.regex.Matcher sm = java.util.regex.Pattern.compile(
+                    "<(select|insert|update|delete|statement|procedure|sql)\\b", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(text);
+            while (sm.find()) {
+                stmtStarts.add(sm.start());
+            }
+            List<SqlTokenizer.Token> toks = codeTokens(SqlTokenizer.tokenize(maskXml(text)));
+            Scope top = new Scope(null);
+            java.util.ArrayDeque<Scope> stack = new java.util.ArrayDeque<Scope>();
+            // 괄호마다: 닫힐 때 인라인 뷰 별칭을 기다릴 바깥 범위의 정의
+            java.util.ArrayDeque<Link> viewOf = new java.util.ArrayDeque<Link>();
+            stack.push(top);
+            List<Object[]> refs = new ArrayList<Object[]>(); // {Link(ref), Scope}
+            Integer nextStmt = stmtStarts.isEmpty() ? null : stmtStarts.first();
+            for (int i = 0; i < toks.size(); i++) {
+                SqlTokenizer.Token t = toks.get(i);
+                if (t.start < 0) {
+                    continue;
+                }
+                while (nextStmt != null && t.start >= nextStmt) {
+                    // 새 문장: 범위를 모두 비우고 새로 시작
+                    stack.clear();
+                    viewOf.clear();
+                    top = new Scope(null);
+                    stack.push(top);
+                    nextStmt = stmtStarts.higher(nextStmt);
+                }
+                Scope sc = stack.peek();
+                String u = t.upper();
+                if (t.type == SqlTokenizer.Type.SEMICOLON) {
+                    stack.clear();
+                    viewOf.clear();
+                    top = new Scope(null);
+                    stack.push(top);
+                    continue;
+                }
+                if (t.type == SqlTokenizer.Type.LPAREN) {
+                    Link view = null;
+                    if (sc.expect == 1) {
+                        view = new Link();
+                        view.defStart = t.start;
+                        view.defEnd = t.end;
+                        view.table = "(\uc778\ub77c\uc778 \ubdf0)";
+                        sc.expect = 0;
+                    } else if (sc.expect == 2) {
+                        sc.expect = 0;
+                        sc.pending = null;
+                    }
+                    viewOf.push(view == null ? new Link() : view);
+                    stack.push(new Scope(sc));
+                    continue;
+                }
+                if (t.type == SqlTokenizer.Type.RPAREN) {
+                    if (stack.size() > 1) {
+                        stack.pop();
+                        Link view = viewOf.pop();
+                        Scope p = stack.peek();
+                        if (view.table != null) {
+                            p.pending = view;
+                            p.expect = 2;
+                        }
+                    }
+                    continue;
+                }
+                if (t.type == SqlTokenizer.Type.WORD && SPLIT.contains(u)) {
+                    if ("UNION".equals(u) || "INTERSECT".equals(u) || "MINUS".equals(u) || "EXCEPT".equals(u)) {
+                        // 집합 연산 뒤 블록은 별칭 범위가 따로다
+                        Scope fresh = new Scope(sc.parent);
+                        stack.pop();
+                        stack.push(fresh);
+                        if (stack.size() == 1) {
+                            top = fresh;
+                        }
+                        continue;
+                    }
+                    sc.fromList = false;
+                    sc.expect = 0;
+                    sc.pending = null;
+                    continue;
+                }
+                if (t.type == SqlTokenizer.Type.WORD && ("FROM".equals(u) || "JOIN".equals(u) || "INTO".equals(u)
+                        || "UPDATE".equals(u) || "USING".equals(u))) {
+                    if (!("UPDATE".equals(u) && i + 1 < toks.size() && "SET".equals(toks.get(i + 1).upper()))) {
+                        sc.fromList = "FROM".equals(u) || "JOIN".equals(u) || sc.fromList;
+                        sc.expect = 1;
+                        sc.pending = null;
+                    }
+                    continue;
+                }
+                if (t.type == SqlTokenizer.Type.WORD && "ON".equals(u)) {
+                    sc.expect = 0;
+                    sc.pending = null;
+                    continue;
+                }
+                if (t.type == SqlTokenizer.Type.COMMA) {
+                    if (sc.fromList) {
+                        sc.expect = 1;
+                        sc.pending = null;
+                    }
+                    continue;
+                }
+                if (sc.expect == 1 && (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT)) {
+                    // 테이블 이름: 스키마.테이블(@링크) 까지 한 덩어리
+                    int j = i;
+                    StringBuilder name = new StringBuilder(t.text);
+                    SqlTokenizer.Token last = t;
+                    while (j + 2 < toks.size() && toks.get(j + 1).type == SqlTokenizer.Type.DOT
+                            && (toks.get(j + 2).type == SqlTokenizer.Type.WORD || toks.get(j + 2).type == SqlTokenizer.Type.QUOTED_IDENT)) {
+                        j += 2;
+                        last = toks.get(j);
+                        name.append('.').append(last.text);
+                    }
+                    Link d = new Link();
+                    d.defStart = t.start;
+                    d.defEnd = last.end;
+                    d.table = name.toString().toUpperCase(Locale.ROOT);
+                    // 별칭이 없으면 테이블 이름 자체가 한정자로 쓰인다 (TB_ITEM.ITEM_NO, WITH 이름)
+                    d.alias = last.upper();
+                    sc.defs.put(d.alias, d);
+                    sc.pending = d;
+                    sc.expect = 2;
+                    i = j;
+                    continue;
+                }
+                if (sc.expect == 2 && t.type == SqlTokenizer.Type.WORD && "AS".equals(u)) {
+                    continue;
+                }
+                if (sc.expect == 2 && sc.pending != null && (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT)
+                        && !STOP.contains(u) && !(i + 1 < toks.size() && toks.get(i + 1).type == SqlTokenizer.Type.DOT)) {
+                    Link d = new Link();
+                    d.defStart = t.start;
+                    d.defEnd = t.end;
+                    d.table = sc.pending.table;
+                    d.alias = t.upper();
+                    sc.defs.put(d.alias, d);
+                    sc.expect = 0;
+                    sc.pending = null;
+                    continue;
+                }
+                if (sc.expect == 2) {
+                    sc.expect = 0;
+                    sc.pending = null;
+                }
+                // 한정자 참조: WORD . 이름  (앞이 점이면 스키마.테이블.컬럼의 가운데이므로 뺀다)
+                if ((t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT) && i + 2 < toks.size()
+                        && toks.get(i + 1).type == SqlTokenizer.Type.DOT && toks.get(i + 1).start == t.end
+                        && !(i > 0 && toks.get(i - 1).type == SqlTokenizer.Type.DOT)) {
+                    Link r = new Link();
+                    r.refStart = t.start;
+                    r.refEnd = t.end;
+                    r.alias = t.upper();
+                    refs.add(new Object[] {r, sc});
+                }
+            }
+            for (Object[] o : refs) {
+                Link r = (Link) o[0];
+                for (Scope s = (Scope) o[1]; s != null; s = s.parent) {
+                    Link d = s.defs.get(r.alias);
+                    if (d != null) {
+                        r.defStart = d.defStart;
+                        r.defEnd = d.defEnd;
+                        r.table = d.table;
+                        out.add(r);
+                        break;
+                    }
+                }
+            }
+            return out;
+        }
     }
 
     /** XML 태그·XML 주석·CDATA 표시를 공백으로 지운다 (줄바꿈은 남겨 행 번호 유지) */
@@ -579,6 +795,18 @@ public class SqlMateEngine {
                     traceNote = "\u203B \uB3D9\uC801 \uD0DC\uADF8\uB97C \uD3BC\uCE5C SQL \uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC5B4 \uCEEC\uB7FC \uCD94\uC801\uC744 \uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uD655\uC778 \uBD88\uAC00).";
                 }
             }
+            if (!rep.hasErrors && traceTarget == null) {
+                // 추적하지 않을 때도 고르기 목록(결과 컬럼 이름)을 만들 수 있게 펼친 SQL 을 한 번 해석해 둔다
+                try {
+                    SqlParser p = new SqlParser(SqlTokenizer.tokenize(IbatisFormatter.expandAll(r.root)));
+                    List<SqlParser.Statement> sts = p.parseStatements();
+                    if (!p.hasErrors() && !sts.isEmpty()) {
+                        rep.outputColumns.addAll(SqlLineage.outputNames(sts.get(0)));
+                    }
+                } catch (RuntimeException ignore) {
+                    // 목록을 못 구하면 직접 적는 칸만 쓴다
+                }
+            }
         } else {
             SqlFormatter.Result r = fmt.format(input);
             rep.issues.addAll(r.issues);
@@ -595,6 +823,14 @@ public class SqlMateEngine {
                     traceTarget = st;
                     break;
                 }
+            }
+        }
+
+        if (!rep.hasErrors && traceTarget != null) {
+            try {
+                rep.outputColumns.addAll(SqlLineage.outputNames(traceTarget));
+            } catch (RuntimeException ignore) {
+                // 목록을 못 구하면 직접 적는 칸만 쓴다
             }
         }
 

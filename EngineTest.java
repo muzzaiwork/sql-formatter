@@ -50,6 +50,23 @@ public class EngineTest {
         check("iBatis \uD310\uBCC4/\uCD94\uC801", rep.ibatis && rep.verified && rep.text.contains("\uC6D0\uCC9C: T.X"));
         System.out.println(rep.text);
 
+        // 고를 수 있는 추적 컬럼: 맨 바깥 SELECT 의 결과 이름 (별칭 우선, 별칭 없는 식은 뺌, iBatis 는 추적하지 않아도)
+        SqlMateEngine.Report oc1 = SqlMateEngine.process("select a.item_no, nvl(a.amt, 0) amt, a.amt + 1, b.cust_nm nm from tb_item a, tb_cust b", null, null);
+        SqlMateEngine.Report oc2 = SqlMateEngine.process("<select id=\"z\">select x.order_no, sum(x.qty) qty from tb_order x"
+                + "<isNotEmpty prepend=\"WHERE\" property=\"d\">x.order_dt = #d#</isNotEmpty> group by x.order_no</select>", null, null);
+        SqlMateEngine.Report oc3 = SqlMateEngine.process("select a, b from emp where (a = 1", null, null);
+        check("\uACE0\uB97C \uC218 \uC788\uB294 \uCD94\uC801 \uCEEC\uB7FC", oc1.outputColumns.equals(Arrays.asList("ITEM_NO", "AMT", "NM"))
+                && oc2.outputColumns.equals(Arrays.asList("ORDER_NO", "QTY")) && oc3.outputColumns.isEmpty());
+        // 테이블 별칭 클릭 이동: 블록마다 따로, 상관 서브쿼리는 바깥, UNION 뒤는 새 범위, 인라인 뷰·스키마.테이블
+        String al = "SELECT A.ORDER_NO, (SELECT MAX(A.QTY) FROM TB_ORDER_ITEM A WHERE A.ORDER_NO = X.ORDER_NO) MQ, V.CNT\n"
+                + "FROM TB_ORDER X JOIN (SELECT A.CUST_NO, COUNT(*) CNT FROM TB_ORDER A GROUP BY A.CUST_NO) V ON V.CUST_NO = X.CUST_NO\n"
+                + ", MYAPP.TB_CUST A\nUNION ALL\nSELECT A.ORDER_NO FROM TB_ORDER_HIST A";
+        StringBuilder alr = new StringBuilder();
+        for (SqlMateEngine.AliasLinks.Link l : SqlMateEngine.AliasLinks.find(al)) {
+            alr.append(al.substring(l.refStart, l.refEnd)).append('>').append(l.table).append(' ');
+        }
+        check("\uBCC4\uCE6D \uC774\uB3D9 \uC5F0\uACB0", alr.toString().equals("A>MYAPP.TB_CUST A>TB_ORDER_ITEM A>TB_ORDER_ITEM X>TB_ORDER "
+                + "V>(\uc778\ub77c\uc778 \ubdf0) A>TB_ORDER A>TB_ORDER V>(\uc778\ub77c\uc778 \ubdf0) X>TB_ORDER A>TB_ORDER_HIST "));
         // iBatis: isEmpty/isNotEmpty 가 나란히 있으면 축약 쿼리에는 값이 있는 쪽만 들어간다 (둘 다 넣으면 "#minStk# 0")
         rep = SqlMateEngine.process("<select id=\"y\">select v.amt, v.nm from tb_v v where v.amt &gt; "
                 + "<isNotEmpty property=\"m\">#m#</isNotEmpty><isEmpty property=\"m\">0</isEmpty></select>",
