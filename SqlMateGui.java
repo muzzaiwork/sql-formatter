@@ -80,7 +80,11 @@ public class SqlMateGui extends JFrame {
     /** 절 키워드(SELECT/FROM/WHERE/JOIN) 왼쪽 정렬. 끄면 키워드 끝을 맞추는 오른쪽 정렬 */
     private final javax.swing.JCheckBox leftCk = new javax.swing.JCheckBox("\ud0a4\uc6cc\ub4dc \uc67c\ucabd \uc815\ub82c", true);
     /** 항목 앞뒤 주석을 그 항목 위 줄로 올리기 */
-    private final javax.swing.JCheckBox hoistCk = new javax.swing.JCheckBox("\uc8fc\uc11d\uc740 \ud56d\ubaa9 \uc704 \uc904\ub85c", true);
+    private final javax.swing.JCheckBox hoistCk = new javax.swing.JCheckBox("\ud56d\ubaa9 \uc704 \uc904\ub85c", true);
+    /** 원래 쿼리의 주석을 남기기 (끄면 지우고 정렬, 힌트·XML 주석은 남김) */
+    private final javax.swing.JCheckBox keepCommentsCk = new javax.swing.JCheckBox("\uAE30\uC874 \uC8FC\uC11D \uC720\uC9C0", true);
+    /** 명세 설명 주석 달기 */
+    private final javax.swing.JCheckBox specCommentsCk = new javax.swing.JCheckBox("\uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30", true);
     private final javax.swing.JCheckBox compactCk = new javax.swing.JCheckBox("\uae34 \uc2dd \uc77d\uae30 \uc27d\uac8c", true);
     private final javax.swing.JCheckBox schemaCk = new javax.swing.JCheckBox("\uD14C\uC774\uBE14\uBA85\uC5D0 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30(\uBA85\uC138 \uAE30\uC900)", true);
     private final javax.swing.JTree skeletonTree = new javax.swing.JTree(new javax.swing.tree.DefaultMutableTreeNode(""));
@@ -452,10 +456,27 @@ public class SqlMateGui extends JFrame {
         leftCk.setToolTipText("SELECT/FROM/WHERE/JOIN \uc744 \uc67c\ucabd \ub05d\uc5d0 \ub9de\ucda5\ub2c8\ub2e4. \ub044\uba74 \ud0a4\uc6cc\ub4dc \ub05d\uc744 \ub9de\ucd94\ub294 \uc624\ub978\ucabd \uc815\ub82c(  FROM /  WHERE)\ub85c \ubc14\uafc9\ub2c8\ub2e4.");
         row2.add(leftCk);
         hoistCk.setToolTipText("SELECT \ud56d\ubaa9\u00b7\uc870\uac74\u00b7FROM \ud56d\ubaa9 \uc55e\ub4a4\uc5d0 \ubd99\uc740 \uc8fc\uc11d\uc744 \uadf8 \ud56d\ubaa9 \ubc14\ub85c \uc704 \uc904\ub85c \uc62e\uae41\ub2c8\ub2e4(\ub0b4\uc6a9\uc740 \uadf8\ub300\ub85c). \uba85\uc138 \uc124\uba85\uc740 \ud56d\ubaa9 \uc624\ub978\ucabd\uc5d0 \ubd99\uc2b5\ub2c8\ub2e4.");
-        row2.add(hoistCk);
         compactCk.setToolTipText("\uc9e7\uc740 \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac((SELECT A FROM T))\ub294 \ud55c \uc904\ub85c \ub450\uace0, \uae38\uc5b4\uc9c4 CASE \ub294 THEN \uc744 WHEN \uc544\ub798 \uc904\ub85c, \ud55c \uc904\ub85c \ub108\ubb34 \uae34 WHEN \uc870\uac74\uc740 AND/OR \ub9c8\ub2e4 \uc904\uc744 \ubc14\uafc9\ub2c8\ub2e4.");
         row2.add(compactCk);
         p.add(row2);
+
+        // 셋째 줄: 주석 옵션 (기존 주석 유지 · 명세 설명 달기 · 항목 위 줄로)
+        JPanel row3 = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        row3.add(new JLabel("\uC8FC\uC11D:"));
+        keepCommentsCk.setToolTipText("\uB044\uBA74 \uC6D0\uB798 \uCFFC\uB9AC\uC758 -- \u00B7 /* */ \uC8FC\uC11D\uC744 \uC9C0\uC6B0\uACE0 \uC815\uB82C\uD569\uB2C8\uB2E4. "
+                + "\uD78C\uD2B8(/*+ */)\uC640 iBatis XML \uC8FC\uC11D(<!-- -->)\uC740 \uB0A8\uAE41\uB2C8\uB2E4. "
+                + "\uBA85\uC138 \uC124\uBA85 \uB2EC\uAE30\uC640 \uD568\uAED8 \uC4F0\uBA74 \uC608\uC804 \uC124\uBA85\uC744 \uC9C0\uC6B0\uACE0 \uC9C0\uAE08 \uBA85\uC138\uB85C \uC0C8\uB85C \uB2EC\uC544\uC694.");
+        specCommentsCk.setToolTipText("\uBA85\uC138\uC758 \uC124\uBA85\uC744 \uC8FC\uC11D\uC73C\uB85C \uB2F5\uB2C8\uB2E4: \uCEEC\uB7FC -- \uC124\uBA85, \uD14C\uC774\uBE14 -- [\uD14C\uC774\uBE14] \uC124\uBA85, ON \uC870\uAC74 -- \uC870\uC778: \uC124\uBA85, \uB9E8 \uC704 \uBCC4\uCE6D\uD45C. "
+                + "\uB044\uC5B4\uB3C4 \uBA85\uC138\uB294 \uC2A4\uD0A4\uB9C8 \uBD99\uC774\uAE30\u00B7\uC5C6\uB294 \uD14C\uC774\uBE14 \uACBD\uACE0\u00B7\uCEEC\uB7FC \uCD94\uC801\uC5D0 \uC4F0\uC785\uB2C8\uB2E4.");
+        keepCommentsCk.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                hoistCk.setEnabled(keepCommentsCk.isSelected()); // 옮길 주석이 없으면 흐리게
+            }
+        });
+        row3.add(keepCommentsCk);
+        row3.add(specCommentsCk);
+        row3.add(hoistCk);
+        p.add(row3);
         return p;
     }
 
@@ -1117,6 +1138,8 @@ public class SqlMateGui extends JFrame {
             }
             SqlFormatter.defaultLeftKeywords = leftCk.isSelected();
             SqlFormatter.defaultHoistComments = hoistCk.isSelected();
+            SqlFormatter.defaultSpecComments = specCommentsCk.isSelected();
+            SqlMateEngine.defaultKeepComments = keepCommentsCk.isSelected();
             SqlFormatter.defaultCompactExpr = compactCk.isSelected();
             SqlMateEngine.Report rep = SqlMateEngine.process(sql, spec, traces, schemaCk.isSelected());
             output.getHighlighter().removeAllHighlights();

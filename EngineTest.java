@@ -290,6 +290,33 @@ public class EngineTest {
                 && SqlMateGui.doneStatus(true, raw).contains("원문 그대로 둔 구간 " + raw + "곳")
                 && SqlMateGui.doneStatus(true, 0).contains("동일성 검증 통과"));
 
+        // 주석 옵션: 기존 주석 유지 끔 → 원래 주석을 지우고(힌트·문자열·XML 주석은 남김) 지금 명세로 설명을 새로 단다
+        TableSpec optSpec = TableSpec.fromString("TB_ORDER,,주문(새)\nTB_ORDER,ORDER_NO,주문번호\nTB_CUST,,고객\nTB_CUST,CUST_NM,고객명\nTB_CUST,CUST_NO,고객번호\n");
+        String cq = "-- 테이블: O=주문(옛)\nSELECT /*+ INDEX(O IX_1) */ O.ORDER_NO -- 옛 설명\n     , C.CUST_NM /* 이름 */\n"
+                + "  FROM TB_ORDER O -- [테이블] 주문(옛)\n  JOIN TB_CUST C ON C.CUST_NO = O.CUST_NO\n WHERE O.MEMO = 'a -- b /* c */'";
+        try {
+            SqlMateEngine.defaultKeepComments = false;
+            rep = SqlMateEngine.process(cq, optSpec, null, false);
+            check("기존 주석 지우고 명세 설명 새로", rep.verified && !rep.formatted.contains("옛") && rep.formatted.contains("/*+ INDEX(O IX_1) */")
+                    && rep.formatted.contains("'a -- b /* c */'") && rep.formatted.startsWith("-- 테이블: O=주문(새), C=고객\n")
+                    && rep.formatted.contains("-- [테이블] 주문(새)") && rep.log.contains("원래 주석 4개를 지웠습니다"));
+            rep = SqlMateEngine.process("<select id=\"q\"><!-- 옛 쿼리 --> select o.order_no -- 번호\n from tb_order o</select>", optSpec, null, false);
+            check("iBatis 기존 주석 지움·XML 주석 남김", rep.verified && rep.formatted.contains("<!-- 옛 쿼리 -->") && !rep.formatted.contains("-- 번호")
+                    && rep.formatted.contains("-- 주문번호"));
+            // 오류가 있으면 원문 그대로 원문 위치로 알린다 (지운 글 기준 위치가 아니라)
+            rep = SqlMateEngine.process("select a.x -- c\n from (select 1 x from dual a", null, null, false);
+            check("주석 지움 + 오류는 원문 위치", rep.hasErrors && rep.formatted.contains("-- c") && rep.issues.get(0).line == 2);
+            // 명세 설명 달기 끔 → 설명·별칭표 없음, 기존 주석은 유지
+            SqlMateEngine.defaultKeepComments = true;
+            SqlFormatter.defaultSpecComments = false;
+            rep = SqlMateEngine.process(cq, optSpec, null, false);
+            check("명세 설명 달기 끔", rep.verified && !rep.formatted.contains("-- 주문번호") && !rep.formatted.contains("-- [테이블] 고객")
+                    && !rep.formatted.contains("조인:") && rep.formatted.contains("-- 옛 설명") && !rep.formatted.contains("주문(새)"));
+        } finally {
+            SqlMateEngine.defaultKeepComments = true;
+            SqlFormatter.defaultSpecComments = true;
+        }
+
         System.out.println("EngineTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

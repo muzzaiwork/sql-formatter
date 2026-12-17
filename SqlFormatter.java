@@ -42,6 +42,8 @@ public class SqlFormatter {
         public boolean abbreviateInlineViews;  // 컬럼 추적 발췌용: FROM 의 인라인 뷰를 (...) 로 줄임
         /** 절 키워드 왼쪽 정렬: SELECT/FROM/WHERE/JOIN 을 왼쪽 끝에 두고 내용은 같은 열(b+7)에서 시작 */
         public boolean leftKeywords = defaultLeftKeywords;
+        /** 명세 설명 주석(-- 설명, -- [테이블] 설명, -- 조인: 설명, 별칭표)을 단다. 끄면 명세는 스키마·경고·추적에만 쓴다 */
+        public boolean specComments = defaultSpecComments;
         /** 항목 앞뒤 주석(쉼표 뒤 블록 주석, 항목 끝 줄 주석 등)을 그 항목 위 줄로 올린다 */
         public boolean hoistComments = defaultHoistComments;
         /** 긴 식 읽기 쉽게: 짧은 스칼라 서브쿼리는 한 줄로, 길어진 CASE 는 THEN 을 WHEN 아래 줄로 */
@@ -53,6 +55,8 @@ public class SqlFormatter {
     /** 새 Options 의 compactExpr 기본값 (GUI 체크박스가 바꾼다) */
     public static volatile boolean defaultCompactExpr = false;
 
+    /** 새 Options 의 specComments 기본값 (GUI 체크박스가 바꾼다) */
+    public static volatile boolean defaultSpecComments = true;
     /** 새 Options 의 hoistComments 기본값 (GUI 체크박스가 바꾼다) */
     public static volatile boolean defaultHoistComments = false;
 
@@ -1380,6 +1384,9 @@ public class SqlFormatter {
     private int annoUnitSeq;
 
     private void ann(Out o, String desc) {
+        if (!opt.specComments) {
+            return;
+        }
         if (desc != null && Boolean.TRUE.equals(XML_ESCAPE_ANNO.get())) {
             // iBatis XML 안에 넣는 설명: & < > 를 엔티티로 (그대로 두면 XML 이 깨져 정렬 전체가 취소된다)
             desc = desc.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
@@ -2497,7 +2504,7 @@ public class SqlFormatter {
             return;
         }
         String d = opt.spec.tableDesc(table);
-        if (d == null || d.isEmpty()) {
+        if (d == null || d.isEmpty() || !opt.specComments) {
             return;
         }
         ann(o, TABLE_TAG + d);

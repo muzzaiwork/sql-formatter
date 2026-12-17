@@ -190,7 +190,73 @@ public class SqlMateEngine {
      * (WITH 이름, 이미 스키마가 붙은 이름, 함수 인자 안의 FROM 은 건드리지 않는다)
      * 원본에 오류가 있거나, 붙인 결과가 해석·검증에 실패하면 원본 그대로 정렬한다.
      */
+    /** false 면 원래 쿼리의 주석(줄 주석, 블록 주석)을 지우고 정렬한다 (힌트와 iBatis XML 주석은 남긴다). GUI 체크박스가 바꾼다 */
+    public static volatile boolean defaultKeepComments = true;
+
     public static Report process(String input, TableSpec spec, List<String> traceColumns, boolean addSchema) {
+        if (defaultKeepComments) {
+            return processSchema(input, spec, traceColumns, addSchema);
+        }
+        // 오류 위치(Line, Column)는 원문 기준이어야 하므로 먼저 원문으로 돌려 오류가 없을 때만 주석을 지운다
+        Report base = processSchema(input, spec, traceColumns, addSchema);
+        if (base.hasErrors) {
+            return base;
+        }
+        int[] removed = new int[1];
+        String stripped = stripComments(input, base.ibatis, removed);
+        if (removed[0] == 0) {
+            return base;
+        }
+        Report r = processSchema(stripped, spec, traceColumns, addSchema);
+        String note;
+        if (r.hasErrors || !r.verified) {
+            r = base;
+            note = "- [\uACBD\uACE0] \uC8FC\uC11D\uC744 \uC9C0\uC6B0\uBA74 \uD574\uC11D\u00B7\uAC80\uC99D\uC5D0 \uC2E4\uD328\uD574 \uC8FC\uC11D\uC744 \uB0A8\uACA8 \uC815\uB82C\uD588\uC2B5\uB2C8\uB2E4.\n";
+        } else {
+            // "원래 주석 n개를 지웠습니다(힌트·XML 주석은 남김)."
+            note = "\uC6D0\uB798 \uC8FC\uC11D " + removed[0] + "\uAC1C\uB97C \uC9C0\uC6E0\uC2B5\uB2C8\uB2E4(\uD78C\uD2B8\u00B7XML \uC8FC\uC11D\uC740 \uB0A8\uAE40).\n";
+            // 경고 위치는 사용자가 넣은 원문 기준 목록으로
+            if (!r.issueLog.isEmpty()) {
+                r.log = r.log.replace(r.issueLog, base.issueLog);
+                r.text = r.text.replace(r.issueLog, base.issueLog);
+            }
+            r.issues.clear();
+            r.issues.addAll(base.issues);
+            r.issueLog = base.issueLog;
+        }
+        r.log = insertAfterFirstLine(r.log, note);
+        r.text = insertAfterFirstLine(r.text, note);
+        return r;
+    }
+
+    /**
+     * 원문에서 SQL 주석(줄 주석, 블록 주석)을 뺀 글을 돌려준다. 힌트·iBatis 자리 표식·XML 주석은 남긴다.
+     * iBatis 는 XML 태그·XML 주석·CDATA 표시를 가린 글에서 주석 위치를 찾는다(태그 속성 안 글자는 건드리지 않는다).
+     * removed[0] 에 지운 개수.
+     */
+    static String stripComments(String input, boolean ibatis, int[] removed) {
+        String scan = ibatis ? maskXml(input) : input;
+        List<SqlTokenizer.Token> toks = new SqlTokenizer(scan).run();
+        StringBuilder sb = new StringBuilder();
+        int at = 0;
+        for (SqlTokenizer.Token t : toks) {
+            if ((t.type != SqlTokenizer.Type.LINE_COMMENT && t.type != SqlTokenizer.Type.BLOCK_COMMENT)
+                    || t.start < at || t.end > input.length() || t.text.startsWith("/*~")) {
+                continue;
+            }
+            sb.append(input, at, t.start);
+            // 앞뒤 낱말이 붙지 않게 블록 주석 자리는 공백 하나로 (줄 주석 뒤 줄바꿈은 원문에 남아 있다)
+            if (t.type == SqlTokenizer.Type.BLOCK_COMMENT) {
+                sb.append(' ');
+            }
+            at = t.end;
+            removed[0]++;
+        }
+        sb.append(input.substring(at));
+        return sb.toString();
+    }
+
+    private static Report processSchema(String input, TableSpec spec, List<String> traceColumns, boolean addSchema) {
         Report base = processCore(input, spec, traceColumns);
         if (!addSchema || spec == null || !spec.hasSchemas() || base.hasErrors) {
             return base;
