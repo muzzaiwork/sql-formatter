@@ -3,6 +3,8 @@
 쿼리를 붙여넣고 **Ctrl+Enter** 를 누르면 정렬된 쿼리가 나옵니다. JDK 1.8 표준 API 만 쓰므로 폐쇄망에서도 `javac` 로 바로 빌드해 쓸 수 있습니다.
 
 > 인쇄·메일 공유용 PDF: [README.pdf](README.pdf) (이 문서와 같은 내용)
+>
+> 처음 쓰는 사람용 짧은 사용법(그림 포함): [SqlMate_사용법.pdf](docs/manual/SqlMate_사용법.pdf) · [워드](docs/manual/SqlMate_사용법.docx)
 
 - **정렬**: Oracle SQL 과 iBatis XML(동적 태그 포함)을 사내 컨벤션 모양(콤마 앞, 절 키워드 오른쪽 정렬, 연산자·별칭 열 맞춤)으로 정리합니다.
 - **오류 위치**: 괄호·쉼표·절 순서·태그 짝 오류 등을 `Line, Column: 원인` 으로 알려 주고, 입력 칸에 빨간 표시를 합니다.
