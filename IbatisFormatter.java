@@ -1608,6 +1608,7 @@ public class IbatisFormatter {
         return restored == null || !twins ? restored : placeTwins(restored, em, local);
     }
 
+    private static final Pattern TRAIL_TAG_MARKS = Pattern.compile("(/\\*~[TDC]\\d+[<>{}\\[\\]]\\*/)+$");
     private static final Pattern CDATA_CLOSE_MARK = Pattern.compile("\\s*/\\*~C\\d+\\]\\*/");
     private static final Pattern LEAD_CDATA_CLOSE = Pattern.compile("^(\\s*)(/\\*~C\\d+\\]\\*/)");
 
@@ -1624,12 +1625,15 @@ public class IbatisFormatter {
         // 줄 맨 앞의 닫는 표식: 앞 줄이 설명 주석으로 끝나면 주석 앞으로 옮긴다
         // (restoreTags 는 줄 맨 앞 닫는 표식을 앞 줄 끝에 붙이므로, 그대로 두면 설명 뒤에 붙는다)
         for (int i = 1; i < lines.length; i++) {
+            if (lines[i] == null) {
+                continue;
+            }
             java.util.regex.Matcher m = LEAD_CDATA_CLOSE.matcher(lines[i]);
             if (!m.find()) {
                 continue;
             }
             int j = i - 1;
-            while (j > 0 && lines[j].trim().isEmpty()) {
+            while (j > 0 && (lines[j] == null || lines[j].trim().isEmpty())) {
                 j--;
             }
             String prev = trimEnd(lines[j]);
@@ -1638,12 +1642,20 @@ public class IbatisFormatter {
                     String head = trimEnd(prev.substring(0, prev.length() - a.length()));
                     lines[j] = head + " " + m.group(2) + "  " + a;
                     lines[i] = m.group(1) + lines[i].substring(m.end());
+                    // 다시 정렬한 경우: CDATA 뒤에 원래 있던 같은 설명이 남은 줄이면 그 줄을 뺀다
+                    // (같은 글자의 주석이 한 번만 남아 원문 주석 수와 같다. 빼지 않으면 정렬할 때마다 한 줄씩 는다)
+                    if (lines[i].trim().equals(a)) {
+                        lines[i] = null;
+                    }
                     break;
                 }
             }
         }
         for (int i = 0; i < lines.length; i++) {
             String ln = lines[i];
+            if (ln == null) {
+                continue;
+            }
             for (String a : added) {
                 int at = ln.lastIndexOf("  " + a);
                 if (at < 0) {
@@ -1661,12 +1673,27 @@ public class IbatisFormatter {
                     continue;
                 }
                 lines[i] = trimEnd(ln.substring(0, at)) + " " + marks + "  " + a + tail.substring(p);
+                // 다시 정렬한 경우: CDATA 뒤에 원래 있던 같은 설명이 다음 줄로 밀려 있으면 그 줄을 뺀다
+                // (같은 글자의 주석이 한 번만 남아 원문 주석 수와 같다. 빼지 않으면 정렬할 때마다 한 줄씩 는다)
+                if (i + 1 < lines.length && lines[i + 1] != null) {
+                    // 뒤에 태그 표식(/*~T4>*/ 등)이 붙어 있을 수 있다: 표식은 처음 정렬 때처럼 설명 뒤로 옮긴다
+                    String next = lines[i + 1].trim();
+                    java.util.regex.Matcher tm = TRAIL_TAG_MARKS.matcher(next);
+                    String nm = tm.find() ? tm.group() : "";
+                    if (next.substring(0, next.length() - nm.length()).trim().equals(a)) {
+                        lines[i] = lines[i] + nm.trim();
+                        lines[i + 1] = null;
+                    }
+                }
                 break;
             }
         }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < lines.length; i++) {
-            if (i > 0) {
+            if (lines[i] == null) {
+                continue;
+            }
+            if (sb.length() > 0 || i > 0) {
                 sb.append('\n');
             }
             sb.append(lines[i]);

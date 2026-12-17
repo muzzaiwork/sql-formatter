@@ -266,6 +266,8 @@ public class SqlFormatter {
     static final int ANNO_ALIGN_MAX = 100;
     /** 설명 표식 안에서 맞춤 단위 번호와 설명을 가르는 글자 */
     static final char ANNO_SEP = '\u0002';
+    /** 설명 표식 안에서 '원문 줄 끝 주석'(설명이 아니라 그대로 쓸 주석 글자)을 알리는 글자 */
+    static final char ORIG_MARK = '\u0003';
     /** 줄 끝의 iBatis 태그 표식들 (IbatisFormatter 가 넣는 주석 모양 표식) */
     static final java.util.regex.Pattern TRAIL_MARKS = java.util.regex.Pattern.compile("(\\s*/\\*~[TDC]\\d+[<>{}\\[\\]]\\*/)+\\s*$");
 
@@ -529,6 +531,23 @@ public class SqlFormatter {
         }
 
         /** 설명 표식의 맞춤 단위 번호 */
+        /** 줄에 닫는 괄호가 여는 괄호보다 많은가 (작은따옴표 문자열 안은 세지 않는다) */
+        static boolean closesParen(String code) {
+            int depth = 0;
+            boolean q = false;
+            for (int i = 0; i < code.length(); i++) {
+                char ch = code.charAt(i);
+                if (ch == '\'') {
+                    q = !q;
+                } else if (!q && ch == '(') {
+                    depth++;
+                } else if (!q && ch == ')') {
+                    depth--;
+                }
+            }
+            return depth < 0;
+        }
+
         static String unitOf(String line, int m) {
             int sep = line.indexOf(ANNO_SEP, m);
             return sep < 0 ? "" : line.substring(m + 1, sep);
@@ -553,7 +572,10 @@ public class SqlFormatter {
                 }
                 int w = visualLen(TRAIL_MARKS.matcher(lines[k].substring(0, m)).replaceFirst(""))
                         + (k == 0 ? startCol : 0);
-                if (w <= ANNO_ALIGN_MAX) {
+                // 여러 줄 괄호(서브쿼리)를 닫는 줄은 열 기준을 정하지 않는다 (그 줄 때문에 위 짧은 줄들이 멀리 밀리지 않게)
+                // 문장 끝 ; 줄도 마찬가지 (; 뒤 설명은 문장 단위로 묶이므로)
+                String code = lines[k].substring(0, m).trim();
+                if (w <= ANNO_ALIGN_MAX && !closesParen(code) && !code.endsWith(";")) {
                     String u = unitOf(lines[k], m);
                     Integer cur = unitMax.get(u);
                     unitMax.put(u, cur == null ? w : Math.max(cur, w));
@@ -567,6 +589,31 @@ public class SqlFormatter {
                 }
                 int sep = lines[k].indexOf(ANNO_SEP, m);
                 String desc = sep < 0 ? lines[k].substring(m + 1) : lines[k].substring(sep + 1);
+                boolean orig = desc.length() > 0 && desc.charAt(0) == ORIG_MARK;
+                if (orig) {
+                    // 원문 줄 끝 주석: 글자는 그대로, 앞 공백만 같은 단위 열에 맞춘다
+                    String head = lines[k].substring(0, m);
+                    String ctext = desc.substring(1);
+                    java.util.regex.Matcher om = TRAIL_MARKS.matcher(head);
+                    if (om.find() && om.start() > 0) {
+                        lines[k] = head + " " + ctext; // iBatis 표식이 앞에 있으면 순서를 바꾸지 않고 한 칸만
+                        continue;
+                    }
+                    StringBuilder b = new StringBuilder(head);
+                    int vm = visualLen(head) + (k == 0 ? startCol : 0);
+                    if (head.trim().isEmpty()) {
+                        lines[k] = head + ctext;
+                        continue;
+                    }
+                    Integer um = unitMax.get(unitOf(lines[k], m));
+                    int target = vm <= ANNO_ALIGN_MAX && um != null ? um : vm;
+                    for (int pad = vm; pad < target; pad++) {
+                        b.append(' ');
+                    }
+                    b.append("  ").append(ctext);
+                    lines[k] = b.toString();
+                    continue;
+                }
                 // 바로 윗줄이 같은 설명 주석(원문에 적어 둔 것을 위로 올린 줄)이면 또 붙이지 않는다
                 if (k > 0 && lines[k - 1].trim().equals("-- " + desc)) {
                     lines[k] = lines[k].substring(0, m);
@@ -644,17 +691,37 @@ public class SqlFormatter {
             o.sp();
         }
         o.tok(t.display());
-        writeTrailing(o, t.trailingComments);
+        if (o.pendingAnno != null && !o.needNl) {
+            // 설명은 줄 끝(이 줄 마지막 토큰 뒤)에 붙으므로 마지막 토큰을 쓸 때의 단위로 맞춘다.
+            // 다시 정렬하면 그 설명은 마지막 토큰 뒤 주석이 되어 그때 단위로 맞춰지므로, 처음부터 같게 한다.
+            // (예: 서브쿼리 마지막 조건의 설명이 닫는 괄호 뒤 바깥 줄에 붙는 경우, 문장 끝 ; 뒤)
+            o.pendingUnit = annoUnit;
+        }
+        writeTrailing(o, t.trailingComments, t.type != SqlTokenizer.Type.LPAREN);
     }
 
     /** 토큰 뒤에 붙은 주석 (줄 주석이면 다음 출력은 새 줄에서) */
     private void writeTrailing(Out o, List<SqlTokenizer.Token> cs) {
+        writeTrailing(o, cs, true);
+    }
+
+    /** align 이 false 면(여는 괄호 바로 뒤 주석) 줄 끝 주석도 열을 맞추지 않고 바로 옆에 둔다 */
+    private void writeTrailing(Out o, List<SqlTokenizer.Token> cs, boolean align) {
         if (cs == null) {
             return;
         }
         for (SqlTokenizer.Token c : cs) {
             if (isMarker(c.text)) {
                 o.mark(c.text);
+                continue;
+            }
+            if (c.type == SqlTokenizer.Type.LINE_COMMENT && !singleLine && align) {
+                // 줄 끝 -- 주석은 명세 설명과 같은 규칙으로 열을 맞춘다 (다시 정렬해도 같은 모양이 되게)
+                o.trim();
+                o.raw(String.valueOf(ANNO_MARK) + annoUnit + ANNO_SEP + ORIG_MARK + c.text);
+                o.protect = o.sb.length();
+                o.lineHasComment = true;
+                o.needNl = true;
                 continue;
             }
             o.sp();
@@ -1154,6 +1221,7 @@ public class SqlFormatter {
     private void renderBlock(Out o, SqlParser.SelectBlock blk, int b) {
         scopes.push(scopeOf(blk));
         blockIds.push(++blockSeq);
+        int saveUnit = annoUnit; // 하위 쿼리를 그린 뒤 바깥 절의 설명 맞춤 단위로 되돌린다
         String saveTag = condTag;
         condTag = null; // ON 안 서브쿼리의 WHERE 는 조인 조건이 아니다
         if (blk.selectTok != null) {
@@ -1161,6 +1229,8 @@ public class SqlFormatter {
         }
         renderClauses(o, blk, b, blk.selectTok != null);
         condTag = saveTag;
+        annoUnit = saveUnit;
+
         blockIds.pop();
         scopes.pop();
     }
@@ -1389,6 +1459,11 @@ public class SqlFormatter {
         // 항목 안쪽에 주석이 있으면 끝 토큰 뒤 주석은 그 자리에 둔다
         // (위로 올리면 안쪽 주석보다 앞에 와서 주석 순서가 바뀐다)
         boolean keepTail = first != null && last != null && last != first && commentBetween(first.start, last.start);
+        // 끝 토큰 뒤 줄 주석이 명세 설명과 글자가 같으면(앞서 정렬하며 붙인 설명) 위로 올리지 않고 줄 끝에 둔다.
+        // 올리면 다시 정렬할 때마다 설명이 위로 올라가고 새 설명이 또 붙어 늘어난다.
+        if (last != null && isSpecComments(last.trailingComments)) {
+            keepTail = true;
+        }
         java.util.Set<Object> seen = new java.util.HashSet<Object>();
         for (int k = 0; k < owners.length; k++) {
             SqlTokenizer.Token t = owners[k];
@@ -1408,6 +1483,36 @@ public class SqlFormatter {
             }
         }
         return out;
+    }
+
+    /** 명세 설명으로 붙는 주석 글자들 ("-- 설명", "-- [테이블] 설명", "-- 조인: 설명"), 처음 쓸 때 만든다 */
+    private Set<String> specTexts;
+
+    private boolean isSpecComments(List<SqlTokenizer.Token> l) {
+        if (opt.spec == null || l == null || l.isEmpty()) {
+            return false;
+        }
+        if (specTexts == null) {
+            specTexts = new HashSet<String>();
+            for (String[] row : opt.spec.toRows()) {
+                String d = row[2] == null ? "" : row[2].replace('\n', ' ').replace('\r', ' ');
+                if (d.isEmpty()) {
+                    continue;
+                }
+                String x = d.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+                for (String v : new String[]{d, x}) {
+                    specTexts.add("-- " + v);
+                    specTexts.add("-- " + TABLE_TAG + v);
+                    specTexts.add("-- " + JOIN_TAG + v);
+                }
+            }
+        }
+        for (SqlTokenizer.Token c : l) {
+            if (c.type != SqlTokenizer.Type.LINE_COMMENT || !specTexts.contains(c.text.trim())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** hoistItem 으로 뗀 주석을 토큰에 되돌린다 (같은 AST 를 다시 그릴 수 있게) */

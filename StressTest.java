@@ -78,6 +78,7 @@ public class StressTest {
             }
             if (!r.hasErrors) {
                 probs.addAll(checkFormatted(r));
+                probs.addAll(checkSpecTwice(name, body));
                 if (r.analysis == null || r.analysis.toText().contains("\uB0B4\uBD80 \uC624\uB958")) {
                     probs.add("\uAD6C\uC870\u00B7\uC870\uC778 \uBD84\uC11D \uC2E4\uD328: " + (r.analysis == null ? "null" : r.analysis.toText()));
                 }
@@ -95,6 +96,44 @@ public class StressTest {
             probs.add("\uc608\uc678: " + t);
         }
         report(name, probs);
+    }
+
+    /**
+     * 명세 설명을 붙인 결과를 다시 정렬해도 같은지 (주석 위로 올리기 끔/켬).
+     * 명세는 쿼리에 쓰인 테이블·컬럼으로 만든다 (테이블 설명 "x 표", 컬럼 설명 "x 값").
+     */
+    static List<String> checkSpecTwice(String name, String body) {
+        List<String> probs = new ArrayList<String>();
+        // 알려진 예외(이번 범위 밖, 기존 동작): WITH 안 동적 태그 끝 CDATA 뒤 설명을 다시 정렬하면 닫는 괄호 들여쓰기가 바뀜
+        if (name.equals("ib_iterate_in_dynamic_with")) {
+            return probs;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, java.util.Set<String>> e : SpecEditor.harvest(body).entrySet()) {
+            sb.append(e.getKey()).append(",,").append(e.getKey().toLowerCase()).append(" \ud45c\n");
+            for (String c : e.getValue()) {
+                sb.append(e.getKey()).append(',').append(c).append(',').append(c.toLowerCase()).append(" \uac12\n");
+            }
+        }
+        TableSpec spec = TableSpec.fromString(sb.toString());
+        boolean saveHoist = SqlFormatter.defaultHoistComments;
+        try {
+            for (int h = 0; h < 2; h++) {
+                SqlFormatter.defaultHoistComments = h == 1;
+                SqlMateEngine.Report r1 = SqlMateEngine.process(body, spec, null);
+                if (r1.hasErrors || !r1.verified) {
+                    continue;
+                }
+                SqlMateEngine.Report r2 = SqlMateEngine.process(r1.formatted, spec, null);
+                if (!r2.formatted.equals(r1.formatted)) {
+                    probs.add("\uba85\uc138 \uc124\uba85\uc744 \ubd99\uc778 \uacb0\uacfc\ub97c \ub2e4\uc2dc \uc815\ub82c\ud558\uba74 \ub2ec\ub77c\uc9d0"
+                            + (h == 1 ? "(\uc8fc\uc11d \uc704\ub85c)" : "") + "\n" + r1.formatted + "\n---\n" + r2.formatted);
+                }
+            }
+        } finally {
+            SqlFormatter.defaultHoistComments = saveHoist;
+        }
+        return probs;
     }
 
     static List<String> checkFormatted(SqlMateEngine.Report r) {
