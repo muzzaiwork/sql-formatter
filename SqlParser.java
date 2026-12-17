@@ -2701,7 +2701,7 @@ public class SqlParser {
                 }
             }
             if (b.get(ClauseKind.GROUP_BY) == null && error0()) {
-                aggregate(b);
+                aggregate(b, sc);
             }
         }
 
@@ -2854,12 +2854,12 @@ public class SqlParser {
         }
 
         /** GROUP BY 없이 집계 함수와 일반 컬럼을 함께 쓰면 오류 (ORA-00937) */
-        void aggregate(SelectBlock b) {
+        void aggregate(SelectBlock b, Scope sc) {
             boolean[] agg = new boolean[1];
             SqlTokenizer.Token[] plain = new SqlTokenizer.Token[1];
             String[] aggName = new String[1];
             for (Item it : b.items) {
-                aggScan(it.expr, agg, plain, aggName);
+                aggScan(it.expr, agg, plain, aggName, sc);
             }
             if (agg[0] && plain[0] != null) {
                 error(plain[0], "GROUP BY 없이 집계 함수(" + aggName[0] + ")와 일반 컬럼 '" + chainText(plain[0])
@@ -2867,7 +2867,7 @@ public class SqlParser {
             }
         }
 
-        void aggScan(Expr e, boolean[] agg, SqlTokenizer.Token[] plain, String[] aggName) {
+        void aggScan(Expr e, boolean[] agg, SqlTokenizer.Token[] plain, String[] aggName, Scope sc) {
             if (e == null) {
                 return;
             }
@@ -2876,19 +2876,19 @@ public class SqlParser {
                 Node n = ps.get(i);
                 if (n instanceof CaseNode) {
                     CaseNode c = (CaseNode) n;
-                    aggScan(c.subject, agg, plain, aggName);
+                    aggScan(c.subject, agg, plain, aggName, sc);
                     for (When w : c.whens) {
-                        aggScan(w.cond, agg, plain, aggName);
-                        aggScan(w.result, agg, plain, aggName);
+                        aggScan(w.cond, agg, plain, aggName, sc);
+                        aggScan(w.result, agg, plain, aggName, sc);
                     }
-                    aggScan(c.elseExpr, agg, plain, aggName);
+                    aggScan(c.elseExpr, agg, plain, aggName, sc);
                     continue;
                 }
                 if (n instanceof GroupNode) {
                     GroupNode g = (GroupNode) n;
                     if (g.query == null) {
                         for (Expr a : g.args) {
-                            aggScan(a, agg, plain, aggName);
+                            aggScan(a, agg, plain, aggName, sc);
                         }
                     }
                     continue;
@@ -2919,7 +2919,7 @@ public class SqlParser {
                     } else if (!analytic) {
                         Expr call1 = new Expr();
                         call1.parts.add(ps.get(i + 1));
-                        aggScan(call1, agg, plain, aggName);
+                        aggScan(call1, agg, plain, aggName, sc);
                     }
                     i = j - 1;
                     continue;
@@ -2936,7 +2936,9 @@ public class SqlParser {
                     }
                     SqlTokenizer.Token lastName = ((TokNode) ps.get(k)).tok;
                     boolean func = k + 1 < ps.size() && ps.get(k + 1) instanceof GroupNode && ((GroupNode) ps.get(k + 1)).functionCall;
-                    if (!func && !PSEUDO.contains(lastName.upper())) {
+                    // 바깥 쿼리 별칭(A.COL)은 서브쿼리 안에서 상수라 GROUP BY 없이 집계와 함께 써도 된다
+                    boolean outerRef = k > i && !sc.opaque && !sc.names.containsKey(identName(t));
+                    if (!func && !outerRef && !PSEUDO.contains(lastName.upper())) {
                         plain[0] = t;
                     }
                 }

@@ -167,6 +167,12 @@ public class ParserTest {
         expectNoError("select count(*), max(a.dt), 1 from cust a");
         expectNoError("select a.id, count(*) over (partition by a.tp) c from cust a");
         expectNoError("select max(a.sal) keep (dense_rank last order by a.dt) from emp a");
+        // 스칼라 서브쿼리 안 바깥 별칭(R.SHIP_DT)은 상수라 GROUP BY 없이 집계와 함께 써도 된다
+        expectNoError("with tmp as (select cust_no from tb_ord_rqst where rqst_no = '1') "
+                + "select (select case when r.ship_dt is null then count(distinct seller_cd) else 0 end "
+                + "from tb_item_sale_tot where buyer_no = r.cust_no and seller_nm not in ('A', 'B') "
+                + "and sale_dt = to_char(sysdate, 'YYYYMMDD')) as t from tb_ord_rqst r where r.rqst_no = '1' and rownum = 1");
+        expectError("select (select x.d || count(*) from tb_item x where x.k = r.k) c from tb_ord r", 1, 16, "GROUP BY 없이 집계 함수(COUNT)");
         expectError("select a.id from cust a, ord a", 1, 30, "별칭 'A' 가 두 번");
         expectError("insert into cust (id, nm) select id from tmp", 1, 27, "INSERT 컬럼 수(2)와 SELECT 항목 수(1)");
         expectError("select distinct distinct a.id from cust a", 1, 17, "하나만 쓰세요");
