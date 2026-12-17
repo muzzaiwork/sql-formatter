@@ -123,7 +123,7 @@ WHERE  A.CUST_NO = C.CUST_NO
     WHERE OWNER = 'MYAPP'
     ORDER BY 1, 2 NULLS FIRST;
    ```
-   - 컬럼명이 빈 줄은 **테이블 설명**으로 들어갑니다(정렬 결과의 `FROM TB_ITEM -- 상품 기본` 주석).
+   - 컬럼명이 빈 줄은 **테이블 설명**으로 들어갑니다(정렬 결과의 `FROM TB_ITEM -- [테이블] 상품 기본` 주석).
    - 일부 테이블만 가져오려면 두 WHERE 모두에 `AND TABLE_NAME LIKE 'TB_ITEM%'` 를 붙이세요.
    - 내 계정 소유 테이블이면 `ALL_` 대신 `USER_TAB_COMMENTS` / `USER_COL_COMMENTS` 를 쓰고 `OWNER ||` 와 WHERE 를 빼면 됩니다(이때는 스키마 없이 들어갑니다).
    - 이 쿼리는 붙여넣기 창의 **[쿼리 복사]** 버튼으로도 복사할 수 있습니다.
@@ -133,17 +133,19 @@ WHERE  A.CUST_NO = C.CUST_NO
 적용 결과 (명세 등록 + **테이블명에 스키마 붙이기** 켬). 전체 예시와 화면은 **[명세 등록·적용 예시](docs/SPEC_EXAMPLES.md)** 에 있습니다.
 ```sql
 -- 명세 없이                     -- 명세 적용 후
+                                 -- 테이블: A=상품 기본, C=고객 기본
 SELECT A.ITEM_NO                 SELECT A.ITEM_NO  -- 상품번호
      , C.CUST_NM                      , C.CUST_NM  -- 고객명
-FROM   TB_ITEM A                 FROM   MYAPP.TB_ITEM A        -- 상품 기본
-JOIN   TB_CUST C                 JOIN   MYAPP.TB_CUST C        -- 고객 기본
-    ON C.CUST_NO = A.CUST_NO         ON C.CUST_NO = A.CUST_NO  -- 고객번호
+FROM   TB_ITEM A                 FROM   MYAPP.TB_ITEM A        -- [테이블] 상품 기본
+JOIN   TB_CUST C                 JOIN   MYAPP.TB_CUST C        -- [테이블] 고객 기본
+    ON C.CUST_NO = A.CUST_NO         ON C.CUST_NO = A.CUST_NO  -- 조인: 고객번호
 WHERE  A.SH_CD = :shCd           WHERE  A.SH_CD = :shCd  -- 매장코드
 ```
 
 ![명세 적용 후 화면](docs/images/10_spec_after.png)
 
 알아 둘 점
+- 테이블 설명은 `-- [테이블] 상품 기본`, ON 조건은 `-- 조인: 고객번호`, 나머지 컬럼은 `-- 상품번호` 로 모양이 다르고, 맨 위 별칭표(`-- 테이블: A=…`)로 별칭이 어느 테이블인지 보여 줍니다.
 - 설명은 컬럼이 하나인 항목·조건 왼쪽 컬럼에만 붙입니다. `A.STK - A.HOLD_AMT` 처럼 컬럼이 둘인 식과 명세에 없는 테이블·컬럼에는 붙이지 않고, 없는 것은 로그에 `[경고]` 로 알려 줍니다.
 - 엑셀·명세서에서 여러 줄을 복사해 붙여넣어도 됩니다. 탭·쉼표·공백 구분과 제목줄을 알아서 추측하고, 틀리면 미리보기에서 열만 바꾸면 됩니다.
 - **쿼리에서 가져오기** 는 입력 칸의 쿼리에 쓰인 테이블·컬럼을 설명이 빈 채로 미리 등록합니다. 설명 칸만 채우면 됩니다.

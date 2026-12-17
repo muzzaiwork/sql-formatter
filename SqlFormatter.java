@@ -124,7 +124,19 @@ public class SqlFormatter {
             if (i > 0 && !bareSep) {
                 o.blank(0);
             }
+            int pos = o.sb.length();
+            headerTabs = new ArrayList<String>();
             renderStatement(o, cur, 0);
+            List<String> hl = headerLines();
+            headerTabs = null;
+            if (!hl.isEmpty() && !startsWithHeader(o.sb.substring(pos), hl)) {
+                StringBuilder h = new StringBuilder();
+                for (String l : hl) {
+                    h.append(l).append('\n');
+                    o.annos.add(l);
+                }
+                o.insertAt(pos, h.toString());
+            }
         }
         String text = o.finish();
         String diff = verify(toks, text, o.annos);
@@ -202,16 +214,43 @@ public class SqlFormatter {
 
     /** iBatis 등에서 조각/문장 하나를 기준 열 base 에 맞춰 렌더링 (src 는 RAW 출력용 원문) */
     public String renderStatementText(SqlParser.Statement st, int base, String source, List<String> annosOut) {
+        return renderStatementText(st, base, source, annosOut, false);
+    }
+
+    /**
+     * header 가 true 면 명세 테이블 설명을 모은 별칭표("-- 테이블: O=주문, ...")를 문장 위 줄에 붙인다.
+     * (iBatis 문장 전체 정렬용. 태그 사이 조각 정렬에는 붙이지 않는다)
+     */
+    public String renderStatementText(SqlParser.Statement st, int base, String source, List<String> annosOut, boolean header) {
         String saveSrc = src;
         src = source;
         Out o = new Out(base);
+        headerTabs = header ? new ArrayList<String>() : null;
         renderStatement(o, st, base);
+        List<String> hl = headerLines();
+        headerTabs = null;
         src = saveSrc;
         String text = o.finish();
+        if (!hl.isEmpty() && !startsWithHeader(text, hl)) {
+            StringBuilder h = new StringBuilder();
+            for (String l : hl) {
+                h.append(l).append('\n').append(spaces(base));
+                o.annos.add(l);
+            }
+            text = h + text;
+        }
         if (annosOut != null) {
             annosOut.addAll(o.annos);
         }
         return text;
+    }
+
+    private static String spaces(int n) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            b.append(' ');
+        }
+        return b.toString();
     }
 
     /** 컬럼 추적 발췌용: SELECT 블록 하나를 렌더링 */
@@ -378,6 +417,17 @@ public class SqlFormatter {
         void alignTo(int c) {
             padTo(c);
             raw(" ");
+        }
+
+        /** pos 자리에 글자를 끼워 넣는다 (그 뒤 위치 기록도 함께 민다) */
+        void insertAt(int pos, String str) {
+            sb.insert(pos, str);
+            if (protect >= pos) {
+                protect += str.length();
+            }
+            if (markEnd >= pos) {
+                markEnd += str.length();
+            }
         }
 
         void trim() {
@@ -720,7 +770,7 @@ public class SqlFormatter {
         renderParts(o, st.target.parts, true);
         String table = tableOf(st.target);
         if (opt.spec != null && table != null) {
-            ann(o, opt.spec.tableDesc(table));
+            tableAnn(o, table, targetLabel(st.target));
         }
         if (st.insertColumns != null) {
             o.nl(b + 5);
@@ -778,7 +828,7 @@ public class SqlFormatter {
             renderParts(o, m.target.parts, true);
             String table = tableOf(m.target);
             if (opt.spec != null && table != null) {
-                ann(o, opt.spec.tableDesc(table));
+                tableAnn(o, table, targetLabel(m.target));
             }
             if (m.columns != null) {
                 renderGroup(o, m.columns, true);
@@ -867,7 +917,7 @@ public class SqlFormatter {
         renderParts(o, st.target.parts, true);
         String table = tableOf(st.target);
         if (opt.spec != null && table != null) {
-            ann(o, opt.spec.tableDesc(table));
+            tableAnn(o, table, targetLabel(st.target));
         }
         o.nl(b);
         writeToken(o, st.usingTok, false);
@@ -920,7 +970,7 @@ public class SqlFormatter {
                 scope.put(SqlParser.identName(lastT), table);
             }
             if (opt.spec != null) {
-                ann(o, opt.spec.tableDesc(table));
+                tableAnn(o, table, lastT.type == SqlTokenizer.Type.WORD ? SqlParser.identName(lastT) : null);
             }
         }
         scopes.push(scope);
@@ -1111,10 +1161,13 @@ public class SqlFormatter {
 
     private void renderBlock(Out o, SqlParser.SelectBlock blk, int b) {
         scopes.push(scopeOf(blk));
+        String saveTag = condTag;
+        condTag = null; // ON 안 서브쿼리의 WHERE 는 조인 조건이 아니다
         if (blk.selectTok != null) {
             renderSelectList(o, blk, b);
         }
         renderClauses(o, blk, b, blk.selectTok != null);
+        condTag = saveTag;
         scopes.pop();
     }
 
@@ -1618,13 +1671,16 @@ public class SqlFormatter {
             writeToken(o, fi.asTok, true);
             writeToken(o, fi.alias, true);
             if (fi.kind == SqlParser.FromKind.TABLE && opt.spec != null) {
-                ann(o, opt.spec.tableDesc(fi.tableName));
+                tableAnn(o, fi.tableName, fi.alias != null ? SqlParser.identName(fi.alias) : null);
             }
             if (fi.onTok != null) {
                 o.nl(b + 4);
                 writeToken(o, fi.onTok, false);
                 o.sp();
+                String saveTag = condTag;
+                condTag = JOIN_TAG;
                 renderCondition(o, fi.on, b + 6, -1);
+                condTag = saveTag;
             }
             if (fi.usingTok != null) {
                 o.nl(b + 1);
@@ -1808,7 +1864,7 @@ public class SqlFormatter {
                 if (op != null) {
                     SqlParser.Expr left = new SqlParser.Expr();
                     left.parts.addAll(p.parts.subList(0, op[0]));
-                    annotateExpr(o, left);
+                    annotateExpr(o, left, condTag);
                 }
             }
         }
@@ -2156,6 +2212,11 @@ public class SqlFormatter {
 
     /** 식이 가리키는 컬럼이 하나뿐이면 그 컬럼 설명을 줄 끝 주석으로 예약 */
     private void annotateExpr(Out o, SqlParser.Expr e) {
+        annotateExpr(o, e, null);
+    }
+
+    /** tag 가 있으면 설명 앞에 붙인다 (ON 조건의 "조인: ") */
+    private void annotateExpr(Out o, SqlParser.Expr e, String tag) {
         if (opt.spec == null || e == null) {
             return;
         }
@@ -2171,8 +2232,95 @@ public class SqlFormatter {
         SqlParser.ColumnRef r = refs.get(0);
         String table = resolveTable(r);
         if (table != null) {
-            ann(o, opt.spec.columnDesc(table, r.column));
+            String d = opt.spec.columnDesc(table, r.column);
+            ann(o, tag != null && d != null && !d.isEmpty() ? tag + d : d);
         }
+    }
+
+    /** 테이블 설명 앞 표기: SELECT 컬럼 설명과 갈라 보이게 */
+    static final String TABLE_TAG = "[\uD14C\uC774\uBE14] ";
+    /** ON 조건 컬럼 설명 앞 표기 */
+    static final String JOIN_TAG = "\uC870\uC778: ";
+    /** 문장 맨 위 별칭표 머리말 ("-- 테이블: O=주문, C=고객") */
+    static final String HEADER_HEAD = "-- \uD14C\uC774\uBE14: ";
+    /** 지금 그리는 조건의 설명 표기 (ON 조건이면 JOIN_TAG) */
+    private String condTag;
+    /** 지금 그리는 문장의 별칭표 항목 ("O=주문"), 나온 차례 */
+    private List<String> headerTabs;
+
+    /** 테이블 설명을 줄 끝에 예약하고 별칭표 항목에 더한다. label 은 별칭(없으면 테이블명) */
+    private void tableAnn(Out o, String table, String label) {
+        if (opt.spec == null || table == null) {
+            return;
+        }
+        String d = opt.spec.tableDesc(table);
+        if (d == null || d.isEmpty()) {
+            return;
+        }
+        ann(o, TABLE_TAG + d);
+        if (headerTabs != null) {
+            if (label == null) {
+                int dot = table.lastIndexOf('.');
+                label = dot >= 0 ? table.substring(dot + 1) : table;
+            }
+            d = d.replace('\n', ' ').replace('\r', ' ');
+            if (Boolean.TRUE.equals(XML_ESCAPE_ANNO.get())) {
+                d = d.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+            }
+            String e = label + "=" + d;
+            if (!headerTabs.contains(e)) {
+                headerTabs.add(e);
+            }
+        }
+    }
+
+    /** INSERT·MERGE 대상 식의 마지막 낱말(별칭, 없으면 테이블명). 스키마는 뺀다 */
+    private static String targetLabel(SqlParser.Expr target) {
+        List<SqlTokenizer.Token> ts = new ArrayList<SqlTokenizer.Token>();
+        SqlParser.collectTokens(target, ts);
+        if (ts.isEmpty()) {
+            return null;
+        }
+        SqlTokenizer.Token t = ts.get(ts.size() - 1);
+        return t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT ? SqlParser.identName(t) : null;
+    }
+
+    /** 모은 별칭표 항목을 "-- 테이블: ..." 줄들로. 한 줄이 120자를 넘으면 다음 줄로 나눈다. 없으면 빈 목록 */
+    private List<String> headerLines() {
+        List<String> lines = new ArrayList<String>();
+        if (headerTabs == null || headerTabs.isEmpty()) {
+            return lines;
+        }
+        StringBuilder cur = new StringBuilder(HEADER_HEAD);
+        boolean first = true;
+        for (String e : headerTabs) {
+            if (!first && cur.length() + 2 + e.length() > opt.maxWidth) {
+                lines.add(cur.toString());
+                cur = new StringBuilder(HEADER_HEAD);
+                first = true;
+            }
+            if (!first) {
+                cur.append(", ");
+            }
+            cur.append(e);
+            first = false;
+        }
+        lines.add(cur.toString());
+        return lines;
+    }
+
+    /** text 가 이미 같은 별칭표로 시작하면(다시 정렬한 경우) true */
+    private static boolean startsWithHeader(String text, List<String> header) {
+        String[] ls = text.split("\n", -1);
+        if (ls.length < header.size()) {
+            return false;
+        }
+        for (int i = 0; i < header.size(); i++) {
+            if (!ls[i].trim().equals(header.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** 현재 범위에서 컬럼 참조의 테이블 찾기 */

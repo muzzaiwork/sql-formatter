@@ -1101,18 +1101,25 @@ public class IbatisFormatter {
                     break;
                 }
                 sb.append('\n');
+                // 문장 태그 안이 SQL 하나뿐일 때만 그 SQL 위에 별칭표를 붙인다 (태그 사이 조각에는 붙이지 않는다)
                 for (XNode c : n.children) {
+                    soleBody = WHOLE_TAGS.contains(n.name) && n.children.size() == 1;
                     render(sb, c, depth + 1, annos);
                 }
+                soleBody = false;
                 if (n.closed) {
                     sb.append(ind).append("</").append(n.name).append(">\n");
                 }
                 break;
             }
             case TEXT:
+                header = soleBody;
+                soleBody = false;
                 sb.append(formatSql(n.text, depth * INDENT, annos, n.start)).append('\n');
+                header = false;
                 break;
             case CDATA: {
+                soleBody = false;
                 String body = formatSql(n.text, (depth + 1) * INDENT, annos, n.start);
                 String trimmed = body.trim();
                 if (trimmed.isEmpty()) {
@@ -1149,6 +1156,11 @@ public class IbatisFormatter {
     private final Set<Integer> rawWarned = new HashSet<Integer>();
 
     /** SQL 조각 하나 정렬. 해석할 수 없으면 원문을 들여쓰기만 맞추고 경고를 남긴다. 결과의 첫 줄에도 들여쓰기 포함 */
+    /** 지금 그리는 자식이 문장 태그 안의 유일한 SQL 인가 (render 가 정한다) */
+    private boolean soleBody;
+    /** formatSql 이 별칭표를 붙여도 되는가 (문장 태그 안의 유일한 SQL) */
+    private boolean header;
+
     private String formatSql(String text, int base, List<String> annos, int start) {
         List<SqlTokenizer.Token> toks = new SqlTokenizer(text).run();
         boolean hasCode = false;
@@ -1162,7 +1174,8 @@ public class IbatisFormatter {
             SqlParser.Statement st = p.parseFragment();
             if (st != null) {
                 List<String> local = new ArrayList<String>();
-                String out = formatter.renderStatementText(st, base, text, local);
+                // 조각이 아닌 완결된 문장이면 별칭표(-- 테이블: ...)도 붙인다
+                String out = formatter.renderStatementText(st, base, text, local, header && st.kind != SqlParser.StmtKind.FRAGMENT);
                 if (SqlFormatter.verify(toks, out, local) == null) {
                     annos.addAll(local);
                     return spaces(base) + out;
@@ -1587,7 +1600,7 @@ public class IbatisFormatter {
         }
         String out;
         try {
-            out = spaces(base) + formatter.renderStatementText(sts.get(0), base, marked, local);
+            out = spaces(base) + formatter.renderStatementText(sts.get(0), base, marked, local, !twins);
         } catch (RuntimeException e) {
             return null;
         }

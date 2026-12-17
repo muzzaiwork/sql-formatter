@@ -149,16 +149,17 @@ ORDER BY A.ITEM_NO
 ![명세 적용 후](images/10_spec_after.png)
 
 ```sql
+-- 테이블: A=상품 기본, C=고객 기본, T=주문 내역
 SELECT A.ITEM_NO             -- 상품번호
      , C.CUST_NM             -- 고객명
      , A.STK                 -- 재고
      , SUM(T.OD_AMT) OD_SUM  -- 주문금액
-FROM   MYAPP.TB_ITEM A        -- 상품 기본
-JOIN   MYAPP.TB_CUST C        -- 고객 기본
-    ON C.CUST_NO = A.CUST_NO  -- 고객번호
-LEFT JOIN MYAPP.TB_OD_HIST T  -- 주문 내역
-    ON T.ITEM_NO = A.ITEM_NO  -- 상품번호
-   AND T.OD_DT   >= :fromDt   -- 주문일자
+FROM   MYAPP.TB_ITEM A        -- [테이블] 상품 기본
+JOIN   MYAPP.TB_CUST C        -- [테이블] 고객 기본
+    ON C.CUST_NO = A.CUST_NO  -- 조인: 고객번호
+LEFT JOIN MYAPP.TB_OD_HIST T  -- [테이블] 주문 내역
+    ON T.ITEM_NO = A.ITEM_NO  -- 조인: 상품번호
+   AND T.OD_DT   >= :fromDt   -- 조인: 주문일자
 WHERE  A.SH_CD = :shCd  -- 매장코드
 GROUP BY A.ITEM_NO  -- 상품번호
      , C.CUST_NM    -- 고객명
@@ -167,8 +168,11 @@ ORDER BY A.ITEM_NO  -- 상품번호
 ```
 
 달라진 점
-- FROM·JOIN 의 테이블 옆에 **테이블 설명**(`-- 상품 기본`)이 붙었습니다.
-- SELECT 항목, ON·WHERE 조건, GROUP BY·ORDER BY 항목 옆에 **컬럼 설명**이 붙었습니다. `SUM(T.OD_AMT)` 처럼 함수로 감싼 컬럼도 컬럼이 하나면 붙습니다.
+- 쿼리 맨 위에 **별칭표**(`-- 테이블: A=상품 기본, C=고객 기본, …`)가 한 줄 붙었습니다. SELECT 의 `A.`·`C.` 가 어느 테이블인지 여기서 바로 봅니다. 인라인 뷰·서브쿼리·WITH 안의 테이블까지 나온 순서대로 모으고, 별칭이 없으면 테이블명(`TB_ITEM=상품 기본`)으로 적습니다. 120자를 넘으면 `-- 테이블:` 줄을 하나 더 씁니다. 다시 정렬해도 맨 윗줄이 같은 별칭표면 또 붙이지 않습니다.
+- FROM·JOIN 의 테이블 옆에 **테이블 설명**이 `-- [테이블] 상품 기본` 처럼 붙었습니다. 컬럼 설명과 헷갈리지 않게 `[테이블]` 을 앞에 씁니다.
+- ON 조건 옆 컬럼 설명은 `-- 조인: 고객번호` 처럼 `조인:` 을 앞에 씁니다. ON 안 서브쿼리의 WHERE 는 조인 조건이 아니므로 `조인:` 없이 보통 컬럼 설명으로 붙습니다.
+- SELECT 항목, WHERE 조건, GROUP BY·ORDER BY 항목 옆에는 **컬럼 설명**이 그대로(`-- 상품번호`) 붙었습니다. `SUM(T.OD_AMT)` 처럼 함수로 감싼 컬럼도 컬럼이 하나면 붙습니다.
+- 표기는 ASCII `[ ]`·`:` 만 써서 MS949 파일과 iBatis XML 에서도 깨지지 않습니다.
 - 명세에 스키마가 있어서 `TB_ITEM` 가 `MYAPP.TB_ITEM` 로 바뀌었습니다. 로그 칸 둘째 줄에 `스키마 붙임(명세 기준): TB_ITEM → MYAPP.TB_ITEM, …` 로 무엇을 바꿨는지 나옵니다. 체크를 끄면 테이블명은 그대로 두고 설명만 붙입니다.
 - 설명 주석은 **같은 단위끼리 같은 열**로 맞춥니다. SELECT 컬럼 목록, FROM·JOIN 절(테이블과 ON 조건), WHERE 절, GROUP BY·ORDER BY 절이 각각 한 단위이고, 하위 쿼리는 그 안에서 따로 맞춥니다. 100자보다 긴 줄만 그 줄 끝에 바로 붙입니다.
 - 테이블 뒤에 이미 주석이 있는 줄(`FROM TB_ITEM A /* 상품 */`)에는 설명을 덧붙이지 않습니다. **주석은 항목 위 줄로** 를 켜면 그 주석이 위 줄로 옮겨지고 테이블 옆에 설명이 붙습니다.
@@ -188,12 +192,13 @@ select item_no, a.stk - nvl(a.hold_amt, 0) avail_amt, c.cust_nm || '(' || a.cust
 ![설명을 붙이는 규칙](images/11_spec_rules.png)
 
 ```sql
+-- 테이블: A=상품 기본, C=고객 기본
 SELECT ITEM_NO  -- 상품번호
      , A.STK - NVL(A.HOLD_AMT, 0)           AVAIL_AMT
      , C.CUST_NM || '(' || A.CUST_NO || ')' CUST_INFO
      , X.ETC_CD
-FROM   MYAPP.TB_ITEM A  -- 상품 기본
-     , MYAPP.TB_CUST C  -- 고객 기본
+FROM   MYAPP.TB_ITEM A  -- [테이블] 상품 기본
+     , MYAPP.TB_CUST C  -- [테이블] 고객 기본
      , TB_ETC X
 WHERE  A.CUST_NO = C.CUST_NO        -- 고객번호
    AND A.OPEN_DT BETWEEN :f AND :t  -- 등록일자
@@ -239,11 +244,12 @@ select a.item_no, c.cust_nm, a.stk
 
 ```xml
 <select id="selectItemList" parameterClass="map" resultClass="hashmap">
+    -- 테이블: A=상품 기본, C=고객 기본
     SELECT A.ITEM_NO  -- 상품번호
          , C.CUST_NM  -- 고객명
          , A.STK      -- 재고
-    FROM   MYAPP.TB_ITEM A  -- 상품 기본
-         , MYAPP.TB_CUST C  -- 고객 기본
+    FROM   MYAPP.TB_ITEM A  -- [테이블] 상품 기본
+         , MYAPP.TB_CUST C  -- [테이블] 고객 기본
     WHERE  A.CUST_NO = C.CUST_NO  -- 고객번호
        <isNotEmpty prepend="AND" property="shCd">
            A.SH_CD   = #shCd#     -- 매장코드
@@ -256,13 +262,15 @@ select a.item_no, c.cust_nm, a.stk
 
 ## 적용 규칙 정리
 
-| 자리 | 붙는 설명 | 조건 |
-|---|---|---|
-| FROM · JOIN · INTO · UPDATE · MERGE USING 의 테이블 | 테이블 설명 | 명세에 테이블 설명이 있을 때 |
-| SELECT 항목 | 컬럼 설명 | 식에 쓰인 컬럼이 하나일 때 (`NVL(A.STK, 0)`, `SUM(T.OD_AMT)` 도 해당) |
-| WHERE · ON 조건 | 컬럼 설명 | 조건 왼쪽 컬럼 기준 |
-| GROUP BY · ORDER BY 항목 | 컬럼 설명 | 컬럼이 하나일 때 |
-| INSERT 컬럼 목록 | 컬럼 설명 | 대상 테이블 명세 기준 |
+| 자리 | 붙는 설명 | 모양 | 조건 |
+|---|---|---|---|
+| 문장 맨 위 | 별칭표 | `-- 테이블: A=상품 기본, C=고객 기본` | 문장에 테이블 설명이 하나라도 있을 때. iBatis 는 `<select>`·`<insert>`·`<update>`·`<delete>`·`<statement>` 문장 단위만 해당하고, `<sql>` 조각이나 `<isNotEmpty>` 처럼 분기마다 다른 SELECT 를 쓰는 경우에는 붙이지 않음 |
+| FROM · JOIN · INTO · UPDATE · MERGE USING 의 테이블 | 테이블 설명 | `-- [테이블] 상품 기본` | 명세에 테이블 설명이 있을 때 |
+| SELECT 항목 | 컬럼 설명 | `-- 상품번호` | 식에 쓰인 컬럼이 하나일 때 (`NVL(A.STK, 0)`, `SUM(T.OD_AMT)` 도 해당) |
+| ON 조건 | 컬럼 설명 | `-- 조인: 고객번호` | 조건 왼쪽 컬럼 기준 |
+| WHERE 조건 | 컬럼 설명 | `-- 매장코드` | 조건 왼쪽 컬럼 기준 |
+| GROUP BY · ORDER BY 항목 | 컬럼 설명 | `-- 상품번호` | 컬럼이 하나일 때 |
+| INSERT 컬럼 목록 | 컬럼 설명 | `-- 상품번호` | 대상 테이블 명세 기준 |
 
 - 별칭(`A.`)이 없는 컬럼은 그 범위의 테이블 중 명세에 그 컬럼이 있는 테이블이 하나뿐일 때만 설명을 붙입니다. 둘 이상이면 추측하지 않습니다.
 - 줄에 원래 주석이 있으면 설명을 붙이지 않고 원래 주석을 그대로 둡니다.

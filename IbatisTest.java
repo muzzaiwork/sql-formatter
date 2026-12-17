@@ -307,6 +307,26 @@ public class IbatisTest {
             System.out.println("   \uC2E4\uC81C: " + r.issues);
         }
 
+        // 명세 설명 구분: iBatis 도 <select> 안 SQL 첫 줄 위에 별칭표, ON 조건은 "조인:"
+        SqlFormatter.Options sso = new SqlFormatter.Options();
+        sso.spec = TableSpec.fromString("TB_ORDER,,주문\nTB_ORDER,ORDER_NO,주문번호\nTB_CUST,,고객\nTB_CUST,CUST_NO,고객번호\nTB_CUST,GRADE_CD,등급코드\n");
+        r = new IbatisFormatter(new SqlFormatter(sso)).format("<select id=\"q\">select o.order_no from tb_order o join tb_cust c on c.cust_no = o.cust_no"
+                + " <isNotEmpty prepend=\"and\" property=\"g\">c.grade_cd = #g#</isNotEmpty></select>");
+        check("iBatis 별칭표·조인:", r.verified && r.output.contains("<select id=\"q\">\n    -- 테이블: O=주문, C=고객\n    SELECT O.ORDER_NO")
+                && r.output.contains("-- 조인: 고객번호") && r.output.contains("FROM TB_ORDER O") && r.output.contains("-- [테이블] 고객"));
+        if (!r.output.contains("    -- 테이블: O=주문, C=고객\n")) {
+            System.out.println(r.output);
+        }
+
+        // 분기마다 다른 SELECT 를 쓰는 경우·<sql> 조각에는 별칭표를 붙이지 않는다
+        sso.spec = TableSpec.fromString("TB_ORDER,,주문\nTB_ORDER,ORDER_NO,주문번호\nTB_CUST,,고객\nTB_CUST,CUST_NO,고객번호\n");
+        r = new IbatisFormatter(new SqlFormatter(sso)).format("<select id=\"c\"><isNotEmpty property=\"x\">select o.order_no from tb_order o</isNotEmpty>\n"
+                + "<isEmpty property=\"x\">select c.cust_no from tb_cust c</isEmpty></select>\n<sql id=\"s\">select a.order_no from tb_order a</sql>");
+        check("분기 SELECT·sql 조각에는 별칭표 없음", r.verified && !r.output.contains("-- 테이블:") && r.output.contains("-- [테이블] 고객"));
+        if (r.output.contains("-- 테이블:")) {
+            System.out.println(r.output);
+        }
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

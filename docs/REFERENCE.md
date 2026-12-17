@@ -114,7 +114,7 @@ MYAPP.TB_ITEM,ITEM_NO,상품번호  ← 스키마.테이블 로 적으면 스키
 ```
 
 명세가 있으면 다음을 합니다.
-- FROM/JOIN 테이블(테이블 설명), SELECT·GROUP BY·ORDER BY 항목(컬럼이 하나일 때), WHERE/ON 조건 왼쪽 컬럼, INSERT 컬럼 옆에 `-- 설명` 을 붙이고 세로로 맞춥니다. 예시와 규칙표: [SPEC_EXAMPLES.md](SPEC_EXAMPLES.md)
+- FROM/JOIN 테이블(테이블 설명), SELECT·GROUP BY·ORDER BY 항목(컬럼이 하나일 때), WHERE/ON 조건 왼쪽 컬럼, INSERT 컬럼 옆에 `-- 설명` 을 붙이고 세로로 맞춥니다. 테이블 설명은 `-- [테이블] 설명`, ON 조건은 `-- 조인: 설명` 으로 쓰고, 문장 맨 위에 별칭표(`-- 테이블: A=상품 기본, …`)를 붙입니다. 예시와 규칙표: [SPEC_EXAMPLES.md](SPEC_EXAMPLES.md)
 - 명세에 없는 테이블/컬럼을 `[경고]` 로 알려 줍니다(포매팅은 계속).
 - 컬럼 추적에서 `급여(SAL)` 처럼 설명을 쓰고, SELECT `*` 의 원천을 확인합니다.
 
