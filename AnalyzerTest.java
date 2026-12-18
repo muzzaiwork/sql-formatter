@@ -83,11 +83,14 @@ public class AnalyzerTest {
         // ---- 쿼리 트리
         r = run("select a.x, (select max(y) from u where u.k = a.k) my from (select k, x from t) a join v on v.k = a.k where a.x in (select x from w) order by 1");
         String tree = r.skeleton.toTree();
-        check("\ucffc\ub9ac \ud2b8\ub9ac", tree.startsWith("\uba54\uc778 \ucffc\ub9ac\n\u251c SELECT X, MY  (2\uac1c)\n\u2502  \u2514 \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac \u2192 MY\n")
+        check("\ucffc\ub9ac \ud2b8\ub9ac", tree.startsWith("\uba54\uc778 \ucffc\ub9ac\n\u251c SELECT X, MY  (2\uac1c)\n\u2502  \u251c X  \u2190 A.X\n\u2502  \u2514 \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac \u2192 MY\n")
                 && tree.contains("\u251c FROM\n\u2502  \u251c A  \uc778\ub77c\uc778 \ubdf0\n\u2502  \u2502  \u251c SELECT K, X  (2\uac1c)")
                 && tree.contains("\u2502  \u2514 JOIN V  ON V.K = A.K\n")
                 && tree.contains("\u251c WHERE  \uc870\uac74 1\uac1c\n\u2502  \u2514 A.X IN (SELECT \u2026)\n\u2502     \u2514 IN \uc11c\ube0c\ucffc\ub9ac\n")
                 && tree.endsWith("\u2514 ORDER BY 1\n"));
+        // 전체 구조: 서브쿼리 없는 컬럼도 SELECT 아래 순서대로 (컬럼이 하나뿐인 SELECT 는 빼고)
+        check("\ucffc\ub9ac \ud2b8\ub9ac \ucef4\ub7fc \uc21c\uc11c", tree.contains("\u2502  \u2502  \u251c SELECT K, X  (2\uac1c)\n\u2502  \u2502  \u2502  \u251c K\n\u2502  \u2502  \u2502  \u2514 X\n")
+                && !tree.contains("MAX(Y)  \u2190") && !tree.contains("MAX(Y)\n\u2502  \u2502     \u2502  \u2514"));
         if (!tree.startsWith("\uba54\uc778 \ucffc\ub9ac")) {
             System.out.println(tree);
         }

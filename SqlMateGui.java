@@ -1544,7 +1544,12 @@ public class SqlMateGui extends JFrame {
                     // 경로 강조: 경로 밖 마디는 흐리게, 경로 SELECT 는 경로 컬럼만 진하게
                     String text = ((SqlAnalyzer.Node) u).text;
                     String key = keepPath((javax.swing.tree.DefaultMutableTreeNode) value);
-                    if (!skeletonKeep.contains(key)) {
+                    int cut = key.lastIndexOf('/');
+                    java.util.Set<String> parentCols = cut > 0 ? skeletonKeepCols.get(key.substring(0, cut)) : null;
+                    if (parentCols != null && parentCols.contains(skeletonKey(text))) {
+                        // SELECT 아래 컬럼 줄: 경로 컬럼이면 진하게
+                        setText("<html><b>" + esc(text) + "</b></html>");
+                    } else if (!skeletonKeep.contains(key)) {
                         setText("<html><font color='" + dim() + "'>" + esc(text) + "</font></html>");
                     } else if (text.trim().startsWith("SELECT") && skeletonKeepCols.containsKey(key)) {
                         java.util.Set<String> keepCols = skeletonKeepCols.get(key);

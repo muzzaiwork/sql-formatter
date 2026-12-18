@@ -367,6 +367,7 @@ SELECT 가 복잡해서 어디가 어디 안인지 헷갈릴 때 씁니다. 변�
 
 - 마디 순서는 쿼리와 같습니다: `SELECT`(결과 컬럼 이름) → `FROM`(테이블·조인·인라인 뷰) → `WHERE`(조건) → `GROUP BY`·`ORDER BY`.
 - SELECT 항목이 `CASE` 이고 그 안에 서브쿼리가 있으면 `CASE → 결과 컬럼` 마디 아래에 `WHEN 조건`(조건 서브쿼리, `THEN 서브쿼리`)·`ELSE` 마디로 묶어 보여 줍니다(서브쿼리가 없는 갈래는 뺌).
+- **전체 구조** 에서는 SELECT 아래에 결과 컬럼이 쿼리 순서대로 한 줄씩 나옵니다(`PNT_AMT  ← SUM(O.PNT_AMT)`, 이름과 식이 같으면 이름만). 클릭하면 그 컬럼 줄로 이동하고, **경로 강조** 에서는 추적 컬럼 줄만 진하게 보입니다. 컬럼이 하나뿐인 SELECT 는 줄을 따로 만들지 않습니다.
 - 인라인 뷰, 스칼라 서브쿼리(`스칼라 서브쿼리 → 결과 컬럼`, 한 식에 여럿이면 모두 같은 이름), WHERE 안의 `IN`·`EXISTS` 서브쿼리, WITH 절, UNION 갈래가 각각 하위 마디로 들어갑니다.
 - 조건은 한 줄에 하나씩 보여 주고, 서브쿼리는 `(SELECT …)` 로 줄여 적은 뒤 그 아래에 펼칩니다. 서브쿼리가 없는 조건 목록은 처음에 접혀 있습니다.
 - 마디를 **클릭**하면 포매팅 결과의 그 줄로 이동합니다(마우스를 올리면 손가락 모양 + 연한 파랑, Alt+← 로 돌아오기). 펼치기·접기는 왼쪽 ▶ 표시로 합니다(`메인 쿼리` 처럼 묶음 마디는 첫 하위 마디 줄로). **모두 펼치기** 는 전부 펼치고, **모두 접기** 는 문장 줄(메인 쿼리)만 남기고 접습니다. **조건만 접기** 는 처음 모양(조건 목록만 접힘)으로 돌립니다.
@@ -380,6 +381,7 @@ SELECT 가 복잡해서 어디가 어디 안인지 헷갈릴 때 씁니다. 변�
 ```text
 메인 쿼리
 ├ SELECT DM_BAN_YN, OD_CNT  (2개)
+│  ├ DM_BAN_YN  ← CASE WHEN NVL(B.PROC_STTS_CD, 'N') = '07' THEN 'N' ELSE A...
 │  └ 스칼라 서브쿼리 → OD_CNT
 │     ├ SELECT COUNT(*)
 │     ├ FROM
@@ -389,6 +391,8 @@ SELECT 가 복잡해서 어디가 어디 안인지 헷갈릴 때 씁니다. 변�
 ├ FROM
 │  ├ A  인라인 뷰
 │  │  ├ SELECT ITEM_NO, DM_BAN_YN  (2개)
+│  │  │  ├ ITEM_NO  ← STK.ITEM_NO
+│  │  │  └ DM_BAN_YN  ← INFO.DM_BAN_YN
 │  │  ├ FROM
 │  │  │  ├ TB_CUST_INFO INFO
 │  │  │  └ LEFT OUTER JOIN TB_ITEM_STK STK  ON INFO.CUST_NO = STK.CUST_NO
@@ -396,6 +400,8 @@ SELECT 가 복잡해서 어디가 어디 안인지 헷갈릴 때 씁니다. 변�
 │  │     └ STK.ITEM_NO = :itemNo
 │  └ LEFT OUTER JOIN B  인라인 뷰  ON A.ITEM_NO = B.ITEM_NO
 │     ├ SELECT ITEM_NO, PROC_STTS_CD  (2개)
+│     │  ├ ITEM_NO  ← DR.ITEM_NO
+│     │  └ PROC_STTS_CD  ← NVL(RC.PROC_STTS_CD, 'N')
 │     ├ FROM
 │     │  ├ TB_ITEM_RTRN DR
 │     │  └ INNER JOIN TB_RTRN_PROC RC  ON (RC.CUST_NO = DR.CUST_NO AND RC.RTRN_SEQ = DR.RTRN_SEQ)

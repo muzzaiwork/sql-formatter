@@ -432,7 +432,18 @@ public class SqlAnalyzer {
         Node sel = parent.add(new Node(cols.toString(), lineOf(blk.selectTok)));
         for (int i = 0; i < blk.items.size(); i++) {
             SqlParser.Item it = blk.items.get(i);
-            if (hasSub(it.expr)) {
+            if (!hasSub(it.expr)) {
+                // 서브쿼리 없는 컬럼도 쿼리 순서대로 한 줄씩 (이름  ← 식). 클릭하면 그 줄로 이동.
+                // 컬럼이 하나뿐이면 SELECT 줄과 같은 말이라 뺀다
+                if (blk.items.size() < 2) {
+                    continue;
+                }
+                String nm = it.outputName();
+                String ex = cut(flat(it.expr), 60);
+                sel.add(new Node(nm == null || nm.equals(ex) ? ex : nm + "  \u2190 " + ex, lineOf(it.expr)));
+                continue;
+            }
+            {
                 String nm = it.outputName();
                 subLabel = "\uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac" + (nm != null ? " \u2192 " + nm : "");
                 boolean caseItem = !it.expr.parts.isEmpty() && it.expr.parts.get(0) instanceof SqlParser.CaseNode;
