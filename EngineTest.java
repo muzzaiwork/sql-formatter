@@ -481,6 +481,19 @@ public class EngineTest {
             System.out.println("   실제: " + bnd);
         }
 
+        // 예약어가 아닌 TIME·DAY 등은 테이블 별칭으로 쓸 수 있다 (FROM 에 없는 이름 오류 아님, 추적도 가공 없음)
+        {
+            String tmq = "SELECT TIME.CALL_CNT, O.ORDER_NO FROM TB_ORDER O JOIN TB_CALL_TIME_CTRL TIME ON TIME.CUST_NO = O.CUST_NO"
+                    + " WHERE O.CUST_NO NOT IN (SELECT CUST_NO FROM TB_CALL_CTRL DAY WHERE DAY.CUST_NO = O.CUST_NO)"
+                    + " AND O.ORDER_DT > SYSTIMESTAMP AT TIME ZONE 'UTC' - INTERVAL '1' DAY";
+            SqlMateEngine.Report tmr = SqlMateEngine.process(tmq, null, Arrays.asList("CALL_CNT"), false);
+            check("TIME·DAY 테이블 별칭", !tmr.hasErrors && tmr.verified && tmr.formatted.contains("JOIN TB_CALL_TIME_CTRL TIME")
+                    && tmr.formatted.contains("FROM TB_CALL_CTRL DAY") && tmr.text.contains("가공 없이"));
+            if (tmr.hasErrors || !tmr.text.contains("가공 없이")) {
+                System.out.println("   실제: " + tmr.text);
+            }
+        }
+
         // 값 채운 SQL 도 결과 칸과 같은 설정: 주석 지우기·위치, 등록한 설명, 스키마 붙이기, 별칭표
         {
             String fq = "<select id=\"q\">select o.order_no /* 원래 주석 */, o.cust_no from tb_order o join tb_cust c on c.cust_no = o.cust_no"

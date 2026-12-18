@@ -456,3 +456,11 @@
 - 👤: "푸쉬해줘"
 - 🧑‍💻 개발: docs/images 다시 캡처(도구 막대 `설정…`, 19_bind 값 채운 SQL), 사용법 5장 `설정` 이름·화면 묶음 표·저장 안내, 9장 팁(저장 위치), 10장 값 채운 SQL 도 설정을 따름(13쪽). `bash build.sh` 10종 통과.
 - 결과: 커밋 + main 푸시
+
+### iBatis: CDATA·XML 주석을 건너 닫히는 SQL 블록 주석을 오류로 잡던 문제
+- 👤: (화면 사진) "이런건 오류가 아닌거같은데 고칠수있을까?" — `/* AND (SELECT … <![CDATA[ <> ]]> … <!-- … --> … ) <![CDATA[ < ]]> 6 */` 처럼 주석으로 막아 둔 조건이 `블록 주석이 닫히지 않았습니다` + `괄호 불일치` 로 나옴 (사진 속 쿼리는 쓰지 않고 가상 쿼리로 재현)
+- 원인: XML 을 읽을 때 CDATA·XML 주석에서 글 조각을 끊어, `/*` 가 든 조각 안에 `*/` 가 없었음. iBatis 가 실제로 보내는 SQL 에서는 닫힌 주석.
+- 🧑‍💻 개발: `IbatisFormatter.parse` 에서 글 조각의 `/*`(문자열·줄 주석 밖)가 XML 주석·CDATA 표시만 건너 `*/` 로 닫히면 그 구간 전체를 글 조각 하나(주석 한 덩어리, 원문 그대로)로 둠(`commentCloseAcrossMarkup`). 사이에 태그가 끼거나 CDATA 안에서 닫히면 예전처럼 오류. IbatisTest 4건(Ibatis 63). `bash build.sh` 10종 통과.
+- 👤: "주석 사이에 isnotempty가 끼어있으면 오류야? 샘플 보여줘" → (오류로 나옴, 실제 iBatis 에서는 */ 가 태그 밖이면 늘 닫힘) → "그렇게 고쳐줘. 이것고 한번 봐줄래" (사진: Oracle SQL 에서 `FROM CIMT… TIME WHERE TIME.CUST_NO = …` 가 'TIME 는 FROM 절에 없는 이름')
+- 🧑‍💻 개발: 주석 사이의 열고 닫힘이 맞는 태그도 건너뜀(태그까지 원문 그대로). `*/` 가 태그 안이거나 바깥 문장 태그가 먼저 닫히면 오류 유지. TIME 별칭: `SqlParser.SOFT_TABLE_ALIASES`(TIME·ZONE·YEAR·MONTH·DAY·HOUR·MINUTE·SECOND·LOCAL)는 FROM 항목에서 테이블 이름·인라인 뷰 바로 뒤면 별칭으로 봄. 식 안의 AT TIME ZONE·INTERVAL … DAY 는 그대로. `SqlLineage.isSimpleColumn` 은 TIME.COL 의 앞자리 키워드 허용(가공 없음으로). IbatisTest 6건(65), EngineTest 1건(91). `bash build.sh` 10종 통과.
+- 결과: 커밋 + main 푸시

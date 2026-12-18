@@ -222,12 +222,31 @@ public class IbatisFormatter {
         List<XNode> stack = new ArrayList<XNode>();
         stack.add(root);
         int textStart = 0;
+        boolean inQuote = false;    // 지금 글 조각에서 SQL 문자열 '...' 안인지
+        boolean inLine = false;     // 지금 글 조각에서 SQL 줄 주석 -- 안인지
         while (pos < src.length()) {
             char c = src.charAt(pos);
             if (c != '<') {
+                if (c == '\n') {
+                    inLine = false;
+                } else if (!inLine && c == '\'') {
+                    inQuote = !inQuote;
+                } else if (!inQuote && !inLine && c == '-' && src.startsWith("--", pos)) {
+                    inLine = true;
+                } else if (!inQuote && !inLine && c == '/' && src.startsWith("/*", pos)) {
+                    // SQL 블록 주석이 CDATA·XML 주석을 건너 닫히면(iBatis 가 실제로 보내는 SQL 에서는 닫힌 주석)
+                    // 그 구간 전체를 글 조각 하나로 두어 주석 한 덩어리로 다룬다
+                    int close = commentCloseAcrossMarkup(pos + 2);
+                    if (close > 0) {
+                        pos = close;
+                        continue;
+                    }
+                }
                 pos++;
                 continue;
             }
+            inQuote = false;
+            inLine = false;
             int markup = markupLength(pos);
             if (markup == 0) {
                 pos++;
@@ -378,6 +397,90 @@ public class IbatisFormatter {
 
     private static boolean isNameChar(char c) {
         return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == ':' || c == '.';
+    }
+
+    /**
+     * from 부터 SQL 블록 주석의 닫힘 *&#47; 을 찾는다. 사이의 XML 주석(&lt;!-- --&gt;)·CDATA 표시와, 열고 닫힘이 맞는 태그
+     * (&lt;isNotEmpty&gt; … &lt;/isNotEmpty&gt;)는 건너뛴다. iBatis 는 태그를 처리해도 *&#47; 이 태그 밖에 있으면 주석이 늘 닫힌다.
+     * *&#47; 이 태그 안(조건에 따라 닫히지 않을 수 있음)이나 CDATA 안에 있거나, 바깥 태그(&lt;/select&gt;)가 먼저 닫히거나,
+     * 끝까지 없으면 -1. 사이에 표시·태그가 하나도 없으면(보통 주석) 역시 -1 로 두어 원래대로 읽는다. 찾으면 *&#47; 바로 뒤 위치.
+     */
+    private int commentCloseAcrossMarkup(int from) {
+        int p = from;
+        boolean inCdata = false;
+        boolean crossed = false;
+        int depth = 0;
+        while (p < src.length()) {
+            if (inCdata) {
+                if (src.startsWith("]]>", p)) {
+                    inCdata = false;
+                    p += 3;
+                    continue;
+                }
+                if (src.startsWith("*/", p)) {
+                    return -1;
+                }
+                p++;
+                continue;
+            }
+            if (src.startsWith("*/", p)) {
+                return crossed && depth == 0 ? p + 2 : -1;
+            }
+            if (src.charAt(p) == '<' && markupLength(p) > 0) {
+                crossed = true;
+                if (src.startsWith("<!--", p)) {
+                    int e = src.indexOf("-->", p + 4);
+                    if (e < 0) {
+                        return -1;
+                    }
+                    p = e + 3;
+                    continue;
+                }
+                if (src.startsWith("<![CDATA[", p)) {
+                    inCdata = true;
+                    p += 9;
+                    continue;
+                }
+                if (src.startsWith("<?", p) || src.startsWith("<!", p)) {
+                    return -1;
+                }
+                int e = tagEnd(p);
+                if (e < 0) {
+                    return -1;
+                }
+                if (src.charAt(p + 1) == '/') {
+                    if (--depth < 0) {
+                        return -1;
+                    }
+                } else if (src.charAt(e - 2) != '/') {
+                    depth++;
+                }
+                p = e;
+                continue;
+            }
+            p++;
+        }
+        return -1;
+    }
+
+    /** p 의 태그가 끝나는 '>' 바로 뒤 위치 (속성 값 따옴표 안의 '>' 는 건너뜀). 없으면 -1 */
+    private int tagEnd(int p) {
+        char quote = 0;
+        for (int i = p + 1; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '>') {
+                return i + 1;
+            } else if (c == '<') {
+                return -1;
+            }
+        }
+        return -1;
     }
 
     private XNode leaf(Kind k, int start) {

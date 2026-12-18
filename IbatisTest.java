@@ -351,6 +351,32 @@ public class IbatisTest {
             }
         }
 
+        // SQL 블록 주석이 CDATA·XML 주석을 건너 닫히는 경우: iBatis 가 보내는 SQL 에서는 닫힌 주석이므로 오류가 아니다
+        String spanned = "<select id=\"q\">SELECT O.ORDER_NO FROM TB_ORDER O WHERE O.ORDER_DT >= #fromDt#\n"
+                + "/*  AND (SELECT COUNT(H.CUST_NO) FROM TB_SEND_HIS H\n"
+                + "      WHERE H.SEND_RSLT <![CDATA[ <> ]]> 1\n"
+                + "      <!-- AND H.SEND_TIME = SYSDATE -->\n"
+                + "      ) <![CDATA[ < ]]> 6\n*/\n"
+                + "<isNotEmpty property=\"cnt\"> AND O.SEND_CNT <![CDATA[ >= ]]> #cnt# </isNotEmpty></select>";
+        IbatisFormatter.Result sp = new IbatisFormatter().format(spanned);
+        String spBody = spanned.substring(spanned.indexOf("/*"), spanned.indexOf("*/") + 2);
+        check("주석이 CDATA·XML 주석을 건너 닫힘: 오류 아님, 주석 원문 그대로", !sp.hasErrors && sp.verified && sp.output.contains(spBody));
+        if (sp.hasErrors || !sp.output.contains(spBody)) {
+            System.out.println("   실제: " + sp.issues + "\n" + sp.output);
+        }
+        // 주석 사이에 열고 닫힘이 맞는 태그가 껴도 */ 가 태그 밖이면 늘 닫힌 주석: 오류 아님, 태그까지 원문 그대로
+        String tagged = "<select id=\"q\">SELECT A FROM T /* x <isNotEmpty property=\"a\"> AND B = #a# </isNotEmpty>\n<isEqual property=\"b\" compareValue=\"Y\"/> */</select>";
+        IbatisFormatter.Result tg = new IbatisFormatter().format(tagged);
+        check("주석 안의 태그: 오류 아님, 원문 그대로", !tg.hasErrors && tg.verified
+                && tg.output.contains(tagged.substring(tagged.indexOf("/*"), tagged.indexOf("*/") + 2)));
+        // */ 가 태그 안에 있으면 조건에 따라 주석이 안 닫히므로 오류
+        expectError("<select id=\"q\">SELECT A FROM T /* x <isNotEmpty property=\"a\"> AND B = 1 */ </isNotEmpty></select>", "블록 주석");
+        // 문장 태그가 먼저 닫히면 오류
+        expectError("<select id=\"q\">SELECT A FROM T /* x </select><select id=\"r\">SELECT 1 FROM DUAL */</select>", "블록 주석");
+        // 문자열 안의 /*, 줄 주석 안의 /* 는 주석 시작이 아니다
+        expectNoErr("<select id=\"q\">SELECT A FROM T WHERE B = '/*' AND C <![CDATA[ < ]]> 1 AND D = '*/'</select>");
+        expectNoErr("<select id=\"q\">SELECT A FROM T -- 메모 /*\nWHERE C <![CDATA[ < ]]> 1 -- */\n</select>");
+
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

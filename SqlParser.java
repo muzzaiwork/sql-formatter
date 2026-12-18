@@ -1761,6 +1761,27 @@ public class SqlParser {
     private static final Set<String> FROM_EXTRA_WORDS = new HashSet<String>(Arrays.asList(
             "PARTITION", "SUBPARTITION", "SAMPLE", "PIVOT", "UNPIVOT", "AS", "VERSIONS", "MODEL"));
 
+    /**
+     * Oracle 예약어가 아니라 테이블 별칭으로 쓸 수 있는 낱말(TIME, DAY 등). 식 안에서는 AT TIME ZONE, INTERVAL … DAY TO SECOND,
+     * EXTRACT(YEAR FROM …) 로 쓰여 KEYWORDS 에 있지만, FROM 항목에서 테이블 이름·인라인 뷰 바로 뒤에 오면 별칭밖에 될 수 없다.
+     */
+    private static final Set<String> SOFT_TABLE_ALIASES = new HashSet<String>(Arrays.asList(
+            "TIME", "ZONE", "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND", "LOCAL"));
+
+    private static boolean softTableAlias(SqlTokenizer.Token t, Node prev) {
+        if (t.type != SqlTokenizer.Type.WORD || !SOFT_TABLE_ALIASES.contains(t.upper())) {
+            return false;
+        }
+        if (prev instanceof GroupNode) {
+            return ((GroupNode) prev).query != null;
+        }
+        if (!(prev instanceof TokNode)) {
+            return false;
+        }
+        SqlTokenizer.Token pt = ((TokNode) prev).tok;
+        return (pt.type == SqlTokenizer.Type.WORD && !KEYWORDS.contains(pt.upper())) || pt.type == SqlTokenizer.Type.QUOTED_IDENT;
+    }
+
     /** FROM 항목 모양 판별: 테이블 / 인라인 뷰 / 그 밖, 별칭 분리, 쉼표 누락 검사 */
     private void analyzeFromItem(FromItem fi, boolean checkExtra) {
         List<Node> ps = fi.body.parts;
@@ -1769,7 +1790,8 @@ public class SqlParser {
         }
         // 별칭 분리
         int n = ps.size();
-        if (n >= 2 && ps.get(n - 1) instanceof TokNode && isAliasCandidate(((TokNode) ps.get(n - 1)).tok)) {
+        if (n >= 2 && ps.get(n - 1) instanceof TokNode && (isAliasCandidate(((TokNode) ps.get(n - 1)).tok)
+                || softTableAlias(((TokNode) ps.get(n - 1)).tok, ps.get(n - 2)))) {
             Node prev = ps.get(n - 2);
             boolean ok = true;
             if (prev instanceof TokNode) {

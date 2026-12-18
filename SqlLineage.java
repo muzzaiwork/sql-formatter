@@ -2479,7 +2479,8 @@ public class SqlLineage {
             SqlTokenizer.Token t = ((SqlParser.TokNode) ps.get(i)).tok;
             if (i % 2 == 0) {
                 if (!(t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT)
-                        || (t.type == SqlTokenizer.Type.WORD && SqlParser.KEYWORDS.contains(t.upper()))) {
+                        || (t.type == SqlTokenizer.Type.WORD && SqlParser.KEYWORDS.contains(t.upper()) && i == ps.size() - 1)) {
+                    // 별칭 자리(TIME.COL 의 TIME)는 키워드 낱말이어도 된다
                     return false;
                 }
             } else if (t.type != SqlTokenizer.Type.DOT) {
