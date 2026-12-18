@@ -195,6 +195,22 @@ public class LineageTest {
             check("C41 \uC544\uC6B0\uD130 \uC720\uC9C0: " + k, t.conditions.get(0).contains("\uAE30\uC900 \uD589\uC740 \uC720\uC9C0")
                     && !t.conditions.get(1).contains("\uC774\uB108") && !t.conditions.get(1).contains("\uC5EC\uAE30\uC11C \uBE60\uC9D1\uB2C8\uB2E4"));
         }
+        {
+            // 건수(COUNT): 세는 테이블을 원천으로, 경로 밖 안쪽 인라인 뷰의 WHERE 도 영향 조건으로
+            String cq = "SELECT A.X, B.CNT FROM TB_A A JOIN (SELECT K, COUNT(*) CNT FROM (SELECT K FROM TB_U WHERE F = '1') GROUP BY K) B ON A.K = B.K";
+            SqlLineage.Trace ct = trace(cq, "CNT", null).traces.get(0);
+            String cc = ct.conditions.toString();
+            check("COUNT(*) \uc6d0\ucc9c = \ud589 \uac74\uc218", ct.origins.contains("TB_U (\ud589 \uac74\uc218)"));
+            check("COUNT(*) \uc548\ucabd \uc870\uac74", cc.contains("WHERE F = '1'") && cc.contains("GROUP BY K"));
+            SqlLineage.Trace xt = trace(cq, "X", null).traces.get(0);
+            check("COUNT \uc544\ub2cc \ucef4\ub7fc\uc740 \uadf8\ub300\ub85c", !xt.conditions.toString().contains("F = '1'") && xt.origins.contains("TB_A.X"));
+            // 아우터 조인 쪽·DUAL 은 건수 원천이 아님, COUNT(컬럼)은 원천이 컬럼
+            String oq = "SELECT COUNT(*) N, COUNT(O.ORDER_NO) M FROM TB_ORDER O LEFT JOIN TB_PAY P ON P.ORDER_NO = O.ORDER_NO";
+            SqlLineage.Trace ot = trace(oq, "N", null).traces.get(0);
+            check("COUNT(*) \uc544\uc6b0\ud130 \uc870\uc778 \ucabd \ube7c\uae30", ot.origins.contains("TB_ORDER (\ud589 \uac74\uc218)") && ot.origins.size() == 1);
+            SqlLineage.Trace mt = trace(oq, "M", null).traces.get(0);
+            check("COUNT(\ucef4\ub7fc) \uc6d0\ucc9c", mt.origins.contains("TB_ORDER.ORDER_NO") && mt.origins.size() == 1);
+        }
 
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {

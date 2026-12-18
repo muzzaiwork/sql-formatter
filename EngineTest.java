@@ -481,6 +481,27 @@ public class EngineTest {
             System.out.println("   실제: " + bnd);
         }
 
+        // 추적 컬럼 여러 개: 축약 쿼리는 한 쿼리로 묶는다 (경로 설명은 컬럼마다)
+        {
+            String mq = "WITH V AS (SELECT CUST_ID FROM TB_CUST WHERE GRADE = 'VIP')"
+                    + " SELECT O.ORDER_NO, (SELECT C.CUST_NM FROM TB_CUST C WHERE C.CUST_ID = O.CUST_ID) CUST_NM, X.ITEM_CNT, X.TOT_AMT"
+                    + " FROM TB_ORDER O JOIN V ON V.CUST_ID = O.CUST_ID"
+                    + " JOIN (SELECT I.ORDER_NO, COUNT(*) ITEM_CNT, SUM(I.QTY) TOT_AMT FROM TB_ORDER_ITEM I GROUP BY I.ORDER_NO) X ON X.ORDER_NO = O.ORDER_NO"
+                    + " ORDER BY O.ORDER_NO";
+            SqlMateEngine.Report mr = SqlMateEngine.process(mq, null, Arrays.asList("ITEM_CNT", "CUST_NM", "NO_SUCH"), false);
+            String mx = mr.traceExtracts.isEmpty() ? "" : mr.traceExtracts.get(0);
+            check("추적 여러 개: 축약 한 쿼리로 묶음", mr.traceExtracts.size() == 1 && mx.startsWith("-- 추적 컬럼 묶음: ITEM_CNT, CUST_NM\n")
+                    && mx.contains(") CUST_NM\n     , X.ITEM_CNT\n") && !mx.contains("TOT_AMT") && !mx.contains("ORDER BY O.ORDER_NO")
+                    && mr.traces.size() == 4 && mr.traces.get(0).contains("'추적 컬럼 묶음' 에 다른 추적 컬럼과 함께")
+                    && mr.traces.get(2).contains("찾을 수 없습니다") && mr.traces.get(3).startsWith("추적 컬럼 묶음: ITEM_CNT, CUST_NM"));
+            if (mr.traceExtracts.size() != 1) {
+                System.out.println("   실제: " + mr.traceExtracts);
+            }
+            mr = SqlMateEngine.process(mq, null, Arrays.asList("ITEM_CNT"), false);
+            check("추적 하나는 예전 그대로", mr.traceExtracts.size() == 1 && mr.traceExtracts.get(0).startsWith("-- 추적 컬럼: ITEM_CNT\n")
+                    && mr.traces.size() == 1);
+        }
+
         // 예약어가 아닌 TIME·DAY 등은 테이블 별칭으로 쓸 수 있다 (FROM 에 없는 이름 오류 아님, 추적도 가공 없음)
         {
             String tmq = "SELECT TIME.CALL_CNT, O.ORDER_NO FROM TB_ORDER O JOIN TB_CALL_TIME_CTRL TIME ON TIME.CUST_NO = O.CUST_NO"
@@ -531,6 +552,25 @@ public class EngineTest {
                 SqlFormatter.defaultAliasHeader = alias0;
                 SqlFormatter.defaultSpecComments = spec0;
             }
+        }
+
+        {
+            // 결과 칸 접기 구간: 여러 줄 서브쿼리·CASE·동적 태그만, 문자열·주석 안 괄호는 무시
+            String ft = "SELECT A.X\n"
+                    + "     , CASE WHEN A.Y = '(' THEN 1\n"
+                    + "            ELSE 2\n"
+                    + "       END Z -- 끝 (\n"
+                    + "  FROM (SELECT X, Y\n"
+                    + "          FROM TB_A) A  -- 주석\n"
+                    + " WHERE A.K IN (SELECT K FROM TB_B)";
+            java.util.List<SqlMateGui.Fold.Region> rs = SqlMateGui.Fold.scan(ft);
+            check("접기 구간 2개(CASE, 인라인 뷰)", rs.size() == 2 && rs.get(0).start == 1 && rs.get(0).end == 3
+                    && rs.get(1).start == 4 && rs.get(1).end == 5);
+            check("접기 끝 표시(주석 뺌)", rs.size() == 2 && rs.get(0).tail.equals("END Z") && rs.get(1).tail.equals(") A"));
+            String fx = "<select id=\"a\">\n  SELECT X\n    FROM T\n  <isNotEmpty property=\"k\">\n    WHERE K = #k#\n  </isNotEmpty>\n</select>";
+            java.util.List<SqlMateGui.Fold.Region> xs = SqlMateGui.Fold.scan(fx);
+            check("접기 iBatis 태그", xs.size() == 2 && xs.get(0).start == 0 && xs.get(0).end == 6 && xs.get(1).start == 3
+                    && xs.get(1).end == 5 && xs.get(1).tail.equals("</isNotEmpty>"));
         }
 
         System.out.println("EngineTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);

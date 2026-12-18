@@ -56,6 +56,8 @@ public class SqlLineage {
         public final List<String> conditions = new ArrayList<String>();
         public final List<String> extracts = new ArrayList<String>();
         final List<Visit> visits = new ArrayList<Visit>();
+        /** 건수(COUNT)를 정하는 안쪽 인라인 뷰·WITH절 블록 (경로 밖이지만 조건이 건수에 영향) */
+        final List<Visit> rowVisits = new ArrayList<Visit>();
     }
 
     public static class Result {
@@ -69,6 +71,10 @@ public class SqlLineage {
         public final List<String> executableNotes = new ArrayList<String>();
         /** 축약 쿼리의 구조(원본 토큰을 그대로 씀). 쿼리 트리를 추적 컬럼 관련 부분만으로 좁힐 때 쓴다. 축약이 없으면 null */
         public SqlParser.QueryNode executableQuery;
+        /** 최종 SELECT 에서 이 컬럼이 몇 번째 항목인지(0부터). 찾지 못했거나 SELECT * 로 찾았으면 -1. 여러 컬럼 묶음 축약에 쓴다 */
+        public int itemIndex = -1;
+        /** 여러 컬럼 묶음 축약에 들어가 이 컬럼 혼자의 축약 쿼리는 싣지 않음 */
+        public boolean executableInGroup;
         /** INSERT ... SELECT 에서 대상 컬럼을 SELECT 항목 위치로 찾았을 때의 설명 */
         public String insertNote;
 
@@ -129,7 +135,10 @@ public class SqlLineage {
                     }
                 }
             }
-            if (executable != null) {
+            if (executable != null && executableInGroup) {
+                // "영향 요소만 남긴 쿼리(축약): 아래 '추적 컬럼 묶음' 에 다른 추적 컬럼과 함께 있습니다."
+                sb.append('\n').append("\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucffc\ub9ac(\ucd95\uc57d): \uc544\ub798 '\ucd94\uc801 \uceec\ub7fc \ubb36\uc74c' \uc5d0 \ub2e4\ub978 \ucd94\uc801 \uceec\ub7fc\uacfc \ud568\uaed8 \uc788\uc2b5\ub2c8\ub2e4.\n");
+            } else if (executable != null) {
                 // 실행 가능한 축약 쿼리는 문장 전체에 대해 하나만 만든다(UNION 갈래가 여러 개여도 한 번).
                 sb.append('\n').append("\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucffc\ub9ac(\ucd95\uc57d):\n");
                 sb.append(executableText());
@@ -319,6 +328,7 @@ public class SqlLineage {
             r.traces.add(t);
         }
         if (!matches.isEmpty()) {
+            r.itemIndex = matches.get(0);
             r.executable = executableSlice(st, matches.get(0), want, r.executableNotes);
         } else if (branches.size() == 1 && r.traces.size() == 1 && first.items.size() == 1
                 && (isBareStar(first.items.get(0)) || starQualifier(first.items.get(0)) != null)
@@ -789,6 +799,9 @@ public class SqlLineage {
     }
 
     private void pruneTop(SqlParser.QueryNode q, int idx, List<String> notes) {
+        // 여러 컬럼 묶음이면 그 항목들(원래 순서), 아니면 idx 하나
+        List<Integer> keepIdx = multiIdx != null ? multiIdx : Collections.singletonList(idx);
+        int maxIdx = Collections.max(keepIdx);
         String why = null;
         if (!plainBlocks(q)) {
             why = "\ucd5c\uc885 SELECT \uac00 \uad04\ud638\ub85c \ubb36\uc778 \uc9d1\ud569 \uc5f0\uc0b0\uc774\ub77c \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
@@ -802,10 +815,10 @@ public class SqlLineage {
             SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
             if (hasDistinct(blk)) {
                 why = "\ucd5c\uc885 SELECT \uac00 DISTINCT \ub77c \uceec\ub7fc\uc744 \uc904\uc774\uba74 \uc911\ubcf5 \uc81c\uac70 \uacb0\uacfc(\uac74\uc218)\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
-            } else if (idx >= blk.items.size()) {
+            } else if (maxIdx >= blk.items.size()) {
                 why = "UNION \ube14\ub85d\uc758 \uceec\ub7fc \uc218\uac00 \uc11c\ub85c \ub2ec\ub77c \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
             } else if (blk.get(SqlParser.ClauseKind.GROUP_BY) == null && anyAgg(blk.items)
-                    && !containsAgg(blk.items.get(idx).expr)) {
+                    && !allAgg(blk.items, keepIdx)) {
                 why = "\uc9d1\uacc4 \ud568\uc218\uac00 \uc788\ub294 SELECT \ub77c \uceec\ub7fc\uc744 \uc904\uc774\uba74 \uac74\uc218\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
             } else {
                 for (SqlParser.Clause c : blk.clauses) {
@@ -824,9 +837,12 @@ public class SqlLineage {
             }
             SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
             if (why == null) {
-                SqlParser.Item keep = blk.items.get(idx);
+                List<SqlParser.Item> keep = new ArrayList<SqlParser.Item>();
+                for (int k : keepIdx) {
+                    keep.add(blk.items.get(k));
+                }
                 blk.items.clear();
-                blk.items.add(keep);
+                blk.items.addAll(keep);
             }
             for (int i = blk.clauses.size() - 1; i >= 0; i--) {
                 SqlParser.Clause c = blk.clauses.get(i);
@@ -853,6 +869,42 @@ public class SqlLineage {
         }
         if (droppedLock) {
             notes.add("FOR UPDATE \ub294 \uc2e4\ud589 \uc2dc \uc7a0\uae08\uc774 \uac78\ub9ac\uc9c0 \uc54a\ub3c4\ub85d \ube90\uc2b5\ub2c8\ub2e4.");
+        }
+    }
+
+    private boolean allAgg(List<SqlParser.Item> items, List<Integer> idxs) {
+        for (int k : idxs) {
+            if (!containsAgg(items.get(k).expr)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** pruneTop 이 남길 항목들 (combinedSlice 동안만, 원래 순서) */
+    private List<Integer> multiIdx;
+
+    /**
+     * 여러 추적 컬럼을 한 쿼리로 묶은 축약: 각 컬럼의 trace 결과(itemIndex)를 모아 그 항목들만 남긴다.
+     * 행(건수)을 정하는 부분은 하나씩 할 때와 같고, 인라인 뷰·WITH 는 남긴 항목들이 쓰는 컬럼을 모두 둔다.
+     * 두 개 이상 모이지 않거나 만들 수 없으면 null. notes 에 설명 줄.
+     */
+    public String combinedSlice(SqlParser.Statement st, List<Result> results, List<String> notes) {
+        java.util.TreeSet<Integer> idx = new java.util.TreeSet<Integer>();
+        List<String> names = new ArrayList<String>();
+        for (Result r : results) {
+            if (r.message == null && r.itemIndex >= 0 && idx.add(r.itemIndex)) {
+                names.add(r.target);
+            }
+        }
+        if (idx.size() < 2) {
+            return null;
+        }
+        multiIdx = new ArrayList<Integer>(idx);
+        try {
+            return executableSlice(st, multiIdx.get(0), join(names, ", "), notes);
+        } finally {
+            multiIdx = null;
         }
     }
 
@@ -1411,6 +1463,11 @@ public class SqlLineage {
             }
             resolveRef(t, blk, ref, depth, ctx, v);
         }
+        // 건수(COUNT): 세는 행을 정하는 FROM 원천과 안쪽 인라인 뷰 조건
+        int cnt = countKind(it.expr);
+        if (cnt != 0) {
+            rowSources(t, blk, ctx, cnt == 2, new java.util.IdentityHashMap<SqlParser.SelectBlock, Boolean>(), 0);
+        }
         // 스칼라 서브쿼리
         List<SqlParser.QueryNode> subs = new ArrayList<SqlParser.QueryNode>();
         SqlParser.findSubqueries(it.expr, subs);
@@ -1430,6 +1487,112 @@ public class SqlLineage {
                 traceItem(t, sb, sb.items.get(0), depth + 1, sloc, sctx);
             }
         }
+    }
+
+    /**
+     * 식(서브쿼리 안은 빼고)의 COUNT 호출 종류: 0 없음, 1 COUNT(컬럼), 2 COUNT(*)·COUNT(1) 처럼 컬럼 없이 행만 세는 것
+     */
+    private static int countKind(SqlParser.Expr e) {
+        int k = 0;
+        if (e == null) {
+            return 0;
+        }
+        for (SqlParser.Node n : e.parts) {
+            if (n instanceof SqlParser.GroupNode) {
+                SqlParser.GroupNode g = (SqlParser.GroupNode) n;
+                if (g.query != null) {
+                    continue;
+                }
+                if (g.functionCall && "COUNT".equalsIgnoreCase(g.functionName)) {
+                    List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+                    for (SqlParser.Expr a : g.args) {
+                        SqlParser.findColumnRefs(a, refs);
+                    }
+                    k = Math.max(k, refs.isEmpty() ? 2 : 1);
+                }
+                for (SqlParser.Expr a : g.args) {
+                    k = Math.max(k, countKind(a));
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                k = Math.max(k, countKind(c.subject));
+                for (SqlParser.When w : c.whens) {
+                    k = Math.max(k, Math.max(countKind(w.cond), countKind(w.result)));
+                }
+                k = Math.max(k, countKind(c.elseExpr));
+            }
+        }
+        return k;
+    }
+
+    /**
+     * 건수를 정하는 행의 출처: 아우터 조인으로 붙은 쪽을 뺀 FROM 항목. 인라인 뷰·WITH절이면 그 안으로 들어가
+     * 조건(WHERE·조인·GROUP BY)을 영향 조건에 넣고, 테이블이면 (행만 셀 때) "테이블 (행 건수)" 를 원천으로 넣는다.
+     */
+    private void rowSources(Trace t, SqlParser.SelectBlock blk, Ctx ctx, boolean origin,
+                            Map<SqlParser.SelectBlock, Boolean> seen, int level) {
+        if (level > 20 || seen.put(blk, Boolean.TRUE) != null) {
+            return;
+        }
+        SqlParser.Clause f = blk.get(SqlParser.ClauseKind.FROM);
+        if (f == null) {
+            return;
+        }
+        for (SqlParser.FromItem fi : f.from) {
+            String jt = fi.isJoin() ? fi.joinText() : "";
+            if (jt.startsWith("LEFT") || jt.startsWith("RIGHT") || jt.startsWith("FULL")) {
+                continue; // 아우터 조인으로 붙은 쪽은 기준 행을 줄이지 않는다
+            }
+            SqlParser.QueryNode q = null;
+            String loc = null;
+            if (fi.kind == SqlParser.FromKind.SUBQUERY && fi.subquery != null) {
+                q = fi.subquery;
+                String name = fi.refName();
+                loc = name == null ? "[\uC778\uB77C\uC778 \uBDF0(\uBCC4\uCE6D \uC5C6\uC74C)]" : "[\uC778\uB77C\uC778 \uBDF0 " + name + "]";
+            } else if (fi.kind == SqlParser.FromKind.TABLE && ctx != null && ctx.ctes.containsKey(fi.tableName)) {
+                q = ctx.ctes.get(fi.tableName).body.query;
+                loc = "[WITH\uC808 " + fi.tableName + "]";
+            } else if (fi.kind == SqlParser.FromKind.TABLE && fi.tableName != null) {
+                if (origin && !"DUAL".equalsIgnoreCase(fi.tableName) && !fi.tableName.toUpperCase(Locale.ROOT).endsWith(".DUAL")) {
+                    t.origins.add(fi.tableName + " (\uD589 \uAC74\uC218)");
+                }
+                continue;
+            }
+            if (q == null) {
+                continue;
+            }
+            Ctx sub = new Ctx(ctx);
+            addCtes(sub, q);
+            List<SqlParser.SelectBlock> bs = new ArrayList<SqlParser.SelectBlock>();
+            flatten(q, bs);
+            for (int i = 0; i < bs.size(); i++) {
+                SqlParser.SelectBlock b = bs.get(i);
+                if (!onPath(t, b)) {
+                    Visit v = new Visit();
+                    v.block = b;
+                    v.location = bs.size() > 1 ? "[" + strip(loc) + " / UNION \uBE14\uB85D " + (i + 1) + "]" : loc;
+                    v.trivial = true;
+                    t.rowVisits.add(v);
+                }
+                Ctx c = new Ctx(sub);
+                c.block = b;
+                rowSources(t, b, c, origin, seen, level + 1);
+            }
+        }
+    }
+
+    private static boolean onPath(Trace t, SqlParser.SelectBlock b) {
+        for (Visit v : t.visits) {
+            if (v.block == b) {
+                return true;
+            }
+        }
+        for (Visit v : t.rowVisits) {
+            if (v.block == b) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 컬럼 참조 하나의 출처를 찾아 따라간다 */
@@ -1649,6 +1812,12 @@ public class SqlLineage {
         List<String[]> conds = new ArrayList<String[]>();
         for (Visit v : order) {
             collectConditions(v, conds);
+        }
+        for (Visit v : t.rowVisits) {
+            if (!blocks.containsKey(v.block)) {
+                blocks.put(v.block, v);
+                collectConditions(v, conds);
+            }
         }
         Set<String> locs = new LinkedHashSet<String>();
         for (String[] c : conds) {

@@ -435,10 +435,16 @@ public class SqlAnalyzer {
             if (hasSub(it.expr)) {
                 String nm = it.outputName();
                 subLabel = "\uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac" + (nm != null ? " \u2192 " + nm : "");
+                boolean caseItem = !it.expr.parts.isEmpty() && it.expr.parts.get(0) instanceof SqlParser.CaseNode;
+                caseName = caseItem && nm != null ? " \u2192 " + nm : "";
+                if (caseItem) {
+                    subLabel = null;
+                }
                 try {
                     skSubs(it.expr, sel);
                 } finally {
                     subLabel = null;
+                    caseName = "";
                 }
             }
         }
@@ -538,9 +544,15 @@ public class SqlAnalyzer {
                                     && ((SqlParser.TokNode) ps.get(i - 2)).tok.is("NOT") ? "NOT " : "") + pt.upper() + " ";
                         }
                     }
-                    String lb = subLabel != null ? subLabel : kind + "\uc11c\ube0c\ucffc\ub9ac";
+                    String keep = subLabel;
+                    String lb = keep != null ? keep : kind + "\uc11c\ube0c\ucffc\ub9ac";
+                    // 안쪽 서브쿼리는 이 이름을 물려받지 않고, 같은 식의 다음 서브쿼리(NVL((SELECT…)) + NVL((SELECT…)))는 같은 이름
                     subLabel = null;
-                    skQuery(g.query, parent, lb);
+                    try {
+                        skQuery(g.query, parent, lb);
+                    } finally {
+                        subLabel = keep;
+                    }
                     Node made = parent.kids.get(parent.kids.size() - 1);
                     if (made.line == 0 && lineOf(g.open) > 0) {
                         // 서브쿼리 마디도 결과 줄로 이동할 수 있게 행 번호를 단다
@@ -554,16 +566,55 @@ public class SqlAnalyzer {
                     }
                 }
             } else if (n instanceof SqlParser.CaseNode) {
-                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
-                skSubs(c.subject, parent);
-                for (SqlParser.When w : c.whens) {
-                    skSubs(w.cond, parent);
-                    skSubs(w.result, parent);
-                }
-                skSubs(c.elseExpr, parent);
+                skCase((SqlParser.CaseNode) n, parent);
             }
         }
     }
+
+    /**
+     * CASE 안의 서브쿼리: "CASE → 결과 컬럼" 마디 아래 WHEN 조건별·ELSE 마디로 묶는다
+     * (WHEN 조건의 서브쿼리를 스칼라 서브쿼리처럼 따로 늘어놓지 않게).
+     */
+    private void skCase(SqlParser.CaseNode c, Node parent) {
+        // 안쪽 서브쿼리를 그리는 동안 caseName 이 비워질 수 있어 먼저 잡아 둔다
+        String name = caseName;
+        caseName = "";
+        Node holder = new Node("", 0);
+        if (hasSub(c.subject)) {
+            subLabel = null;
+            skSubs(c.subject, holder);
+        }
+        for (SqlParser.When w : c.whens) {
+            boolean condSub = hasSub(w.cond);
+            boolean resSub = hasSub(w.result);
+            if (!condSub && !resSub) {
+                continue;
+            }
+            Node wn = holder.add(new Node(cut("WHEN " + flat(w.cond), 80), lineOf(w.whenTok)));
+            if (condSub) {
+                subLabel = null;
+                skSubs(w.cond, wn);
+            }
+            if (resSub) {
+                subLabel = "THEN \uc11c\ube0c\ucffc\ub9ac";
+                skSubs(w.result, wn);
+            }
+        }
+        if (hasSub(c.elseExpr)) {
+            Node en = holder.add(new Node("ELSE", lineOf(c.elseTok)));
+            subLabel = null;
+            skSubs(c.elseExpr, en);
+        }
+        subLabel = null;
+        if (holder.kids.isEmpty()) {
+            return;
+        }
+        Node cn = parent.add(new Node("CASE" + name, lineOf(c.caseTok)));
+        cn.kids.addAll(holder.kids);
+    }
+
+    /** 다음 CASE 마디 이름 뒤에 붙일 " → 결과 컬럼" (SELECT 항목이 CASE 로 시작할 때) */
+    private String caseName = "";
 
     /** 식 안에 서브쿼리가 있는지 */
     private static boolean hasSub(SqlParser.Expr e) {

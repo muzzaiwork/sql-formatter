@@ -97,6 +97,39 @@ public class AnalyzerTest {
         if (!itree.contains("B = #p#")) {
             System.out.println(itree);
         }
+        // CASE 안의 서브쿼리는 "CASE → 컬럼" 아래 WHEN·ELSE 로 묶는다 (스칼라 서브쿼리로 따로 보이지 않게)
+        {
+            String caseQ = "SELECT O.ORDER_NO, CASE WHEN (SELECT COUNT(*) FROM TB_RETURN R WHERE R.ORDER_NO = O.ORDER_NO) > 0 THEN 'RET'"
+                    + " WHEN EXISTS (SELECT 1 FROM TB_CANCEL C WHERE C.ORDER_NO = O.ORDER_NO) THEN (SELECT 'C' FROM DUAL)"
+                    + " ELSE (SELECT S.STAT_NM FROM TB_STAT S WHERE S.STAT_CD = O.STAT_CD) END ORDER_STAT,"
+                    + " (SELECT U.CUST_NM FROM TB_CUST U WHERE U.CUST_ID = O.CUST_ID) CUST_NM FROM TB_ORDER O";
+            String ctree = SqlMateEngine.process(caseQ, null, new java.util.ArrayList<String>(), false).analysis.skeleton.toTree();
+            check("CASE 안 서브쿼리 묶기", ctree.contains("CASE \u2192 ORDER_STAT\n") && ctree.contains("WHEN (SELECT \u2026) > 0\n")
+                    && ctree.contains("WHEN EXISTS (SELECT \u2026)\n") && ctree.contains("THEN 서브쿼리\n") && ctree.contains("ELSE\n")
+                    && !ctree.contains("스칼라 서브쿼리 \u2192 ORDER_STAT") && ctree.contains("스칼라 서브쿼리 \u2192 CUST_NM"));
+            if (!ctree.contains("CASE \u2192 ORDER_STAT")) {
+                System.out.println("   실제:\n" + ctree);
+            }
+        }
+        {
+            // CASE 의 WHEN 서브쿼리 안에 또 스칼라 서브쿼리가 있어도 CASE 마디에 결과 컬럼 이름이 붙는다
+            String nestQ = "SELECT CASE WHEN (SELECT NVL((SELECT SUM(P.PAY_AMT) FROM TB_PAY P WHERE P.CUST_NO = C.CUST_NO), 0) FROM DUAL) > 0"
+                    + " THEN 'PAID' ELSE '' END PAY_STAT FROM TB_CUST C";
+            String ntree = SqlMateEngine.process(nestQ, null, new java.util.ArrayList<String>(), false).analysis.skeleton.toTree();
+            check("CASE 안 겹친 서브쿼리 이름", ntree.contains("CASE \u2192 PAY_STAT\n"));
+            // 한 SELECT 항목 안에 나란히 있는 서브쿼리 둘은 같은 이름(둘 다 스칼라 서브쿼리)
+            String twoQ = "SELECT NVL((SELECT SUM(A.AMT) FROM TB_A A WHERE A.K = C.K), 0) + NVL((SELECT COUNT(1) FROM TB_B B WHERE B.K = C.K), 0) AS TOT FROM TB_CUST C";
+            String ttree = SqlMateEngine.process(twoQ, null, new java.util.ArrayList<String>(), false).analysis.skeleton.toTree();
+            int first = ttree.indexOf("\uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac \u2192 TOT");
+            check("나란한 스칼라 서브쿼리 이름 같게", first >= 0 && ttree.indexOf("\uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac \u2192 TOT", first + 1) > first);
+            if (first < 0) {
+                System.out.println("   실제:\n" + ttree);
+            }
+            if (!ntree.contains("CASE \u2192 PAY_STAT")) {
+                System.out.println("   실제:\n" + ntree);
+            }
+        }
+
         System.out.println("AnalyzerTest: \uc131\uacf5 " + pass + " / \uc2e4\ud328 " + fail);
         if (fail > 0) {
             System.exit(1);

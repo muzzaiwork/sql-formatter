@@ -940,34 +940,81 @@ public class SqlMateEngine {
         // 5. 컬럼 추적
         if (!rep.hasErrors && traceColumns != null) {
             SqlLineage lin = new SqlLineage(spec);
+            String extractHead = (rep.ibatis ? "-- iBatis \ub3d9\uc801 \uc870\uac74\uc740 \ubaa8\ub450 \ucc38(\ud0dc\uadf8 \ub0b4\uc6a9\uc774 \ubaa8\ub450 \ud3ec\ud568)\uc774\ub77c\uace0 \uac00\uc815\ud588\uc2b5\ub2c8\ub2e4.\n" : "")
+                    + (rep.ibatis && twinNote ? "-- \ub2e8, \ub3d9\uc2dc\uc5d0 \ucc38\uc77c \uc218 \uc5c6\ub294 \ud0dc\uadf8(isEmpty/isNotEmpty, \uac12\uc774 \ub2e4\ub978 isEqual)\ub294 \ud55c\ucabd(\uac12\uc774 \uc788\ub294 \ucabd\u00b7\ucc98\uc74c \uac12)\ub9cc \ub123\uc5c8\uc2b5\ub2c8\ub2e4.\n" : "");
+            List<SqlLineage.Result> results = new ArrayList<SqlLineage.Result>();
             for (String col : traceColumns) {
+                if (traceTarget == null) {
+                    results.add(null);
+                    continue;
+                }
+                SqlLineage.Result res;
+                try {
+                    res = lin.trace(traceTarget, col);
+                } catch (RuntimeException e) {
+                    // 추적 내부 오류가 포매팅 결과까지 막지 않도록 이 컬럼만 '확인 불가'로 둔다
+                    res = new SqlLineage.Result();
+                    res.target = col.toUpperCase();
+                    res.message = "\uCEEC\uB7FC \uCD94\uC801 \uC911 \uB0B4\uBD80 \uC624\uB958\uAC00 \uC788\uC5B4 \uCD94\uC801\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uD655\uC778 \uBD88\uAC00). \uD3EC\uB9E4\uD305 \uACB0\uACFC\uB294 \uC815\uC0C1\uC785\uB2C8\uB2E4. (" + e + ")";
+                }
+                results.add(res);
+            }
+            // 여러 컬럼이면 영향 요소만 남긴 쿼리를 하나로 묶는다 (각 컬럼의 경로·조건 설명은 따로)
+            String combined = null;
+            List<String> combinedNotes = new ArrayList<String>();
+            List<String> combinedCols = new ArrayList<String>();
+            if (traceTarget != null && traceColumns.size() > 1) {
+                List<SqlLineage.Result> ok = new ArrayList<SqlLineage.Result>();
+                for (SqlLineage.Result r : results) {
+                    if (r != null && r.message == null && r.itemIndex >= 0 && r.executable != null) {
+                        ok.add(r);
+                    }
+                }
+                try {
+                    combined = lin.combinedSlice(traceTarget, ok, combinedNotes);
+                } catch (RuntimeException e) {
+                    combined = null;
+                }
+                if (combined != null) {
+                    java.util.Set<Integer> seen = new java.util.HashSet<Integer>();
+                    for (SqlLineage.Result r : ok) {
+                        if (seen.add(r.itemIndex)) {
+                            r.executableInGroup = true;
+                            combinedCols.add(r.target);
+                        }
+                    }
+                }
+            }
+            for (int k = 0; k < traceColumns.size(); k++) {
+                String col = traceColumns.get(k);
+                SqlLineage.Result res = results.get(k);
                 StringBuilder sb = new StringBuilder();
                 if (traceNote != null) {
                     sb.append(traceNote).append('\n');
                 }
-                if (traceTarget == null) {
+                if (res == null) {
                     sb.append("\uB300\uC0C1 \uCEEC\uB7FC: ").append(col.toUpperCase()).append('\n')
                             .append("\uCEEC\uB7FC \uCD94\uC801\uC740 SELECT \uBB38\uC5D0\uC11C\uB9CC \uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.\n");
                 } else {
-                    SqlLineage.Result res;
-                    try {
-                        res = lin.trace(traceTarget, col);
-                    } catch (RuntimeException e) {
-                        // 추적 내부 오류가 포매팅 결과까지 막지 않도록 이 컬럼만 '확인 불가'로 둔다
-                        res = new SqlLineage.Result();
-                        res.target = col.toUpperCase();
-                        res.message = "\uCEEC\uB7FC \uCD94\uC801 \uC911 \uB0B4\uBD80 \uC624\uB958\uAC00 \uC788\uC5B4 \uCD94\uC801\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uD655\uC778 \uBD88\uAC00). \uD3EC\uB9E4\uD305 \uACB0\uACFC\uB294 \uC815\uC0C1\uC785\uB2C8\uB2E4. (" + e + ")";
-                    }
                     sb.append(res.toText());
                     addTraceSkeleton(rep, res, spec, traceLines);
-                    String ex = res.extractsOnly();
+                    String ex = res.executableInGroup ? null : res.extractsOnly();
                     if (ex != null && !ex.trim().isEmpty()) {
-                        rep.traceExtracts.add("-- \uCD94\uC801 \uCEEC\uB7FC: " + col.toUpperCase() + "\n"
-                                + (rep.ibatis ? "-- iBatis \ub3d9\uc801 \uc870\uac74\uc740 \ubaa8\ub450 \ucc38(\ud0dc\uadf8 \ub0b4\uc6a9\uc774 \ubaa8\ub450 \ud3ec\ud568)\uc774\ub77c\uace0 \uac00\uc815\ud588\uc2b5\ub2c8\ub2e4.\n" : "")
-                                + (rep.ibatis && twinNote ? "-- \ub2e8, \ub3d9\uc2dc\uc5d0 \ucc38\uc77c \uc218 \uc5c6\ub294 \ud0dc\uadf8(isEmpty/isNotEmpty, \uac12\uc774 \ub2e4\ub978 isEqual)\ub294 \ud55c\ucabd(\uac12\uc774 \uc788\ub294 \ucabd\u00b7\ucc98\uc74c \uac12)\ub9cc \ub123\uc5c8\uc2b5\ub2c8\ub2e4.\n" : "") + ex);
+                        rep.traceExtracts.add("-- \uCD94\uC801 \uCEEC\uB7FC: " + col.toUpperCase() + "\n" + extractHead + ex);
                     }
                 }
                 rep.traces.add(sb.toString());
+            }
+            if (combined != null) {
+                StringBuilder cn = new StringBuilder();
+                for (String n : combinedNotes) {
+                    cn.append("-- ").append(n).append('\n');
+                }
+                String names = combinedCols.toString().replace("[", "").replace("]", "");
+                // "추적 컬럼 묶음: A, B" + 축약 쿼리 (컬럼 추적 탭 맨 앞)
+                rep.traceExtracts.add(0, "-- \uCD94\uC801 \uCEEC\uB7FC \uBB36\uC74C: " + names + "\n" + extractHead + cn + combined + "\n");
+                rep.traces.add("\uCD94\uC801 \uCEEC\uB7FC \uBB36\uC74C: " + names + "\n"
+                        + "\uC601\uD5A5 \uC694\uC18C\uB9CC \uB0A8\uAE34 \uCFFC\uB9AC(\uCD95\uC57D):\n" + cn + combined + "\n");
             }
             // 어느 컬럼도 관련 부분을 고르지 못했으면 전체 트리를 그대로 보인다
             boolean any = false;

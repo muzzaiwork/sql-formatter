@@ -464,3 +464,31 @@
 - 👤: "주석 사이에 isnotempty가 끼어있으면 오류야? 샘플 보여줘" → (오류로 나옴, 실제 iBatis 에서는 */ 가 태그 밖이면 늘 닫힘) → "그렇게 고쳐줘. 이것고 한번 봐줄래" (사진: Oracle SQL 에서 `FROM CIMT… TIME WHERE TIME.CUST_NO = …` 가 'TIME 는 FROM 절에 없는 이름')
 - 🧑‍💻 개발: 주석 사이의 열고 닫힘이 맞는 태그도 건너뜀(태그까지 원문 그대로). `*/` 가 태그 안이거나 바깥 문장 태그가 먼저 닫히면 오류 유지. TIME 별칭: `SqlParser.SOFT_TABLE_ALIASES`(TIME·ZONE·YEAR·MONTH·DAY·HOUR·MINUTE·SECOND·LOCAL)는 FROM 항목에서 테이블 이름·인라인 뷰 바로 뒤면 별칭으로 봄. 식 안의 AT TIME ZONE·INTERVAL … DAY 는 그대로. `SqlLineage.isSimpleColumn` 은 TIME.COL 의 앞자리 키워드 허용(가공 없음으로). IbatisTest 6건(65), EngineTest 1건(91). `bash build.sh` 10종 통과.
 - 결과: 커밋 + main 푸시
+
+### 추적 컬럼 여러 개: 축약 쿼리 한 쿼리로 묶기
+- 👤: "지금 추적컬럼 여러개를 선택하면 각각 쿼리가 나와? 여러개 선택시 묶어서 뽑게끔 나와야될거같은데"
+- 🧑‍💻 개발: `SqlLineage.combinedSlice` (pruneTop 이 여러 항목을 원래 순서로 남김, `Result.itemIndex`). 엔진은 2개 이상 축약 가능하면 `-- 추적 컬럼 묶음: A, B` 한 쿼리를 컬럼 추적 탭 맨 앞에 두고, 묶인 컬럼의 따로 축약은 뺌(로그에는 컬럼마다 경로·조건 + "아래 '추적 컬럼 묶음' 에 함께"). 못 찾은 컬럼·묶지 못한 컬럼은 예전처럼 따로. 탭 이름 숫자는 추적 컬럼 수. EngineTest 2건(93). `bash build.sh` 10종 통과.
+- 결과: 커밋 + main 푸시
+
+### 쿼리 트리: CASE 안의 서브쿼리를 CASE 로 묶기
+- 👤: "select에 case가 있고 case안에 서브쿼리들이 있을때 트리구조에서 스칼라 쿼리로 보일때가있어 이런건 case로 보여져야되지않을까싶어"
+- 원인: SELECT 항목에 서브쿼리가 있으면 첫 서브쿼리에 '스칼라 서브쿼리 → 컬럼' 이름을 붙이고, CASE 안 서브쿼리를 항목 아래에 나란히 늘어놓음.
+- 🧑‍💻 개발: `SqlAnalyzer.skCase` — `CASE → 컬럼` 마디 아래 `WHEN 조건`(조건 서브쿼리, `THEN 서브쿼리`)·`ELSE` 마디로 묶음. 서브쿼리 없는 갈래는 뺌. 추적 경로 트리도 같은 모양. AnalyzerTest 1건(20). `bash build.sh` 10종 통과.
+- 결과: 커밋 + main 푸시
+
+### 큰 쿼리(가상 쇼핑 테이블) 추적 점검
+- Q: 여러 단계 인라인 뷰·CASE 안 스칼라 서브쿼리·UNION ALL·NOT IN·NOT EXISTS 가 섞인 큰 쿼리에서 추적이 잘 되나? (실제 사내 쿼리는 쓰지 않고 같은 모양의 가상 쿼리로 확인)
+- 결과: 13개 컬럼 개별 추적과 4개 묶음 추적 모두 경로·원천·축약 쿼리 정상, 오류 없음.
+- 고침: 쿼리 트리에서 CASE 의 WHEN 서브쿼리 안에 또 스칼라 서브쿼리가 있으면 "CASE → 결과 컬럼" 이름이 빠지던 문제 (안쪽 그리기가 이름을 먼저 지움). AnalyzerTest 1개 추가 (21개).
+- 남은 점(확인 ② 필요): COUNT(*)/COUNT(1) 컬럼은 원천이 "없음"으로 나오고, 경로 밖 인라인 뷰 안의 WHERE(건수를 정하는 조건)가 영향 조건에 빠짐.
+- 👤 확인 ②: "원천+안쪽 조건 둘 다"
+- 🧑‍💻 개발: `SqlLineage.countKind`·`rowSources` — 항목에 COUNT 가 있으면 FROM 항목(아우터 조인으로 붙은 쪽·DUAL 제외)을 따라 안쪽 인라인 뷰·WITH절 블록의 조인·WHERE·GROUP BY 를 영향 조건에 넣음. COUNT(*)·COUNT(1) 처럼 컬럼 없이 셀 때는 원천에 "테이블 (행 건수)". COUNT(컬럼)은 원천이 컬럼 그대로. LineageTest 5건(51). `bash build.sh` 10종 통과.
+- 결과: 커밋 + main 푸시
+- 👤: "방금 샘플쿼리로 트리구조를 봤을때 어색한게없는지봐줘 / 쿼리추출도 pnpintamt로 돌렸을때 잘되는지"
+- 🧑‍💻 개발: 트리에서 한 식 안에 나란한 서브쿼리(NVL((SELECT…)) + NVL((SELECT…)))의 첫째만 '스칼라 서브쿼리', 둘째는 '서브쿼리'로 나오던 것을 같은 이름으로(`skSubs` 가 이름을 한 번 쓰고 지우던 것을 형제에게는 유지). AnalyzerTest 1건(22). PNT_AMT 추적·축약은 정상(NVL → SUM(O.PNT_AMT) → TB_ORDER_MSTR.PNT_AMT, 바깥 WHERE 에 필요한 TEL_NO·SEND_CNT 유지). `bash build.sh` 10종 통과.
+
+### 결과 칸·바인드 결과 접기
+- 👤: "포맥 결과창도 트리구조처럼 접을수 있는 기능이 있으면 좋겠어 / 바인딩결과도"
+- 🧑‍💻 개발: `SqlMateGui.Fold` (새 파일 없이 안쪽 클래스). 여러 줄에 걸친 서브쿼리 `(SELECT|WITH …)`·`CASE … END`·iBatis 태그(`<isNotEmpty>` 등)를 줄 번호 칸의 ▾/▸ 로 접고 폄. 문서 글은 그대로 두고 숨은 줄 높이만 0(`Fold.Kit`·`Para`) → 복사·결과 저장·줄 이동·별칭 강조는 원문 기준 그대로. 접힌 줄 끝에 "⋯ N줄 ) M" 표시(끝 줄 주석은 뺌). 숨은 줄로 커서가 가면(로그·트리·찾기 이동) 자동으로 폄. 줄 번호 칸 오른쪽 클릭: 모두 접기/모두 펴기. 바인드 결과 칸에도 줄 번호 칸 추가. 새 결과가 나오면 접힘 해제. EngineTest 3건(96). `bash build.sh` 10종 통과.
+- 결과: 커밋 + main 푸시
+- 👤: "푸쉬해줘" → GUI_GUIDE(3-2 접기, 5 묶음·건수, 6-1 CASE)·사용법 문서(13쪽)·docs/images/24_fold.png 반영 후 커밋 + main 푸시.

@@ -67,6 +67,10 @@ public class SqlMateGui extends JFrame {
     };
     private final JTextPane logArea = new InfoText.Pane();   // 로그(입력 유형·오류·경고·검증 상태·추적)
     private final JTextPane output = new JTextPane() {    // 포매팅 결과(정렬된 쿼리)
+        protected javax.swing.text.EditorKit createDefaultEditorKit() {
+            return new Fold.Kit(); // 서브쿼리·CASE·동적 태그 접기
+        }
+
         public boolean getScrollableTracksViewportWidth() {
             // 내용이 창보다 좁으면 창 너비에 맞춰 흰 바탕을 끝까지 채우고, 넓으면 가로 스크롤
             java.awt.Container p = getParent();
@@ -296,6 +300,8 @@ public class SqlMateGui extends JFrame {
         logArea.setToolTipText("\uc624\ub958\u00b7\uacbd\uace0 \uc904\uc744 \ud074\ub9ad\ud558\uba74 \uc785\ub825 \uce78\uc758 \uadf8 \uc704\uce58\ub85c \uc774\ub3d9\ud569\ub2c8\ub2e4.");
         installLogJump();
         output.setEditable(false);
+        Fold.install(output);
+        Fold.install(bindResult);
         input.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         logArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         output.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
@@ -790,6 +796,10 @@ public class SqlMateGui extends JFrame {
     private final List<String> bindNames = new ArrayList<String>();
     private javax.swing.JTable bindTable;
     private final JTextPane bindResult = new JTextPane() {
+        protected javax.swing.text.EditorKit createDefaultEditorKit() {
+            return new Fold.Kit();
+        }
+
         public boolean getScrollableTracksViewportWidth() {
             return getParent() == null || getUI().getPreferredSize(this).width <= getParent().getSize().width;
         }
@@ -844,6 +854,7 @@ public class SqlMateGui extends JFrame {
         bindResult.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         JScrollPane rsp = new JScrollPane(bindResult);
         rsp.setBorder(BorderFactory.createEmptyBorder());
+        rsp.setRowHeaderView(new LineGutter(bindResult)); // 줄 번호 + 접기 표시
 
         JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tsp, rsp);
         sp.setBorder(BorderFactory.createEmptyBorder());
@@ -1463,7 +1474,7 @@ public class SqlMateGui extends JFrame {
             return;
         }
         StringBuilder rb = new StringBuilder(
-                "-- [\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac] \uceec\ub7fc\ub9c8\ub2e4 \uadf8 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac\uc785\ub2c8\ub2e4. \uc804\uccb4 \ucffc\ub9ac\ub294 \uc704 \uacb0\uacfc \ucc3d\uc5d0 \uadf8\ub300\ub85c \uc788\uc2b5\ub2c8\ub2e4.\n\n");
+                "-- [\uc601\ud5a5 \uc694\uc18c\ub9cc \ub0a8\uae34 \ucd95\uc57d \ucffc\ub9ac] \ucd94\uc801 \uceec\ub7fc\uc5d0 \uc601\ud5a5\uc744 \uc8fc\ub294 \ubd80\ubd84\ub9cc \ub0a8\uae34 \ucffc\ub9ac\uc785\ub2c8\ub2e4. \uc5ec\ub7ec \uceec\ub7fc\uc774\uba74 \ud55c \ucffc\ub9ac\ub85c \ubb36\uc2b5\ub2c8\ub2e4. \uc804\uccb4 \ucffc\ub9ac\ub294 \uc704 \uacb0\uacfc \ucc3d\uc5d0 \uadf8\ub300\ub85c \uc788\uc2b5\ub2c8\ub2e4.\n\n");
         for (String ex : extracts) {
             rb.append(ex).append('\n');
         }
@@ -1471,7 +1482,13 @@ public class SqlMateGui extends JFrame {
         SqlSyntax.recolor(traceArea);
         traceArea.setCaretPosition(0);
         if (idx >= 0) {
-            logTabs.setTitleAt(idx, TRACE_TAB + " (" + extracts.size() + ")");
+            int cols = 0;
+            for (String ex : extracts) {
+                // 묶음은 "-- \ucd94\uc801 \uceec\ub7fc \ubb36\uc74c: A, B" 의 이름 수만큼 센다
+                String head = "-- \ucd94\uc801 \uceec\ub7fc \ubb36\uc74c: ";
+                cols += ex.startsWith(head) ? ex.substring(head.length(), Math.max(head.length(), ex.indexOf('\n'))).split(",").length : 1;
+            }
+            logTabs.setTitleAt(idx, TRACE_TAB + " (" + cols + ")");
             logTabs.setSelectedIndex(idx);
         }
     }
@@ -2724,12 +2741,459 @@ public class SqlMateGui extends JFrame {
     }
 
     /** 텍스트 영역 왼쪽에 줄 번호를 그리는 거터. JScrollPane 의 행 머리글로 붙여 함께 스크롤된다. */
+    static final String L_FOLD_TIP = "\u25be/\u25b8 \ub97c \ub204\ub974\uba74 \uc11c\ube0c\ucffc\ub9ac\u00b7CASE\u00b7\ub3d9\uc801 \ud0dc\uadf8\ub97c \uc811\uac70\ub098 \ud3bc\ub2c8\ub2e4. \uc624\ub978\ucabd \ud074\ub9ad: \ubaa8\ub450 \uc811\uae30/\ud3bc\uae30";
+
+    /**
+     * 결과 칸 접기: 여러 줄에 걸친 서브쿼리·CASE…END·iBatis 동적 태그를 줄 단위로 접는다.
+     * 문서 글은 그대로 두고(복사·저장·이동·강조는 원문 기준) 숨은 줄의 높이만 0 으로 그린다.
+     * 숨은 줄로 커서가 가면(로그·트리에서 이동 등) 그 구간을 자동으로 편다.
+     */
+    static final class Fold {
+        static final String KEY = "sqlmate.fold";
+
+        /** 접을 수 있는 구간: 머리 줄 start ~ 끝 줄 end (0부터). tail 은 끝 줄의 닫는 부분 글(") M", "END X") */
+        static final class Region {
+            final int start;
+            final int end;
+            final String tail;
+
+            Region(int start, int end, String tail) {
+                this.start = start;
+                this.end = end;
+                this.tail = tail;
+            }
+        }
+
+        private final JTextPane pane;
+        private final java.util.Map<Integer, Region> byStart = new java.util.HashMap<Integer, Region>();
+        private final java.util.Set<Integer> folded = new java.util.HashSet<Integer>();
+        private boolean[] hidden = new boolean[0];
+        Runnable onChange;
+
+        private Fold(JTextPane pane) {
+            this.pane = pane;
+        }
+
+        static Fold of(JTextComponent c) {
+            Object o = c.getClientProperty(KEY);
+            return o instanceof Fold ? (Fold) o : null;
+        }
+
+        static void install(final JTextPane pane) {
+            final Fold f = new Fold(pane);
+            pane.putClientProperty(KEY, f);
+            pane.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+                public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                    f.textChanged();
+                }
+
+                public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                    f.textChanged();
+                }
+
+                public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                    // 색만 바뀜
+                }
+            });
+            pane.addCaretListener(new javax.swing.event.CaretListener() {
+                public void caretUpdate(javax.swing.event.CaretEvent e) {
+                    final int line = pane.getDocument().getDefaultRootElement().getElementIndex(e.getDot());
+                    if (f.isHidden(line)) {
+                        SwingUtilities.invokeLater(new Runnable() {
+                            public void run() {
+                                f.unfoldAround(line);
+                            }
+                        });
+                    }
+                }
+            });
+        }
+
+        boolean isHidden(int line) {
+            return line >= 0 && line < hidden.length && hidden[line];
+        }
+
+        boolean isStart(int line) {
+            return byStart.containsKey(line);
+        }
+
+        boolean isFolded(int line) {
+            return folded.contains(line);
+        }
+
+        Region regionAt(int line) {
+            return byStart.get(line);
+        }
+
+        private void textChanged() {
+            String text;
+            try {
+                text = pane.getDocument().getText(0, pane.getDocument().getLength());
+            } catch (javax.swing.text.BadLocationException e) {
+                text = "";
+            }
+            byStart.clear();
+            for (Region r : scan(text)) {
+                byStart.put(r.start, r);
+            }
+            folded.clear();
+            hidden = new boolean[pane.getDocument().getDefaultRootElement().getElementCount()];
+            if (onChange != null) {
+                onChange.run();
+            }
+        }
+
+        void toggle(int line) {
+            if (!byStart.containsKey(line)) {
+                return;
+            }
+            if (!folded.remove(line)) {
+                folded.add(line);
+                // 커서가 접히는 줄 안에 있으면 머리 줄로 옮긴다 (그대로 두면 곧바로 다시 펴진다)
+                Region r = byStart.get(line);
+                javax.swing.text.Element root = pane.getDocument().getDefaultRootElement();
+                int cl = root.getElementIndex(pane.getCaretPosition());
+                if (cl > r.start && cl <= r.end) {
+                    pane.setCaretPosition(root.getElement(r.start).getStartOffset());
+                }
+            }
+            update();
+        }
+
+        void setAll(boolean fold) {
+            folded.clear();
+            if (fold) {
+                folded.addAll(byStart.keySet());
+                pane.setCaretPosition(0);
+            }
+            update();
+        }
+
+        private void unfoldAround(int line) {
+            boolean changed = false;
+            for (Region r : byStart.values()) {
+                if (line > r.start && line <= r.end && folded.remove(r.start)) {
+                    changed = true;
+                }
+            }
+            if (changed) {
+                update();
+            }
+        }
+
+        private void update() {
+            int n = pane.getDocument().getDefaultRootElement().getElementCount();
+            hidden = new boolean[n];
+            for (Integer st : folded) {
+                Region r = byStart.get(st);
+                for (int i = r.start + 1; i <= r.end && i < n; i++) {
+                    hidden[i] = true;
+                }
+            }
+            javax.swing.text.View root = pane.getUI().getRootView(pane);
+            if (root.getViewCount() > 0) {
+                javax.swing.text.View sec = root.getView(0);
+                for (int i = 0; i < sec.getViewCount(); i++) {
+                    sec.getView(i).preferenceChanged(null, true, true);
+                }
+            }
+            pane.revalidate();
+            pane.repaint();
+            if (onChange != null) {
+                onChange.run();
+            }
+        }
+
+        javax.swing.JPopupMenu menu() {
+            javax.swing.JPopupMenu m = new javax.swing.JPopupMenu();
+            javax.swing.JMenuItem all = new javax.swing.JMenuItem("\ubaa8\ub450 \uc811\uae30");
+            all.addActionListener(new ActionListener() {
+                public void actionPerformed(ActionEvent e) {
+                    setAll(true);
+                }
+            });
+            javax.swing.JMenuItem none = new javax.swing.JMenuItem("\ubaa8\ub450 \ud3bc\uae30");
+            none.addActionListener(new ActionListener() {
+                public void actionPerformed(ActionEvent e) {
+                    setAll(false);
+                }
+            });
+            all.setEnabled(!byStart.isEmpty());
+            none.setEnabled(!folded.isEmpty());
+            m.add(all);
+            m.add(none);
+            return m;
+        }
+
+        /**
+         * 접을 수 있는 구간 찾기. 문자열·주석 안은 건너뛴다.
+         * (SELECT|WITH …) 서브쿼리, CASE … END, XML 이면 &lt;태그&gt; … &lt;/태그&gt; 중 여러 줄에 걸친 것.
+         * 같은 줄에서 시작하는 구간이 여럿이면 가장 긴 것 하나.
+         */
+        static List<Region> scan(String text) {
+            String[] lines = text.split("\n", -1);
+            boolean xml = text.trim().startsWith("<");
+            List<Object[]> stack = new ArrayList<Object[]>(); // {kind, line, name}: kind 0 괄호, 1 서브쿼리, 2 CASE, 3 태그
+            java.util.Map<Integer, Region> best = new java.util.TreeMap<Integer, Region>();
+            int line = 0;
+            int lineStart = 0;
+            int n = text.length();
+            int i = 0;
+            while (i < n) {
+                char c = text.charAt(i);
+                if (c == '\n') {
+                    line++;
+                    lineStart = i + 1;
+                    i++;
+                } else if (c == '\'') {
+                    int j = text.indexOf('\'', i + 1);
+                    while (j >= 0 && j + 1 < n && text.charAt(j + 1) == '\'') {
+                        j = text.indexOf('\'', j + 2);
+                    }
+                    int end = j < 0 ? n : j + 1;
+                    line += count(text, i, end);
+                    lineStart = lastLineStart(text, end, lineStart);
+                    i = end;
+                } else if (c == '-' && i + 1 < n && text.charAt(i + 1) == '-') {
+                    int j = text.indexOf('\n', i);
+                    i = j < 0 ? n : j;
+                } else if (c == '/' && i + 1 < n && text.charAt(i + 1) == '*') {
+                    int j = text.indexOf("*/", i + 2);
+                    int end = j < 0 ? n : j + 2;
+                    line += count(text, i, end);
+                    lineStart = lastLineStart(text, end, lineStart);
+                    i = end;
+                } else if (xml && text.startsWith("<!--", i)) {
+                    int j = text.indexOf("-->", i + 4);
+                    int end = j < 0 ? n : j + 3;
+                    line += count(text, i, end);
+                    lineStart = lastLineStart(text, end, lineStart);
+                    i = end;
+                } else if (xml && c == '<' && i + 1 < n && (Character.isLetter(text.charAt(i + 1)) || text.charAt(i + 1) == '/')) {
+                    int gt = text.indexOf('>', i);
+                    if (gt < 0) {
+                        i++;
+                        continue;
+                    }
+                    boolean close = text.charAt(i + 1) == '/';
+                    int k = i + (close ? 2 : 1);
+                    int ns = k;
+                    while (k < gt && !Character.isWhitespace(text.charAt(k)) && text.charAt(k) != '/') {
+                        k++;
+                    }
+                    String name = text.substring(ns, k);
+                    int tagLine = line;
+                    int col = i - lineStart;
+                    line += count(text, i, gt + 1);
+                    lineStart = lastLineStart(text, gt + 1, lineStart);
+                    if (close) {
+                        for (int s = stack.size() - 1; s >= 0; s--) {
+                            Object[] e = stack.get(s);
+                            if ((Integer) e[0] == 3 && name.equals(e[2])) {
+                                while (stack.size() > s) {
+                                    stack.remove(stack.size() - 1);
+                                }
+                                add(best, (Integer) e[1], tagLine, lines[tagLine].substring(col).trim());
+                                break;
+                            }
+                        }
+                    } else if (text.charAt(gt - 1) != '/') {
+                        stack.add(new Object[]{3, tagLine, name});
+                    }
+                    i = gt + 1;
+                } else if (c == '(') {
+                    int j = i + 1;
+                    while (j < n && Character.isWhitespace(text.charAt(j))) {
+                        j++;
+                    }
+                    int w = j;
+                    while (w < n && Character.isLetter(text.charAt(w))) {
+                        w++;
+                    }
+                    String word = text.substring(j, w).toUpperCase(java.util.Locale.ROOT);
+                    stack.add(new Object[]{word.equals("SELECT") || word.equals("WITH") ? 1 : 0, line, null});
+                    i++;
+                } else if (c == ')') {
+                    for (int s = stack.size() - 1; s >= 0; s--) {
+                        int kind = (Integer) stack.get(s)[0];
+                        if (kind == 0 || kind == 1) {
+                            Object[] e = stack.remove(s);
+                            if (kind == 1) {
+                                add(best, (Integer) e[1], line, lines[line].substring(i - lineStart).trim());
+                            }
+                            break;
+                        }
+                        if (kind == 3) {
+                            break; // 태그를 넘어 닫지 않는다
+                        }
+                        stack.remove(s); // 닫히지 않은 CASE
+                    }
+                    i++;
+                } else if (Character.isLetter(c) || c == '_') {
+                    int w = i;
+                    while (w < n && (Character.isLetterOrDigit(text.charAt(w)) || text.charAt(w) == '_'
+                            || text.charAt(w) == '$' || text.charAt(w) == '#' || text.charAt(w) == '.')) {
+                        w++;
+                    }
+                    String word = text.substring(i, w);
+                    if (word.equalsIgnoreCase("CASE")) {
+                        stack.add(new Object[]{2, line, null});
+                    } else if (word.equalsIgnoreCase("END") && !stack.isEmpty() && (Integer) stack.get(stack.size() - 1)[0] == 2) {
+                        Object[] e = stack.remove(stack.size() - 1);
+                        add(best, (Integer) e[1], line, lines[line].substring(i - lineStart).trim());
+                    }
+                    i = w;
+                } else {
+                    i++;
+                }
+            }
+            return new ArrayList<Region>(best.values());
+        }
+
+        private static void add(java.util.Map<Integer, Region> best, int start, int end, String tail) {
+            if (end <= start) {
+                return;
+            }
+            int cm = tail.indexOf("--");
+            if (cm > 0 && tail.indexOf('\'') < 0) {
+                tail = tail.substring(0, cm).trim(); // 끝 줄 주석은 표시에서 뺀다
+            }
+            Region old = best.get(start);
+            if (old == null || old.end < end) {
+                best.put(start, new Region(start, end, tail));
+            }
+        }
+
+        private static int count(String t, int from, int to) {
+            int k = 0;
+            for (int i = from; i < to && i < t.length(); i++) {
+                if (t.charAt(i) == '\n') {
+                    k++;
+                }
+            }
+            return k;
+        }
+
+        private static int lastLineStart(String t, int end, int cur) {
+            int j = t.lastIndexOf('\n', end - 1);
+            return j >= 0 && j + 1 > cur ? j + 1 : cur;
+        }
+
+        /** 접은 줄은 높이 0, 접힌 머리 줄 끝에는 "⋯ N줄 ) M" 표시 */
+        static final class Kit extends javax.swing.text.StyledEditorKit {
+            public javax.swing.text.ViewFactory getViewFactory() {
+                final javax.swing.text.ViewFactory base = super.getViewFactory();
+                return new javax.swing.text.ViewFactory() {
+                    public javax.swing.text.View create(javax.swing.text.Element e) {
+                        if (javax.swing.text.AbstractDocument.ParagraphElementName.equals(e.getName())) {
+                            return new Para(e);
+                        }
+                        return base.create(e);
+                    }
+                };
+            }
+        }
+
+        static final class Para extends javax.swing.text.ParagraphView {
+            Para(javax.swing.text.Element e) {
+                super(e);
+            }
+
+            private Fold fold() {
+                java.awt.Container c = getContainer();
+                return c instanceof JTextComponent ? of((JTextComponent) c) : null;
+            }
+
+            private int line() {
+                javax.swing.text.Element p = getElement().getParentElement();
+                return p == null ? -1 : p.getElementIndex(getStartOffset());
+            }
+
+            private boolean hid() {
+                Fold f = fold();
+                return f != null && f.isHidden(line());
+            }
+
+            public float getPreferredSpan(int axis) {
+                return hid() ? 0 : super.getPreferredSpan(axis);
+            }
+
+            public float getMinimumSpan(int axis) {
+                return hid() ? 0 : super.getMinimumSpan(axis);
+            }
+
+            public float getMaximumSpan(int axis) {
+                return hid() ? 0 : super.getMaximumSpan(axis);
+            }
+
+            public void paint(Graphics g, java.awt.Shape a) {
+                if (hid()) {
+                    return;
+                }
+                super.paint(g, a);
+                Fold f = fold();
+                int ln = line();
+                if (f == null || !f.isFolded(ln)) {
+                    return;
+                }
+                Region r = f.regionAt(ln);
+                try {
+                    java.awt.Shape s = modelToView(Math.max(getStartOffset(), getEndOffset() - 1), a, javax.swing.text.Position.Bias.Forward);
+                    Rectangle at = s.getBounds();
+                    String label = " \u22ef " + (r.end - r.start) + "\uc904 " + r.tail + " ";
+                    java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                    g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                    FontMetrics fm = g2.getFontMetrics();
+                    int x = at.x + fm.charWidth(' ');
+                    int w = fm.stringWidth(label);
+                    int h = fm.getHeight();
+                    int y = at.y + Math.max(0, (at.height - h) / 2);
+                    g2.setColor(Look.tone(new Color(232, 240, 252)));
+                    g2.fillRoundRect(x, y, w, h, 8, 8);
+                    g2.setColor(Look.tone(new Color(150, 180, 220)));
+                    g2.drawRoundRect(x, y, w - 1, h - 1, 8, 8);
+                    g2.setColor(Look.tone(new Color(60, 90, 140)));
+                    g2.drawString(label, x, y + fm.getAscent());
+                    g2.dispose();
+                } catch (javax.swing.text.BadLocationException ignore) {
+                    // 그리기 생략
+                }
+            }
+        }
+    }
+
     static class LineGutter extends JComponent {
         private final JTextComponent area;
 
         LineGutter(JTextComponent area) {
             this.area = area;
             setFont(area.getFont());
+            final Fold fold = Fold.of(area);
+            if (fold != null) {
+                fold.onChange = new Runnable() {
+                    public void run() {
+                        refresh();
+                    }
+                };
+                setToolTipText(L_FOLD_TIP);
+                addMouseListener(new java.awt.event.MouseAdapter() {
+                    public void mousePressed(java.awt.event.MouseEvent e) {
+                        if (e.isPopupTrigger()) {
+                            fold.menu().show(LineGutter.this, e.getX(), e.getY());
+                            return;
+                        }
+                        if (SwingUtilities.isLeftMouseButton(e)) {
+                            fold.toggle(lineAt(e.getY()));
+                        }
+                    }
+
+                    public void mouseReleased(java.awt.event.MouseEvent e) {
+                        if (e.isPopupTrigger()) {
+                            fold.menu().show(LineGutter.this, e.getX(), e.getY());
+                        }
+                    }
+                });
+            }
             // 본문이 바뀌면 줄 수/높이가 달라지므로 거터를 다시 그린다.
             area.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
                 public void insertUpdate(javax.swing.event.DocumentEvent e) {
@@ -2755,8 +3219,37 @@ public class SqlMateGui extends JFrame {
             int lines = Math.max(1, area.getDocument().getDefaultRootElement().getElementCount());
             int digits = Math.max(3, Integer.toString(lines).length());
             FontMetrics fm = getFontMetrics(area.getFont());
-            int w = fm.charWidth('0') * digits + 12;
+            int w = fm.charWidth('0') * digits + 12 + (Fold.of(area) != null ? FOLD_W : 0);
             return new Dimension(w, Math.max(area.getPreferredSize().height, 1));
+        }
+
+        /** 접기 표시(▾/▸) 칸 너비 */
+        static final int FOLD_W = 14;
+
+        /** 화면 y 위치의 줄 번호(0부터) */
+        @SuppressWarnings("deprecation") // 1.8 에는 viewToModel2D 가 없다
+        private int lineAt(int y) {
+            int off = area.viewToModel(new java.awt.Point(0, y));
+            return off < 0 ? -1 : area.getDocument().getDefaultRootElement().getElementIndex(off);
+        }
+
+        /** 접기 표시: 펼침 ▾ / 접힘 ▸ (글꼴과 상관없이 직접 그림) */
+        private static void paintMarker(Graphics g, int x, int cy, boolean folded) {
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(folded ? Look.tone(new Color(0, 102, 204)) : Look.tone(new Color(140, 140, 140)));
+            java.awt.Polygon tri = new java.awt.Polygon();
+            if (folded) {
+                tri.addPoint(x + 3, cy - 5);
+                tri.addPoint(x + 9, cy);
+                tri.addPoint(x + 3, cy + 5);
+            } else {
+                tri.addPoint(x + 1, cy - 3);
+                tri.addPoint(x + 11, cy - 3);
+                tri.addPoint(x + 6, cy + 3);
+            }
+            g2.fillPolygon(tri);
+            g2.dispose();
         }
 
         protected void paintComponent(Graphics g) {
@@ -2770,7 +3263,11 @@ public class SqlMateGui extends JFrame {
             g.setColor(Look.tone(new Color(120, 120, 120)));
             javax.swing.text.Element root = area.getDocument().getDefaultRootElement();
             int n = root.getElementCount();
+            Fold fold = Fold.of(area);
             for (int i = 0; i < n; i++) {
+                if (fold != null && fold.isHidden(i)) {
+                    continue; // 접혀 숨은 줄
+                }
                 try {
                     int off = root.getElement(i).getStartOffset();
                     @SuppressWarnings("deprecation") // JDK 9+ deprecated, 1.8 에는 modelToView2D 가 없다
@@ -2782,9 +3279,13 @@ public class SqlMateGui extends JFrame {
                         continue;
                     }
                     String num = Integer.toString(i + 1);
-                    int x = getWidth() - fm.stringWidth(num) - 6;
+                    int x = getWidth() - fm.stringWidth(num) - 6 - (fold != null ? FOLD_W : 0);
                     int y = r.y + fm.getAscent();
                     g.drawString(num, x, y);
+                    if (fold != null && fold.isStart(i)) {
+                        paintMarker(g, getWidth() - FOLD_W + 1, r.y + r.height / 2, fold.isFolded(i));
+                        g.setColor(Look.tone(new Color(120, 120, 120)));
+                    }
                 } catch (Exception ignore) {
                     // 레이아웃 전이면 생략
                 }
