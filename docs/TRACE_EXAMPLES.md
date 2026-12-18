@@ -5,8 +5,9 @@
 추적 컬럼을 넣으면 **그 컬럼 값과 행(건수)에 영향을 주는 부분만 남긴 축약 쿼리**가 나옵니다. 아래는 실무에서 자주 보는 복잡한 형태 13가지를 실제로 돌린 입력과 결과입니다. 결과는 프로그램 출력을 그대로 붙였습니다.
 
 공통 규칙
-- 남기는 것: 추적 컬럼을 만드는 식, 그 식이 거쳐 가는 WITH·인라인 뷰의 컬럼, 행을 정하는 FROM/JOIN/WHERE/GROUP BY/HAVING/CONNECT BY, 페이징용 ORDER BY
-- 빼는 것: 추적 컬럼과 상관없는 SELECT 컬럼, 어디에서도 안 쓰이는 WITH 항목, 최종 ORDER BY, **행 수를 바꾸지 않는 게 확실한 LEFT JOIN**
+- 남기는 것: 추적 컬럼을 만드는 식, 그 식이 거쳐 가는 WITH·인라인 뷰의 컬럼, 행을 정하는 FROM/JOIN/WHERE/GROUP BY/HAVING/CONNECT BY, 페이징용 ORDER BY, 최종 ORDER BY
+- 빼는 것: 추적 컬럼과 상관없는 SELECT 컬럼, 어디에서도 안 쓰이는 WITH 항목, **행 수를 바꾸지 않는 게 확실한 LEFT JOIN**
+- 최종 ORDER BY 는 원본과 같은 행 순서가 나오도록 남깁니다. 뺀 컬럼의 별칭·번호를 가리키면 원래 식·새 번호로 고칩니다. `$치환$` 정렬, 조건 태그로 ORDER BY 가 여러 개, UNION ALL 이 뺀 컬럼으로 정렬, 정렬 식 안에서 뺀 별칭을 쓰는 경우만 빼고 주석으로 알립니다.
   - LEFT JOIN 은 그 별칭이 다른 곳에 전혀 안 쓰이고, 오른쪽이 조인 키로 많아야 한 건만 붙는 인라인 뷰·WITH 일 때만 뺍니다. 예: `LEFT JOIN (SELECT K, SUM(X) S FROM T GROUP BY K) V ON V.K = A.K`(GROUP BY 키가 모두 ON 에 `V.키 = 바깥 식` 으로 묶임), DISTINCT 의 모든 컬럼이 ON 에 묶인 경우, GROUP BY 없이 집계만 하는 한 건짜리.
   - 일반 테이블 LEFT JOIN, INNER JOIN, 콤마 조인은 행을 늘리거나 거를 수 있어 남깁니다.
 - iBatis 동적 태그는 모두 참으로 펼칩니다. 단 동시에 참일 수 없는 태그(`isEmpty`/`isNotEmpty`, 같은 property 의 다른 값 `isEqual`)는 한쪽만 넣습니다.
@@ -64,41 +65,41 @@ select a.item_no, cu.cust_nm, cu.tel_no, cu.email, nvl(fee.tot_fee, 0) tot_fee, 
 -- 추적 컬럼: TOT_FEE
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 TOT_FEE 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다(아래 LEFT JOIN 은 예외).
--- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 -- 결과에 쓰이지 않고 행 수도 바꾸지 않는 LEFT JOIN 은 뺐습니다: LEFT JOIN OD (조인 키로 한 건만 나오는 인라인 뷰·WITH: GROUP BY 키 또는 DISTINCT 가 ON 조건과 같거나, 집계로 한 건).
 WITH
 FEE AS (
     SELECT F.ITEM_NO
          , SUM(F.FEE_AMT) TOT_FEE
-    FROM   TB_FEE F
-    WHERE  F.FEE_DT BETWEEN #fromDt# AND #toDt#
+      FROM TB_FEE F
+     WHERE F.FEE_DT BETWEEN #fromDt# AND #toDt#
        AND F.FEE_CD = #feeCd#
-    GROUP BY F.ITEM_NO
+     GROUP BY F.ITEM_NO
 ),
 
 CUST AS (
     SELECT C.CUST_NO
          , C.CUST_NM
-    FROM   TB_CUST C
-    WHERE  C.USE_YN = 'Y'
+      FROM TB_CUST C
+     WHERE C.USE_YN = 'Y'
 )
 
 SELECT NVL(FEE.TOT_FEE, 0) TOT_FEE
-FROM   TB_ITEM A
-JOIN   CUST CU
+  FROM TB_ITEM A
+  JOIN CUST CU
     ON CU.CUST_NO = A.CUST_NO
-LEFT JOIN FEE
+  LEFT JOIN FEE
     ON FEE.ITEM_NO = A.ITEM_NO
-WHERE  A.SH_CD     = #shCd#
+ WHERE A.SH_CD     = #shCd#
    AND CU.CUST_NM  LIKE #custNm# || '%'
    AND FEE.TOT_FEE &gt; 0
+ ORDER BY A.ITEM_NO
 ```
 
 볼 점
 - `FEE` 는 `TOT_FEE` 를 만드는 `SUM(F.FEE_AMT)` 와 조인 키 `ITEM_NO` 만 남습니다. 쓰지 않는 `LAST_FEE_DT`·`FEE_CNT` 는 빠집니다.
 - `OD` 는 `ITEM_NO` 로 GROUP BY 한 WITH 라 상품마다 많아야 한 건만 붙고 `TOT_FEE` 에도 안 쓰여서, LEFT JOIN 과 WITH 항목째 빠집니다.
 - `CUST` 는 INNER JOIN 이라 행을 거를 수 있어 남고, WHERE 에 쓰인 `CUST_NM` 도 남습니다.
-- `<isNotEmpty>`·`<isEqual>` 안의 조건은 모두 들어간 것으로 펼칩니다. 최종 ORDER BY 는 값과 무관해서 빠집니다.
+- `<isNotEmpty>`·`<isEqual>` 안의 조건은 모두 들어간 것으로 펼칩니다. 최종 ORDER BY 는 행 순서가 원본과 같도록 남습니다.
 
 ## 2. ROWNUM 페이징 + `SELECT *` + `ORDER BY $sortCol$`
 
@@ -134,24 +135,24 @@ select c.cust_no, c.cust_nm, c.birth_dt, g.cd_nm grade_nm, b.br_nm
 -- 최종 SELECT * 는 추적 컬럼 CUST_NM 만 꺼내도록 바꿨습니다.
 -- $치환$ 이 있어 인라인 뷰·WITH 의 컬럼은 줄이지 않았습니다($치환$ 이 어느 컬럼을 가리킬지 알 수 없음).
 SELECT CUST_NM
-FROM   (SELECT ROWNUM RNUM
+  FROM (SELECT ROWNUM RNUM
              , PG.*
-        FROM   (SELECT C.CUST_NO
+          FROM (SELECT C.CUST_NO
                      , C.CUST_NM
                      , C.BIRTH_DT
                      , G.CD_NM GRADE_NM
                      , B.BR_NM
-                FROM   TB_CUST C
+                  FROM TB_CUST C
                      , TB_CODE G
                      , TB_BRANCH B
-                WHERE  C.GRADE_CD  = G.CD(+)
+                 WHERE C.GRADE_CD  = G.CD(+)
                    AND G.GRP_CD(+) = 'GRADE'
                    AND C.SH_CD     = B.SH_CD
                    AND C.CUST_NM   LIKE '%' || #custNm# || '%'
                    AND C.SH_CD     IN (#brCds[]#)
-                ORDER BY $sortCol$ $sortDir$) PG
-        WHERE  ROWNUM &lt;= #endRow#)
-WHERE  RNUM &gt;= #startRow#
+                 ORDER BY $sortCol$ $sortDir$) PG
+         WHERE ROWNUM &lt;= #endRow#)
+ WHERE RNUM &gt;= #startRow#
 ```
 
 볼 점
@@ -185,22 +186,22 @@ select 'FEE', f.item_no, -f.fee_amt, f.fee_dt, null from tb_fee f
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT D.RCV_AMT AMT
-FROM   TB_RECEIPT D
-WHERE  D.RCV_DT  = #baseDt#
+  FROM TB_RECEIPT D
+ WHERE D.RCV_DT  = #baseDt#
    AND D.ITEM_NO = #itemNo#
 
 UNION ALL
 
 SELECT -W.SHP_AMT
-FROM   TB_SHIPMENT W
-WHERE  W.SHP_DT  = #baseDt#
+  FROM TB_SHIPMENT W
+ WHERE W.SHP_DT  = #baseDt#
    AND W.ITEM_NO = #itemNo#
 
 UNION ALL
 
 SELECT -F.FEE_AMT
-FROM   TB_FEE F
-WHERE  F.FEE_DT = #baseDt#
+  FROM TB_FEE F
+ WHERE F.FEE_DT = #baseDt#
    AND F.FEE_CD IN ('01', '02')
 ```
 
@@ -232,14 +233,14 @@ select c.cust_no, c.cust_nm,
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 LAST_LOGIN 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT (SELECT MAX(L.LOGIN_DT)
-        FROM   TB_LOGIN_HIST L
-        WHERE  L.CUST_NO = C.CUST_NO
+          FROM TB_LOGIN_HIST L
+         WHERE L.CUST_NO = C.CUST_NO
            AND L.CHNL_CD = #chnl#) LAST_LOGIN
-FROM   TB_CUST C
-LEFT JOIN TB_CUST_ADDR D
+  FROM TB_CUST C
+  LEFT JOIN TB_CUST_ADDR D
     ON D.CUST_NO = C.CUST_NO
    AND D.ADDR_GB = 'HOME'
-WHERE  C.CUST_NO = #custNo#
+ WHERE C.CUST_NO = #custNo#
 ```
 
 볼 점
@@ -280,27 +281,27 @@ WITH
 STK AS (
     SELECT B.CUST_NO
          , SUM(B.STK_AMT) STK_SUM
-    FROM   TB_ITEM_STK B
-    WHERE  B.BASE_DT = #baseDt#
-    GROUP BY B.CUST_NO
+      FROM TB_ITEM_STK B
+     WHERE B.BASE_DT = #baseDt#
+     GROUP BY B.CUST_NO
 ),
 
 OD AS (
     SELECT T.CUST_NO
          , COUNT(*) OD_CNT
-    FROM   TB_OD_HIST T
-    WHERE  T.OD_DT BETWEEN #fromDt# AND #toDt#
-    GROUP BY T.CUST_NO
+      FROM TB_OD_HIST T
+     WHERE T.OD_DT BETWEEN #fromDt# AND #toDt#
+     GROUP BY T.CUST_NO
 )
 
 SELECT CASE WHEN STK.STK_SUM &gt;= 100000000 AND OD.OD_CNT &gt;= 10 THEN 'VVIP'
             WHEN STK.STK_SUM &gt;= 10000000 OR OD.OD_CNT &gt;= 30   THEN 'VIP'
             ELSE 'NORMAL'
        END GRADE
-FROM   TB_CUST C
+  FROM TB_CUST C
      , STK
      , OD
-WHERE  C.CUST_NO = STK.CUST_NO(+)
+ WHERE C.CUST_NO = STK.CUST_NO(+)
    AND C.CUST_NO = OD.CUST_NO(+)
    AND C.USE_YN  = 'Y'
 ```
@@ -339,31 +340,32 @@ select z.item_no, z.final_amt, z.cust_nm, z.rk
 -- 추적 컬럼: FINAL_AMT
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 FINAL_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
--- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT Z.FINAL_AMT
-FROM   (SELECT Y.NET_AMT * (1 - Y.TAX_RATE) FINAL_AMT
-        FROM   (SELECT X.GROSS_AMT - X.FEE_AMT                 NET_AMT
+  FROM (SELECT Y.NET_AMT * (1 - Y.TAX_RATE) FINAL_AMT
+             , Y.RK
+          FROM (SELECT X.GROSS_AMT - X.FEE_AMT                 NET_AMT
                      , NVL(R.TAX_RATE, 0.154)                  TAX_RATE
                      , RANK() OVER (ORDER BY X.GROSS_AMT DESC) RK
-                FROM   (SELECT SUM(I.BUY_AMT) GROSS_AMT
+                  FROM (SELECT SUM(I.BUY_AMT) GROSS_AMT
                              , SUM(I.FEE_AMT) FEE_AMT
-                        FROM   TB_ITEM A
+                          FROM TB_ITEM A
                              , TB_CUST C
                              , TB_PURCHASE I
-                        WHERE  A.CUST_NO = C.CUST_NO
+                         WHERE A.CUST_NO = C.CUST_NO
                            AND A.ITEM_NO = I.ITEM_NO
                            AND I.PAY_DT  LIKE #ym# || '%'
                            AND A.PROD_CD = #prodCd#
-                        GROUP BY A.ITEM_NO
+                         GROUP BY A.ITEM_NO
                              , C.CUST_NM) X
-                LEFT JOIN TB_TAX_RATE R
+                  LEFT JOIN TB_TAX_RATE R
                     ON R.CUST_GB = 'P') Y
-        WHERE  Y.RK &lt;= 100) Z
+         WHERE Y.RK &lt;= 100) Z
+ ORDER BY Z.RK
 ```
 
 볼 점
 - `FINAL_AMT ← NET_AMT·TAX_RATE ← GROSS_AMT·FEE_AMT` 로 거슬러 올라가며 단계마다 필요한 컬럼만 남습니다.
-- `RK` 는 값 계산에는 안 쓰이지만 바깥 `WHERE Y.RK &lt;= 100` 이 행을 거르므로 남습니다.
+- `RK` 는 값 계산에는 안 쓰이지만 바깥 `WHERE Y.RK &lt;= 100` 이 행을 거르므로 남습니다. 최종 `ORDER BY Z.RK` 가 남으므로 `Z` 안에도 `Y.RK` 가 남습니다.
 - 가장 안쪽의 GROUP BY 키(`ITEM_NO`, `CUST_NM`)는 SELECT 에서 빠져도 그룹(행)이 같으므로 SELECT 에서만 뺍니다.
 
 ## 7. `T.*` 를 꺼내는 인라인 뷰 + `isNotEmpty`/`isEmpty` 짝
@@ -388,13 +390,13 @@ select v.cust_no, v.stk_amt, v.item_cnt, e.emp_nm
 -- 단, 동시에 참일 수 없는 태그(isEmpty/isNotEmpty, 값이 다른 isEqual)는 한쪽(값이 있는 쪽·처음 값)만 넣었습니다.
 -- 결과 컬럼 STK_AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT V.STK_AMT
-FROM   (SELECT T.*
-        FROM   (SELECT SUM(B.STK_AMT) STK_AMT
-                FROM   TB_ITEM_STK B
-                GROUP BY B.CUST_NO) T) V
-LEFT JOIN TB_EMP E
+  FROM (SELECT T.*
+          FROM (SELECT SUM(B.STK_AMT) STK_AMT
+                  FROM TB_ITEM_STK B
+                 GROUP BY B.CUST_NO) T) V
+  LEFT JOIN TB_EMP E
     ON E.EMP_ID = #empId#
-WHERE  V.STK_AMT &gt; #minStk#
+ WHERE V.STK_AMT &gt; #minStk#
 ```
 
 볼 점
@@ -422,15 +424,15 @@ select a.sh_cd, b.br_nm, count(*) cnt, sum(a.stk) stk_sum, max(a.open_dt) last_o
 -- 추적 컬럼: CNT
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 CNT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
--- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT COUNT(*) CNT
-FROM   TB_ITEM A
-JOIN   TB_BRANCH B
+  FROM TB_ITEM A
+  JOIN TB_BRANCH B
     ON B.SH_CD = A.SH_CD
-WHERE  A.ITEM_STAT = '01'
-GROUP BY A.SH_CD
+ WHERE A.ITEM_STAT = '01'
+ GROUP BY A.SH_CD
      , B.BR_NM
 HAVING COUNT(*) &gt;= #minCnt#
+ ORDER BY CNT DESC
 ```
 
 볼 점
@@ -460,10 +462,10 @@ select distinct b.sh_cd, b.br_nm, r.region_nm
 SELECT DISTINCT B.SH_CD
      , B.BR_NM
      , R.REGION_NM
-FROM   TB_ITEM A
+  FROM TB_ITEM A
      , TB_BRANCH B
      , TB_REGION R
-WHERE  A.SH_CD     = B.SH_CD
+ WHERE A.SH_CD     = B.SH_CD
    AND B.REGION_CD = R.REGION_CD
    AND R.REGION_CD = #regionCd#
 ```
@@ -495,10 +497,10 @@ select #baseDt#, a.sh_cd, count(*), sum(a.stk)
 -- 결과 컬럼 TOT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 -- INSERT 문은 SELECT 부분만 남겼습니다(실행해도 데이터가 바뀌지 않습니다).
 SELECT SUM(A.STK)
-FROM   TB_ITEM A
-WHERE  A.ITEM_STAT = '01'
+  FROM TB_ITEM A
+ WHERE A.ITEM_STAT = '01'
    AND A.SH_CD     = #shCd#
-GROUP BY A.SH_CD
+ GROUP BY A.SH_CD
 ```
 
 볼 점
@@ -529,15 +531,15 @@ select c.cust_no, c.cust_nm, c.reg_dt
 -- 추적 컬럼: CUST_NM
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 CUST_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
--- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT C.CUST_NM
-FROM   TB_CUST C
-WHERE  1        = 1
+  FROM TB_CUST C
+ WHERE 1        = 1
    AND EXISTS (SELECT 1
-               FROM   TB_RESV L
-               WHERE  L.CUST_NO   = C.CUST_NO
+                 FROM TB_RESV L
+                WHERE L.CUST_NO   = C.CUST_NO
                   AND L.RESV_STAT = #resvStat#)
    AND C.REG_DT >= #regFrom#
+ ORDER BY C.REG_DT DESC
 ```
 
 볼 점
@@ -564,11 +566,11 @@ select c.cust_no, c.cust_nm, s.sum_amt, s.last_dt
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 결과 컬럼 CUST_NM 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
 SELECT C.CUST_NM
-FROM   TB_CUST C
+  FROM TB_CUST C
      , (SELECT ITEM.CUST_NO
-        FROM   TB_ITEM ITEM
-        GROUP BY ITEM.CUST_NO) S
-WHERE  C.CUST_NO = S.CUST_NO
+          FROM TB_ITEM ITEM
+         GROUP BY ITEM.CUST_NO) S
+ WHERE C.CUST_NO = S.CUST_NO
    AND C.USE_YN  = 'Y'
 ```
 
@@ -595,15 +597,15 @@ select a.item_no, a.amt, a.reg_dt from tb_a a where a.st = '1'
 -- iBatis 동적 조건은 모두 참(태그 내용이 모두 포함)이라고 가정했습니다.
 -- 단, 동시에 참일 수 없는 태그(isEmpty/isNotEmpty, 값이 다른 isEqual)는 한쪽(값이 있는 쪽·처음 값)만 넣었습니다.
 -- 결과 컬럼 AMT 에 영향이 없는 컬럼은 뺐습니다. 행(건수)을 정하는 FROM/JOIN/WHERE/GROUP BY 는 그대로 두었습니다.
--- 최종 ORDER BY 는 값에 영향이 없어 뺐습니다(행 순서만 다를 수 있습니다).
 SELECT A.AMT
-FROM   TB_A A
-WHERE  A.ST = '1'
+  FROM TB_A A
+ WHERE A.ST = '1'
+ ORDER BY A.AMT DESC
 ```
 
 볼 점
 - 같은 property 를 서로 다른 값과 비교하는 `isEqual` 은 동시에 참일 수 없어 하나만 펼치고, 짝이 되는 `isNotEqual` 쪽은 넣지 않습니다.
-- 최종 ORDER BY 는 값과 무관해서 결국 빠지고, 깨진 `ORDER BY ... ORDER BY ...` 가 나오지 않습니다.
+- 펼친 한쪽의 ORDER BY 만 남아, 깨진 `ORDER BY ... ORDER BY ...` 가 나오지 않습니다.
 
 ## 실제 실행으로 확인한 결과
 

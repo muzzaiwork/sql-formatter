@@ -372,9 +372,9 @@ public class EngineTest {
         rep = SqlMateEngine.process(shop, null, java.util.Arrays.asList("order_amt"));
         String tt = rep.traceSkeleton == null ? "" : rep.traceSkeleton.toTree();
         String full = rep.analysis.skeleton.toTree();
-        check("추적 쿼리 트리: 관련 없는 WITH·스칼라 서브쿼리·LEFT JOIN·ORDER BY 제외",
+        check("추적 쿼리 트리: 관련 없는 WITH·스칼라 서브쿼리·LEFT JOIN 제외, ORDER BY 는 유지",
                 tt.startsWith("메인 쿼리 · 추적 ORDER_AMT\n") && tt.contains("WITH ORD") && !tt.contains("WITH PT")
-                        && !tt.contains("스칼라") && !tt.contains("LEFT JOIN") && !tt.contains("ORDER BY")
+                        && !tt.contains("스칼라") && !tt.contains("LEFT JOIN") && tt.contains("ORDER BY")
                         && tt.contains("SELECT ORDER_AMT\n") && tt.contains("JOIN ORD X") && tt.contains("C.USE_YN = 'Y'"));
         check("추적 쿼리 트리: 전체 트리는 그대로", full.contains("WITH PT") && full.contains("LEFT JOIN PT P") && full.contains("ORDER BY"));
         boolean jumpOk = rep.traceSkeleton != null && SqlMateGui.firstLine(rep.traceSkeleton.kids.get(0).kids.get(0)) > 0;
@@ -390,7 +390,7 @@ public class EngineTest {
                 + " <dynamic prepend=\"where\"><isNotEmpty prepend=\"and\" property=\"d\">o.order_dt &gt;= #d#</isNotEmpty></dynamic>"
                 + " group by o.cust_id) x on x.cust_id = c.cust_id order by c.cust_nm</select>", null, java.util.Arrays.asList("order_amt"));
         tt = rep.traceSkeleton == null ? "" : rep.traceSkeleton.toTree();
-        check("iBatis 추적 쿼리 트리", rep.ibatis && tt.contains("SELECT ORDER_AMT\n") && !tt.contains("ORDER BY") && tt.contains("#d#")
+        check("iBatis 추적 쿼리 트리", rep.ibatis && tt.contains("SELECT ORDER_AMT\n") && tt.contains("ORDER BY") && tt.contains("#d#")
                 && SqlMateGui.firstLine(rep.traceSkeleton.kids.get(0)) > 0);
 
         // 정렬·주석 설정창 미리보기·요약 (전역 기본값은 건드리지 않는다)
@@ -491,7 +491,7 @@ public class EngineTest {
             SqlMateEngine.Report mr = SqlMateEngine.process(mq, null, Arrays.asList("ITEM_CNT", "CUST_NM", "NO_SUCH"), false);
             String mx = mr.traceExtracts.isEmpty() ? "" : mr.traceExtracts.get(0);
             check("추적 여러 개: 축약 한 쿼리로 묶음", mr.traceExtracts.size() == 1 && mx.startsWith("-- 추적 컬럼 묶음: ITEM_CNT, CUST_NM\n")
-                    && mx.contains(") CUST_NM\n     , X.ITEM_CNT\n") && !mx.contains("TOT_AMT") && !mx.contains("ORDER BY O.ORDER_NO")
+                    && mx.contains(") CUST_NM\n     , X.ITEM_CNT\n") && !mx.contains("TOT_AMT") && mx.contains("\n ORDER BY O.ORDER_NO")
                     && mr.traces.size() == 4 && mr.traces.get(0).contains("'추적 컬럼 묶음' 에 다른 추적 컬럼과 함께")
                     && mr.traces.get(2).contains("찾을 수 없습니다") && mr.traces.get(3).startsWith("추적 컬럼 묶음: ITEM_CNT, CUST_NM"));
             if (mr.traceExtracts.size() != 1) {
