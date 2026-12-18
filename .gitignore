@@ -5,3 +5,5 @@ out/
 .sqlmate-spec.tsv.tmp
 .sqlformatter-spec.tsv
 .sqlformatter-spec.tsv.tmp
+.sqlmate-settings.properties
+.sqlmate-settings.properties.tmp

@@ -1310,11 +1310,11 @@ public class SpecEditor {
     private void build() {
         dlg = new JDialog(owner, "\uceec\ub7fc \uc124\uba85 \ub4f1\ub85d", java.awt.Dialog.ModalityType.MODELESS);
         dlg.setLayout(new BorderLayout(0, 0));
-        dlg.getContentPane().setBackground(java.awt.Color.WHITE);
+        dlg.getContentPane().setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
 
         // ---- 위: 가져오기 도구 막대 + 검색
         JPanel bar = new JPanel(new BorderLayout(8, 0));
-        bar.setBackground(java.awt.Color.WHITE);
+        bar.setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
         bar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, SqlMateGui.Look.LINE),
                 BorderFactory.createEmptyBorder(6, 8, 6, 8)));
         JPanel tools = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
@@ -1514,12 +1514,12 @@ public class SpecEditor {
         split.setResizeWeight(0.45);
         split.setDividerSize(8);
         split.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 8));
-        split.setBackground(java.awt.Color.WHITE);
+        split.setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
         split.setUI(new javax.swing.plaf.basic.BasicSplitPaneUI() {
             public javax.swing.plaf.basic.BasicSplitPaneDivider createDefaultDivider() {
                 javax.swing.plaf.basic.BasicSplitPaneDivider d = new javax.swing.plaf.basic.BasicSplitPaneDivider(this) {
                     public void paint(java.awt.Graphics g) {
-                        g.setColor(java.awt.Color.WHITE);
+                        g.setColor(SqlMateGui.Look.tone(java.awt.Color.WHITE));
                         g.fillRect(0, 0, getWidth(), getHeight());
                     }
                 };
@@ -1531,7 +1531,7 @@ public class SpecEditor {
         // ---- 가운데: 비어 있으면 안내 화면, 아니면 두 표
         cards = new java.awt.CardLayout();
         center = new JPanel(cards);
-        center.setBackground(java.awt.Color.WHITE);
+        center.setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
         center.add(emptyPane(addT), "empty");
         center.add(split, "tables");
         dlg.add(center, BorderLayout.CENTER);
@@ -1542,10 +1542,10 @@ public class SpecEditor {
 
         // ---- 아래: 모두 비우기 | 알림 | 요약 · 닫기
         JPanel south = new JPanel(new BorderLayout(8, 0));
-        south.setBackground(java.awt.Color.WHITE);
+        south.setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
         south.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         JButton clearBtn = new SqlMateGui.Look.FlatButton("\ubaa8\ub450 \ube44\uc6b0\uae30", null, false);
-        clearBtn.setForeground(new java.awt.Color(0xC6, 0x28, 0x28));
+        clearBtn.setForeground(SqlMateGui.Look.tone(new java.awt.Color(0xC6, 0x28, 0x28)));
         clearBtn.setToolTipText("\ub4f1\ub85d\ud55c \ud14c\uc774\ube14\u00b7\uceec\ub7fc \uc124\uba85\uc744 \ubaa8\ub450 \uc9c0\uc6c1\ub2c8\ub2e4 (\ud655\uc778\uc744 \ud55c \ubc88 \ub354 \ubb3b\uc2b5\ub2c8\ub2e4).");
         clearBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
@@ -1566,7 +1566,7 @@ public class SpecEditor {
         summary = new JLabel(" ");
         summary.setForeground(SqlMateGui.Look.MUTED);
         summary.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6));
-        summary.setIcon(SqlMateGui.Look.icon("ok", new java.awt.Color(0x16, 0xA3, 0x4A)));
+        summary.setIcon(SqlMateGui.Look.icon("ok", SqlMateGui.Look.tone(new java.awt.Color(0x16, 0xA3, 0x4A))));
         sb.add(summary);
         JButton closeBtn = new SqlMateGui.Look.FlatButton("\ub2eb\uae30", null, true);
         closeBtn.addActionListener(new ActionListener() {
@@ -1605,7 +1605,7 @@ public class SpecEditor {
                 java.awt.Insets in = getInsets();
                 java.awt.FontMetrics fm = g2.getFontMetrics(getFont());
                 g2.setFont(getFont());
-                g2.setColor(new java.awt.Color(0x9C, 0xA3, 0xAF));
+                g2.setColor(SqlMateGui.Look.tone(new java.awt.Color(0x9C, 0xA3, 0xAF)));
                 g2.drawString(hint, in.left, (getHeight() - fm.getHeight()) / 2 + fm.getAscent());
             }
             g2.dispose();
@@ -1631,11 +1631,11 @@ public class SpecEditor {
     /** 제목 띠 + 표 + 아래 작은 버튼 줄 */
     private static JPanel tablePane(JLabel title, JTable t, JButton... buttons) {
         JPanel p = new JPanel(new BorderLayout(0, 0));
-        p.setBackground(java.awt.Color.WHITE);
+        p.setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
         p.add(title, BorderLayout.NORTH);
         JScrollPane sp = new JScrollPane(t);
         sp.setBorder(BorderFactory.createLineBorder(SqlMateGui.Look.LINE));
-        sp.getViewport().setBackground(java.awt.Color.WHITE);
+        sp.getViewport().setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
         p.add(sp, BorderLayout.CENTER);
         JPanel b = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 6));
         b.setOpaque(false);
@@ -1656,7 +1656,7 @@ public class SpecEditor {
         t.setRowHeight(24);
         t.setShowGrid(false);
         t.setIntercellSpacing(new Dimension(0, 0));
-        t.setBackground(java.awt.Color.WHITE);
+        t.setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
         t.setFillsViewportHeight(true);
         t.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
         t.setDefaultRenderer(Object.class, new javax.swing.table.DefaultTableCellRenderer() {
@@ -1669,13 +1669,13 @@ public class SpecEditor {
                 setHorizontalAlignment(mc == countCol ? javax.swing.SwingConstants.RIGHT : javax.swing.SwingConstants.LEFT);
                 setFont(tb.getFont().deriveFont(noDesc ? java.awt.Font.ITALIC : java.awt.Font.PLAIN));
                 if (sel) {
-                    setBackground(PICKED);
+                    setBackground(SqlMateGui.Look.tone(PICKED));
                 } else if (noDesc) {
-                    setBackground(NO_DESC_BG);
+                    setBackground(SqlMateGui.Look.tone(NO_DESC_BG));
                 } else {
-                    setBackground(r % 2 == 1 ? ZEBRA : java.awt.Color.WHITE);
+                    setBackground(r % 2 == 1 ? SqlMateGui.Look.tone(ZEBRA) : SqlMateGui.Look.tone(java.awt.Color.WHITE));
                 }
-                setForeground(noDesc ? NO_DESC_FG : mc == countCol ? SqlMateGui.Look.MUTED : SqlMateGui.Look.TEXT);
+                setForeground(noDesc ? SqlMateGui.Look.tone(NO_DESC_FG) : mc == countCol ? SqlMateGui.Look.MUTED : SqlMateGui.Look.TEXT);
                 return this;
             }
         });
@@ -1699,7 +1699,7 @@ public class SpecEditor {
     /** 아직 아무것도 없을 때: DB 에서 가져오기·직접 적기 두 가지를 크게 보여 준다 */
     private JPanel emptyPane(final JButton addTable) {
         JPanel p = new JPanel(new java.awt.GridBagLayout());
-        p.setBackground(java.awt.Color.WHITE);
+        p.setBackground(SqlMateGui.Look.tone(java.awt.Color.WHITE));
         JPanel box = new JPanel();
         box.setOpaque(false);
         box.setLayout(new javax.swing.BoxLayout(box, javax.swing.BoxLayout.Y_AXIS));
@@ -1732,7 +1732,7 @@ public class SpecEditor {
 
     private static JButton bigChoice(String head, String desc, boolean primary, ActionListener a) {
         JButton b = new SqlMateGui.Look.FlatButton("<html><b style='font-size:12pt'>" + head + "</b><br>"
-                + "<span style='color:" + (primary ? "#DCE8FB" : "#6B7280") + "'>" + desc + "</span></html>", null, primary);
+                + "<span style='color:" + (primary ? "#DCE8FB" : SqlMateGui.Look.hex("#6B7280")) + "'>" + desc + "</span></html>", null, primary);
         b.setHorizontalAlignment(javax.swing.SwingConstants.LEFT);
         b.setBorder(BorderFactory.createEmptyBorder(10, 18, 10, 18));
         Dimension d = new Dimension(440, 58);

@@ -413,6 +413,33 @@ public class EngineTest {
         check("설정 요약", new SqlMateGui.FormatSettings().summary().equals(
                 "키워드 왼쪽 · 긴 식 읽기 쉽게 · 스키마 붙이기  |  원래 주석 그대로 · 항목 위 줄로 · 등록한 설명 달기 · 별칭표 안 달기"));
 
+        // 설정 저장·불러오기: 바꾼 값이 그대로 돌아오고, 파일이 없거나 값이 이상하면 기본값
+        try {
+            java.io.File sd = java.nio.file.Files.createTempDirectory("sqlmate-set").toFile();
+            java.io.File sf = new java.io.File(sd, SqlMateGui.FormatSettings.FILE_NAME);
+            SqlMateGui.FormatSettings ws = new SqlMateGui.FormatSettings();
+            ws.leftKeywords = false;
+            ws.aliasHeader = true;
+            ws.keepComments = false;
+            ws.dark = true;
+            ws.save(sf);
+            SqlMateGui.FormatSettings rs = SqlMateGui.FormatSettings.load(sf);
+            check("설정 저장 후 불러오기", rs.dark && !rs.leftKeywords && rs.aliasHeader && !rs.keepComments && rs.compactExpr
+                    && rs.summary().equals(ws.summary()) && !new java.io.File(sd, SqlMateGui.FormatSettings.FILE_NAME + ".tmp").exists());
+            ws.dark = false;
+            ws.save(sf);
+            check("설정 다시 저장(덮어쓰기)", !SqlMateGui.FormatSettings.load(sf).dark);
+            java.nio.file.Files.write(sf.toPath(), "dark=yes\nleftKeywords=false\n#x\n".getBytes("ISO-8859-1"));
+            rs = SqlMateGui.FormatSettings.load(sf);
+            check("설정 파일 값 이상하면 기본값", !rs.dark && !rs.leftKeywords && rs.addSchema);
+            sf.delete();
+            rs = SqlMateGui.FormatSettings.load(sf);
+            check("설정 파일 없으면 기본값", !rs.dark && rs.summary().equals(new SqlMateGui.FormatSettings().summary()));
+            sd.delete();
+        } catch (Exception e) {
+            check("설정 저장·불러오기 예외 없음: " + e, false);
+        }
+
         // 바인드 값 채우기: 이름 모으기, 값 있는 동적 태그만, 글자·숫자·NULL·목록·$ 자리
         String bq = "<select id=\"q\">select o.order_no from tb_order o <dynamic prepend=\"where\">"
                 + "<isNotEmpty prepend=\"AND\" property=\"custNo\"> o.cust_no = #custNo# </isNotEmpty>"
@@ -452,6 +479,45 @@ public class EngineTest {
         check("바인드: MyBatis include·where·if·foreach", bnd.contains("SELECT O.ORDER_NO FROM TB_ORDER O WHERE O.CUST_NO = 5 AND O.ORDER_NO IN (7, 8)") || bnd.contains("SELECT O.ORDER_NO FROM TB_ORDER O WHERE O.CUST_NO = 5 AND O.ORDER_NO IN (7, 8)".replace("FROM", "  FROM")));
         if (!bnd.contains("O.CUST_NO = 5")) {
             System.out.println("   실제: " + bnd);
+        }
+
+        // 값 채운 SQL 도 결과 칸과 같은 설정: 주석 지우기·위치, 등록한 설명, 스키마 붙이기, 별칭표
+        {
+            String fq = "<select id=\"q\">select o.order_no /* 원래 주석 */, o.cust_no from tb_order o join tb_cust c on c.cust_no = o.cust_no"
+                    + " <dynamic prepend=\"where\"><isNotEmpty prepend=\"AND\" property=\"custNo\"> o.cust_no = #custNo# -- 조건 주석\n</isNotEmpty></dynamic></select>";
+            TableSpec fspec = TableSpec.fromString("SHOP.TB_ORDER,,주문\nSHOP.TB_ORDER,ORDER_NO,주문번호\nTB_CUST,,고객\n");
+            java.util.Map<String, String> cv = new java.util.HashMap<String, String>();
+            cv.put("custNo", "'C001'");
+            boolean keep0 = SqlMateEngine.defaultKeepComments;
+            boolean hoist0 = SqlFormatter.defaultHoistComments;
+            boolean alias0 = SqlFormatter.defaultAliasHeader;
+            boolean spec0 = SqlFormatter.defaultSpecComments;
+            try {
+                SqlMateEngine.defaultKeepComments = true;
+                SqlFormatter.defaultHoistComments = true;
+                SqlFormatter.defaultSpecComments = true;
+                SqlFormatter.defaultAliasHeader = false;
+                String b1 = SqlMateEngine.Binder.fill(fq, cv, fspec, true).sql;
+                check("바인드: 등록한 설명·스키마·주석 항목 위 줄로", b1.contains("SHOP.TB_ORDER O") && b1.contains("-- [테이블] 주문")
+                        && b1.contains("-- 주문번호") && b1.contains("/* 원래 주석 */\n") && b1.contains("'C001'"));
+                SqlMateEngine.defaultKeepComments = false;
+                SqlFormatter.defaultSpecComments = false;
+                SqlFormatter.defaultAliasHeader = true;
+                String b2 = SqlMateEngine.Binder.fill(fq, cv, fspec, false).sql;
+                check("바인드: 주석 지우기·설명 안 달기·스키마 안 붙임", !b2.contains("원래 주석") && !b2.contains("조건 주석") && !b2.contains("[테이블]")
+                        && !b2.contains("SHOP.") && b2.contains("O.CUST_NO = 'C001'"));
+                SqlFormatter.defaultSpecComments = true;
+                String b3 = SqlMateEngine.Binder.fill(fq, cv, fspec, false).sql;
+                check("바인드: 별칭표", b3.startsWith("-- 테이블: O=주문, C=고객\n"));
+                if (!b1.contains("SHOP.TB_ORDER O") || !b3.startsWith("-- 테이블:")) {
+                    System.out.println("   실제1:\n" + b1 + "\n   실제3:\n" + b3);
+                }
+            } finally {
+                SqlMateEngine.defaultKeepComments = keep0;
+                SqlFormatter.defaultHoistComments = hoist0;
+                SqlFormatter.defaultAliasHeader = alias0;
+                SqlFormatter.defaultSpecComments = spec0;
+            }
         }
 
         System.out.println("EngineTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);

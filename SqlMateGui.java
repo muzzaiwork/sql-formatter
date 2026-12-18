@@ -89,7 +89,9 @@ public class SqlMateGui extends JFrame {
     private Look.Segmented skeletonSeg;   // [ 전체 구조 | 경로 강조 | 추적 경로만 ]
     private final JLabel skeletonNote = new JLabel();
     private final JLabel skeletonHead = new JLabel();
-    private static final String SKELETON_HEAD_HINT = "<html><b>\ucffc\ub9ac \ud2b8\ub9ac</b>&nbsp;&nbsp;<span style='color:#6B7280'>\u25b6 \ud3bc\uce58\uae30/\uc811\uae30 \u00b7 \ub9c8\ub514 \ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58</span></html>"; // 추적 중: A, B 외 n개 (누르면 고르기 창)
+    private static String skeletonHeadHint() {
+        return "<html><b>\ucffc\ub9ac \ud2b8\ub9ac</b>&nbsp;&nbsp;<span style='color:" + Look.hex("#6B7280") + "'>\u25b6 \ud3bc\uce58\uae30/\uc811\uae30 \u00b7 \ub9c8\ub514 \ud074\ub9ad \u2192 \uacb0\uacfc \uc704\uce58</span></html>";
+    }
     /** 0 전체 구조, 1 경로 강조, 2 추적 경로만 */
     private int skeletonMode;
     private int skeletonModeWant = 2; // 사용자가 마지막에 고른 칸 (추적 컬럼이 비면 전체 구조로 두었다가 다시 돌린다)
@@ -264,6 +266,8 @@ public class SqlMateGui extends JFrame {
         setLayout(new BorderLayout(0, 0));
         getContentPane().setBackground(Look.BG);
 
+        // 저장해 둔 설정(정렬·주석·화면 모드)을 읽는다. 없으면 기본값
+        settings = FormatSettings.load(FormatSettings.file());
         specEditor = new SpecEditor(this, input);
         // 저장해 둔 테이블 명세를 먼저 복원한다(버튼 라벨의 건수가 바로 맞도록).
         loadSpecFromDisk();
@@ -309,7 +313,7 @@ public class SqlMateGui extends JFrame {
         traceArea.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         JPanel tracePanel = new JPanel(new BorderLayout(0, 0));
         JPanel traceBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
-        traceBar.setBackground(Color.WHITE);
+        traceBar.setBackground(Look.tone(Color.WHITE));
         JLabel traceLabel = new JLabel("\ucd94\uc801 \uceec\ub7fc");
         traceLabel.setForeground(Look.TEXT);
         traceBar.add(traceLabel);
@@ -349,7 +353,7 @@ public class SqlMateGui extends JFrame {
         outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
         outSplit.setResizeWeight(0.72);
         logTabs.setUI(new Look.FlatTabsUI());
-        logTabs.setBackground(Color.WHITE);
+        logTabs.setBackground(Look.tone(Color.WHITE));
         logTabs.setMinimumSize(new Dimension(100, 0));
         resPanel.setMinimumSize(new Dimension(100, 80));
         installBottomFold();
@@ -382,7 +386,7 @@ public class SqlMateGui extends JFrame {
         right.add(statusInfo);
         right.add(settingsSummary);
         JPanel bar = new JPanel(new BorderLayout());
-        bar.setBackground(Color.WHITE);
+        bar.setBackground(Look.tone(Color.WHITE));
         bar.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Look.LINE),
                 BorderFactory.createEmptyBorder(5, 10, 5, 8)));
         bar.add(status, BorderLayout.CENTER);
@@ -516,6 +520,10 @@ public class SqlMateGui extends JFrame {
                 }
             }
         });
+        // 저장해 둔 화면 모드가 다크면 다 만든 뒤 한 번에 바꾼다
+        if (settings.dark) {
+            Look.setDark(true);
+        }
     }
 
     private void bindKey(String key, String name, final Runnable r) {
@@ -601,9 +609,9 @@ public class SqlMateGui extends JFrame {
     private final List<int[]> findHits = new ArrayList<int[]>();
     private int findCur = -1;
     private static final javax.swing.text.Highlighter.HighlightPainter FIND_ALL =
-            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 236, 130));
+            new Look.TonePainter(Look.tone(new Color(255, 236, 130)));
     private static final javax.swing.text.Highlighter.HighlightPainter FIND_CUR =
-            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 170, 60));
+            new Look.TonePainter(Look.tone(new Color(255, 170, 60)));
 
     private JPanel buildFindBar() {
         findBar.setBackground(Look.HEADER);
@@ -723,7 +731,7 @@ public class SqlMateGui extends JFrame {
         }
         if (findHits.isEmpty()) {
             findCount.setText("\uC5C6\uC74C");
-            findCount.setForeground(STATUS_ERROR);
+            findCount.setForeground(Look.tone(STATUS_ERROR));
             findBar.revalidate();
             return;
         }
@@ -873,7 +881,7 @@ public class SqlMateGui extends JFrame {
         });
         bindInfo.setForeground(Look.MUTED);
         JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 5));
-        bar.setBackground(Color.WHITE);
+        bar.setBackground(Look.tone(Color.WHITE));
         bar.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE));
         bar.add(make);
         bar.add(copy);
@@ -921,7 +929,9 @@ public class SqlMateGui extends JFrame {
             return;
         }
         try {
-            SqlMateEngine.Binder.Result r = SqlMateEngine.Binder.fill(bindSource, bindValues);
+            // 결과 칸과 같은 설정(주석·등록한 설명·스키마·별칭표)으로 만든다
+            settings.applyDefaults();
+            SqlMateEngine.Binder.Result r = SqlMateEngine.Binder.fill(bindSource, bindValues, buildSpec(), settings.addSchema);
             StringBuilder sb = new StringBuilder();
             for (String n : r.notes) {
                 sb.append("-- ").append(n).append('\n');
@@ -938,9 +948,9 @@ public class SqlMateGui extends JFrame {
     }
 
     private JPanel buildOptions() {
-        // 한 줄 도구 막대: [▶ 변환] 붙여넣기 결과 복사 지우기 | 추적 컬럼 [  ] | 컬럼 설명 등록… 정렬·주석 설정…
+        // 한 줄 도구 막대: [▶ 변환] 붙여넣기 결과 복사 지우기 | 컬럼 설명 등록… 설정…
         JPanel p = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 8));
-        p.setBackground(Color.WHITE);
+        p.setBackground(Look.tone(Color.WHITE));
         p.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE),
                 BorderFactory.createEmptyBorder(0, 4, 0, 4)));
         JButton runBtn = new Look.FlatButton("\uBCC0\uD658  Ctrl+Enter", Look.icon("run", Color.WHITE), true);
@@ -1014,8 +1024,8 @@ public class SqlMateGui extends JFrame {
             }
         });
         p.add(specBtn);
-        final JButton settingsBtn = new Look.FlatButton("\uC815\uB82C\u00B7\uC8FC\uC11D \uC124\uC815\u2026", Look.icon("settings", Look.TEXT), false);
-        settingsBtn.setToolTipText("\ud0a4\uc6cc\ub4dc \uc815\ub82c\u00b7\uae34 \uc2dd\u00b7\uc2a4\ud0a4\ub9c8 \ubd99\uc774\uae30\uc640 \uc8fc\uc11d(\uc6d0\ub798 \uc8fc\uc11d, \ub4f1\ub85d\ud55c \uc124\uba85, \ubcc4\uce6d\ud45c)\uc744 \uace0\ub985\ub2c8\ub2e4. \uace0\ub974\uba74\uc11c \uc608\uc2dc \ucffc\ub9ac \uacb0\uacfc\ub97c \ubc14\ub85c \ubd05\ub2c8\ub2e4.");
+        final JButton settingsBtn = new Look.FlatButton("\uC124\uC815\u2026", Look.icon("settings", Look.TEXT), false);
+        settingsBtn.setToolTipText("\uD654\uBA74 \uBAA8\uB4DC(\uB77C\uC774\uD2B8/\uB2E4\uD06C), \ud0a4\uc6cc\ub4dc \uc815\ub82c\u00b7\uae34 \uc2dd\u00b7\uc2a4\ud0a4\ub9c8 \ubd99\uc774\uae30\uc640 \uc8fc\uc11d(\uc6d0\ub798 \uc8fc\uc11d, \ub4f1\ub85d\ud55c \uc124\uba85, \ubcc4\uce6d\ud45c)\uc744 \uace0\ub985\ub2c8\ub2e4. \uace0\ub974\uba74\uc11c \uc608\uc2dc \ucffc\ub9ac \uacb0\uacfc\ub97c \ubc14\ub85c \ubd05\ub2c8\ub2e4.");
         settingsBtn.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
                 openSettings();
@@ -1035,9 +1045,96 @@ public class SqlMateGui extends JFrame {
         boolean hoistComments = true;
         boolean specComments = true;
         boolean aliasHeader = false;
+        /** 화면 모드: 다크면 true */
+        boolean dark = false;
+
+        /** 설정 저장 파일 이름 (컬럼 설명 파일과 같은 프로그램 폴더) */
+        static final String FILE_NAME = ".sqlmate-settings.properties";
+        private static final String[] KEYS = {"leftKeywords", "compactExpr", "addSchema", "keepComments", "hoistComments",
+            "specComments", "aliasHeader", "dark"};
+
+        static java.io.File file() {
+            return new java.io.File(SpecEditor.projectDir(), FILE_NAME);
+        }
+
+        private boolean get(int i) {
+            switch (i) {
+                case 0: return leftKeywords;
+                case 1: return compactExpr;
+                case 2: return addSchema;
+                case 3: return keepComments;
+                case 4: return hoistComments;
+                case 5: return specComments;
+                case 6: return aliasHeader;
+                default: return dark;
+            }
+        }
+
+        private void set(int i, boolean v) {
+            switch (i) {
+                case 0: leftKeywords = v; break;
+                case 1: compactExpr = v; break;
+                case 2: addSchema = v; break;
+                case 3: keepComments = v; break;
+                case 4: hoistComments = v; break;
+                case 5: specComments = v; break;
+                case 6: aliasHeader = v; break;
+                default: dark = v; break;
+            }
+        }
+
+        /** 파일에 쓴다 (true/false 만, 업무 내용은 없음) */
+        void save(java.io.File f) throws java.io.IOException {
+            java.util.Properties pr = new java.util.Properties();
+            for (int i = 0; i < KEYS.length; i++) {
+                pr.setProperty(KEYS[i], String.valueOf(get(i)));
+            }
+            java.io.File tmp = new java.io.File(f.getPath() + ".tmp");
+            java.io.OutputStream out = new java.io.FileOutputStream(tmp);
+            try {
+                pr.store(out, "SqlMate settings");
+            } finally {
+                out.close();
+            }
+            if (f.exists() && !f.delete()) {
+                tmp.delete();
+                throw new java.io.IOException("cannot replace " + f.getName());
+            }
+            if (!tmp.renameTo(f)) {
+                tmp.delete();
+                throw new java.io.IOException("cannot write " + f.getName());
+            }
+        }
+
+        /** 파일에서 읽는다. 파일이 없거나 값이 이상하면 그 항목은 기본값 */
+        static FormatSettings load(java.io.File f) {
+            FormatSettings s = new FormatSettings();
+            if (f == null || !f.isFile()) {
+                return s;
+            }
+            java.util.Properties pr = new java.util.Properties();
+            try {
+                java.io.InputStream in = new java.io.FileInputStream(f);
+                try {
+                    pr.load(in);
+                } finally {
+                    in.close();
+                }
+            } catch (Exception e) {
+                return s;
+            }
+            for (int i = 0; i < KEYS.length; i++) {
+                String v = pr.getProperty(KEYS[i]);
+                if ("true".equals(v) || "false".equals(v)) {
+                    s.set(i, "true".equals(v));
+                }
+            }
+            return s;
+        }
 
         FormatSettings copy() {
             FormatSettings s = new FormatSettings();
+            s.dark = dark;
             s.leftKeywords = leftKeywords;
             s.compactExpr = compactExpr;
             s.addSchema = addSchema;
@@ -1111,7 +1208,7 @@ public class SqlMateGui extends JFrame {
 
     /** 정렬·주석 설정창: 왼쪽 옵션(정렬 셋, 주석 넷), 오른쪽 색 입힌 예시 결과, 아래 기본값·확인·취소 */
     private void openSettings() {
-        final javax.swing.JDialog d = new javax.swing.JDialog(this, "\uC815\uB82C\u00B7\uC8FC\uC11D \uC124\uC815", true);
+        final javax.swing.JDialog d = new javax.swing.JDialog(this, "\uC124\uC815", true);
         final javax.swing.JComboBox<String> leftBox = new javax.swing.JComboBox<String>(new String[] {"\uC67C\uCABD \uB9DE\uCDA4", "\uC624\uB978\uCABD \uB9DE\uCDA4"});
         final javax.swing.JComboBox<String> compactBox = new javax.swing.JComboBox<String>(new String[] {"\uC77D\uAE30 \uC27D\uAC8C", "\uC608\uC804 \uC904\uBC14\uAFC8"});
         final javax.swing.JComboBox<String> schemaBox = new javax.swing.JComboBox<String>(new String[] {"\ub4f1\ub85d\ud55c \uc124\uba85 \uae30\uc900\uc73c\ub85c \ubd99\uc774\uae30", "\uBD99\uC774\uC9C0 \uC54A\uAE30"});
@@ -1119,12 +1216,13 @@ public class SqlMateGui extends JFrame {
         final javax.swing.JComboBox<String> hoistBox = new javax.swing.JComboBox<String>(new String[] {"\uC81C\uC790\uB9AC", "\uD56D\uBAA9 \uC704 \uC904\uB85C"});
         final javax.swing.JComboBox<String> specBox = new javax.swing.JComboBox<String>(new String[] {"\uB2EC\uAE30", "\uC548 \uB2EC\uAE30"});
         final javax.swing.JComboBox<String> aliasBox = new javax.swing.JComboBox<String>(new String[] {"\uC548 \uB2EC\uAE30", "SELECT\uB9C8\uB2E4 \uB2EC\uAE30"});
+        final javax.swing.JComboBox<String> modeBox = new javax.swing.JComboBox<String>(new String[] {"\uB77C\uC774\uD2B8", "\uB2E4\uD06C"});
         final JTextPane preview = new InfoText.Pane();
         preview.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
         final Runnable[] load = new Runnable[1];
         final Runnable sync = new Runnable() {
             public void run() {
-                FormatSettings s = read(leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox);
+                FormatSettings s = read(leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox, modeBox);
                 hoistBox.setEnabled(s.keepComments);   // 지우면 옮길 주석이 없다
                 aliasBox.setEnabled(s.specComments);   // 설명을 안 달면 별칭표도 없다
                 preview.setText(s.preview());
@@ -1143,6 +1241,7 @@ public class SqlMateGui extends JFrame {
                 hoistBox.setSelectedIndex(s.hoistComments ? 1 : 0);
                 specBox.setSelectedIndex(s.specComments ? 0 : 1);
                 aliasBox.setSelectedIndex(s.aliasHeader ? 1 : 0);
+                modeBox.setSelectedIndex(s.dark ? 1 : 0);
             }
         };
         settingsLoad = settings;
@@ -1152,7 +1251,7 @@ public class SqlMateGui extends JFrame {
                 sync.run();
             }
         };
-        javax.swing.JComboBox<?>[] boxes = {leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox};
+        javax.swing.JComboBox<?>[] boxes = {leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox, modeBox};
         for (javax.swing.JComboBox<?> b : boxes) {
             b.addActionListener(onChange);
         }
@@ -1161,6 +1260,8 @@ public class SqlMateGui extends JFrame {
         java.awt.GridBagConstraints g = new java.awt.GridBagConstraints();
         g.anchor = java.awt.GridBagConstraints.WEST;
         Object[][] rows = {
+            {"[\uD654\uBA74]"},
+            {"\uD654\uBA74 \uBAA8\uB4DC", modeBox, "\uB2E4\uD06C: \uC5B4\uB450\uC6B4 \uBC14\uD0D5. [\uD655\uC778] \uC744 \uB204\uB974\uBA74 \uC5F4\uB9B0 \uCC3D \uBAA8\uB450\uC5D0 \uBC14\uB85C \uC801\uC6A9\uB429\uB2C8\uB2E4."},
             {"[\uC815\uB82C]"},
             {"\uD0A4\uC6CC\uB4DC", leftBox, "\uC67C\uCABD \uB9DE\uCDA4: SELECT/FROM/WHERE/JOIN \uC744 \uC67C\uCABD \uB05D\uC5D0. \uC624\uB978\uCABD \uB9DE\uCDA4: \uD0A4\uC6CC\uB4DC \uB05D\uC744 \uB9DE\uCDA4(  FROM /  WHERE)."},
             {"\uAE34 \uC2DD", compactBox, "\uC77D\uAE30 \uC27D\uAC8C: \uC9E7\uC740 \uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC\uB294 \uD55C \uC904\uB85C, \uAE38\uC5B4\uC9C4 CASE \uB294 THEN \uC744 WHEN \uC544\uB798 \uC904\uB85C."},
@@ -1193,7 +1294,7 @@ public class SqlMateGui extends JFrame {
             g.gridwidth = 2;
             g.insets = new java.awt.Insets(0, 12, 4, 4);
             JLabel help = new JLabel("<html><div style='width:250px'>" + ((String) r[2]).replace("<", "&lt;") + "</div></html>");
-            help.setForeground(new Color(0x66, 0x66, 0x66));
+            help.setForeground(Look.tone(new Color(0x66, 0x66, 0x66)));
             left.add(help, g);
             g.gridwidth = 1;
         }
@@ -1218,9 +1319,11 @@ public class SqlMateGui extends JFrame {
         JButton ok = new JButton("\uD655\uC778");
         ok.addActionListener(new ActionListener() {
             public void actionPerformed(ActionEvent e) {
-                settings = read(leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox);
+                settings = read(leftBox, compactBox, schemaBox, keepBox, hoistBox, specBox, aliasBox, modeBox);
                 settingsSummary.setText(settings.summary());
                 d.dispose();
+                Look.setDark(settings.dark);
+                saveSettings();
             }
         });
         JButton cancel = new JButton("\uCDE8\uC18C");
@@ -1232,12 +1335,17 @@ public class SqlMateGui extends JFrame {
         buttons.add(reset);
         buttons.add(ok);
         buttons.add(cancel);
+        JLabel where = new JLabel("[\uD655\uC778] \uC744 \uB204\uB974\uBA74 \uD504\uB85C\uADF8\uB7A8 \uD3F4\uB354\uC758 " + FormatSettings.FILE_NAME + " \uC5D0 \uC800\uC7A5\uB418\uACE0, \uB2E4\uC74C\uC5D0 \uCF24 \uB54C \uADF8\uB300\uB85C \uC5F4\uB9BD\uB2C8\uB2E4.");
+        where.setForeground(Look.MUTED);
+        JPanel south = new JPanel(new BorderLayout());
+        south.add(where, BorderLayout.WEST);
+        south.add(buttons, BorderLayout.EAST);
 
         JPanel root = new JPanel(new BorderLayout(8, 8));
         root.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         root.add(left, BorderLayout.WEST);
         root.add(right, BorderLayout.CENTER);
-        root.add(buttons, BorderLayout.SOUTH);
+        root.add(south, BorderLayout.SOUTH);
         d.setContentPane(root);
         d.getRootPane().setDefaultButton(ok);
         d.getRootPane().registerKeyboardAction(new ActionListener() {
@@ -1254,7 +1362,8 @@ public class SqlMateGui extends JFrame {
     }
 
     private static FormatSettings read(javax.swing.JComboBox<?> left, javax.swing.JComboBox<?> compact, javax.swing.JComboBox<?> schema,
-            javax.swing.JComboBox<?> keep, javax.swing.JComboBox<?> hoist, javax.swing.JComboBox<?> spec, javax.swing.JComboBox<?> alias) {
+            javax.swing.JComboBox<?> keep, javax.swing.JComboBox<?> hoist, javax.swing.JComboBox<?> spec, javax.swing.JComboBox<?> alias,
+            javax.swing.JComboBox<?> mode) {
         FormatSettings s = new FormatSettings();
         s.leftKeywords = left.getSelectedIndex() == 0;
         s.compactExpr = compact.getSelectedIndex() == 0;
@@ -1263,7 +1372,17 @@ public class SqlMateGui extends JFrame {
         s.hoistComments = hoist.getSelectedIndex() == 1;
         s.specComments = spec.getSelectedIndex() == 0;
         s.aliasHeader = alias.getSelectedIndex() == 1;
+        s.dark = mode.getSelectedIndex() == 1;
         return s;
+    }
+
+    /** 설정을 프로그램 폴더 파일에 쓴다. 실패하면 상태 줄에 알린다(이번 실행에는 그대로 적용) */
+    private void saveSettings() {
+        try {
+            settings.save(FormatSettings.file());
+        } catch (Exception ex) {
+            setStatus("\uC124\uC815\uC744 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: " + ex.getMessage() + " (\uC774\uBC88 \uC2E4\uD589\uC5D0\uB294 \uC801\uC6A9\uB429\uB2C8\uB2E4)", STATUS_WARN);
+        }
     }
 
     /** 설정창 [기본값]·처음 열 때 상자에 넣을 설정 */
@@ -1401,23 +1520,23 @@ public class SqlMateGui extends JFrame {
                 if (u instanceof SqlAnalyzer.Node && ((SqlAnalyzer.Node) u).text.startsWith(TRACE_ROOT)) {
                     // 추적 경로 트리의 맨 위 마디: "ITEM_CNT  \ucd94\uc801 \uacbd\ub85c" (컬럼 이름을 앞에)
                     String col = ((SqlAnalyzer.Node) u).text.substring(TRACE_ROOT.length());
-                    setText(sel ? col + "  \ucd94\uc801 \uacbd\ub85c" : "<html><b><font color='#2F6FDB'>" + col
-                            + "</font></b>&nbsp;&nbsp;<font color='#6B7280'>\ucd94\uc801 \uacbd\ub85c</font></html>");
+                    setText(sel ? col + "  \ucd94\uc801 \uacbd\ub85c" : "<html><b><font color='" + Look.hex("#2F6FDB") + "'>" + col
+                            + "</font></b>&nbsp;&nbsp;<font color='" + Look.hex("#6B7280") + "'>\ucd94\uc801 \uacbd\ub85c</font></html>");
                 } else if (u instanceof SqlAnalyzer.Node && !sel && skeletonMode == 1
                         && keepPath((javax.swing.tree.DefaultMutableTreeNode) value) != null) {
                     // 경로 강조: 경로 밖 마디는 흐리게, 경로 SELECT 는 경로 컬럼만 진하게
                     String text = ((SqlAnalyzer.Node) u).text;
                     String key = keepPath((javax.swing.tree.DefaultMutableTreeNode) value);
                     if (!skeletonKeep.contains(key)) {
-                        setText("<html><font color='" + DIM + "'>" + esc(text) + "</font></html>");
+                        setText("<html><font color='" + dim() + "'>" + esc(text) + "</font></html>");
                     } else if (text.trim().startsWith("SELECT") && skeletonKeepCols.containsKey(key)) {
                         java.util.Set<String> keepCols = skeletonKeepCols.get(key);
-                        StringBuilder h = new StringBuilder("<html><b><font color='#0000C0'>SELECT</font></b>&nbsp;");
+                        StringBuilder h = new StringBuilder("<html><b><font color='" + Look.hex("#0000C0") + "'>SELECT</font></b>&nbsp;");
                         List<String> cs = selectCols(text);
                         for (int i = 0; i < cs.size(); i++) {
                             boolean on = keepCols.contains(cs.get(i));
-                            h.append(i == 0 ? "" : "<font color='" + DIM + "'>,&nbsp;</font>")
-                                    .append(on ? "<b>" + esc(cs.get(i)) + "</b>" : "<font color='" + DIM + "'>" + esc(cs.get(i)) + "</font>");
+                            h.append(i == 0 ? "" : "<font color='" + dim() + "'>,&nbsp;</font>")
+                                    .append(on ? "<b>" + esc(cs.get(i)) + "</b>" : "<font color='" + dim() + "'>" + esc(cs.get(i)) + "</font>");
                         }
                         setText(h.append("</html>").toString());
                     } else {
@@ -1427,7 +1546,7 @@ public class SqlMateGui extends JFrame {
                     setText(InfoText.html(((SqlAnalyzer.Node) u).text));
                 }
                 // 마우스를 올린 마디는 로그·분석 칸과 같은 연한 파랑
-                setBackgroundNonSelectionColor(row == treeHoverRow ? new Color(0xE3, 0xEE, 0xFD) : tree.getBackground());
+                setBackgroundNonSelectionColor(row == treeHoverRow ? Look.tone(new Color(0xE3, 0xEE, 0xFD)) : tree.getBackground());
                 return this;
             }
         };
@@ -1465,7 +1584,7 @@ public class SqlMateGui extends JFrame {
         panel.setBorder(BorderFactory.createLineBorder(Look.LINE));
         // 머리 줄: 왼쪽 제목·안내, 오른쪽 '추적 중: …' + [ 전체 구조 | 추적 경로만 ]
         JLabel head = skeletonHead;
-        head.setText(SKELETON_HEAD_HINT);
+        head.setText(skeletonHeadHint());
         head.setFont(Look.ui(Font.PLAIN, 12));
         head.setBorder(BorderFactory.createEmptyBorder(5, 8, 5, 8));
         skeletonSeg = new Look.Segmented(new String[] {"\uc804\uccb4 \uad6c\uc870", "\uacbd\ub85c \uac15\uc870", "\ucd94\uc801 \uacbd\ub85c\ub9cc"},
@@ -1511,7 +1630,7 @@ public class SqlMateGui extends JFrame {
         treeSp.setBorder(BorderFactory.createEmptyBorder());
         panel.add(treeSp, BorderLayout.CENTER);
         JPanel bar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 6));
-        bar.setBackground(Color.WHITE);
+        bar.setBackground(Look.tone(Color.WHITE));
         bar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, Look.LINE));
         JButton ex = new Look.FlatButton("\ubaa8\ub450 \ud3bc\uce58\uae30", null, false);
         ex.addActionListener(new java.awt.event.ActionListener() {
@@ -1579,12 +1698,12 @@ public class SqlMateGui extends JFrame {
         skeletonNote.setText(traceNote(cols));
         skeletonNote.setVisible(!cols.isEmpty());
         // 추적 중 표시가 있으면 자리가 모자라니 안내 글은 빼고 제목만
-        skeletonHead.setText(cols.isEmpty() ? SKELETON_HEAD_HINT : "<html><b>\ucffc\ub9ac \ud2b8\ub9ac</b></html>");
+        skeletonHead.setText(cols.isEmpty() ? skeletonHeadHint() : "<html><b>\ucffc\ub9ac \ud2b8\ub9ac</b></html>");
         StringBuilder tip = new StringBuilder("<html>\ucd94\uc801 \uceec\ub7fc ").append(cols.size()).append("\uac1c");
         for (int k = 0; k < cols.size(); k++) {
             tip.append(k % 4 == 0 ? "<br>" : ", ").append(cols.get(k));
         }
-        skeletonNote.setToolTipText(tip.append("<br><span style='color:#6B7280'>\ub204\ub974\uba74 \ucd94\uc801\ud560 \uceec\ub7fc\uc744 \ub2e4\uc2dc \uace0\ub985\ub2c8\ub2e4.</span></html>").toString());
+        skeletonNote.setToolTipText(tip.append("<br><span style='color:" + Look.hex("#6B7280") + "'>\ub204\ub974\uba74 \ucd94\uc801\ud560 \uceec\ub7fc\uc744 \ub2e4\uc2dc \uace0\ub985\ub2c8\ub2e4.</span></html>").toString());
         showSkeleton();
     }
 
@@ -1698,7 +1817,9 @@ public class SqlMateGui extends JFrame {
         return b == null || b.length() == 0 ? null : b.toString();
     }
 
-    private static final String DIM = "#B8BEC8";
+    private static String dim() {
+        return Look.hex("#B8BEC8");
+    }
 
     private static javax.swing.tree.DefaultMutableTreeNode treeOf(SqlAnalyzer.Node n) {
         javax.swing.tree.DefaultMutableTreeNode t = new javax.swing.tree.DefaultMutableTreeNode(n);
@@ -1961,7 +2082,7 @@ public class SqlMateGui extends JFrame {
             }
         });
         JPanel top = new JPanel(new BorderLayout(6, 0));
-        top.setBackground(Color.WHITE);
+        top.setBackground(Look.tone(Color.WHITE));
         top.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         JLabel fl = new JLabel("\ucc3e\uae30");
         top.add(fl, BorderLayout.WEST);
@@ -1969,10 +2090,10 @@ public class SqlMateGui extends JFrame {
         d.add(top, BorderLayout.NORTH);
         JScrollPane sp = new JScrollPane(t);
         sp.setBorder(BorderFactory.createMatteBorder(1, 0, 1, 0, Look.LINE));
-        sp.getViewport().setBackground(Color.WHITE);
+        sp.getViewport().setBackground(Look.tone(Color.WHITE));
         d.add(sp, BorderLayout.CENTER);
         JPanel bottom = new JPanel(new BorderLayout());
-        bottom.setBackground(Color.WHITE);
+        bottom.setBackground(Look.tone(Color.WHITE));
         bottom.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 8));
         bottom.add(count, BorderLayout.WEST);
         JPanel bb = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
@@ -2265,13 +2386,13 @@ public class SqlMateGui extends JFrame {
                     tip.append(k % 4 == 0 ? "<br>&nbsp;&nbsp;" : ", ").append(esc(l.sources.get(k)));
                 }
                 if (show < n) {
-                    tip.append("</b><span style='color:#6B7280'> \uc678 ").append(n - show).append("\uac1c</span><b>");
+                    tip.append("</b><span style='color:" + Look.hex("#6B7280") + "'> \uc678 ").append(n - show).append("\uac1c</span><b>");
                 }
                 tip.append("</b>");
             }
             tip.append(bodyPreview(l.bodyStart, l.bodyEnd));
         }
-        tip.append("<br><span style='color:#6B7280'>\ud074\ub9ad\ud558\uba74 \uadf8 \uc904\ub85c \uc774\ub3d9, Alt+\u2190 \ub85c \ub3cc\uc544\uc624\uae30</span></html>");
+        tip.append("<br><span style='color:" + Look.hex("#6B7280") + "'>\ud074\ub9ad\ud558\uba74 \uadf8 \uc904\ub85c \uc774\ub3d9, Alt+\u2190 \ub85c \ub3cc\uc544\uc624\uae30</span></html>");
         output.setToolTipText(tip.toString());
     }
 
@@ -2327,7 +2448,7 @@ public class SqlMateGui extends JFrame {
         if (indent == Integer.MAX_VALUE) {
             indent = 0;
         }
-        StringBuilder b = new StringBuilder("<div style='margin:4px 0 2px 0;padding:4px 6px;background:#F8FAFC;font-family:monospaced;font-size:10px'>");
+        StringBuilder b = new StringBuilder("<div style='margin:4px 0 2px 0;padding:4px 6px;background:" + Look.hex("#F8FAFC") + ";font-family:monospaced;font-size:10px'>");
         int shown = Math.min(maxLines, lines.size());
         for (int k = 0; k < shown; k++) {
             String ln = lines.get(k);
@@ -2338,7 +2459,7 @@ public class SqlMateGui extends JFrame {
             b.append(k == 0 ? "" : "<br>").append(esc(ln).replace(" ", "&nbsp;"));
         }
         if (lines.size() > shown) {
-            b.append("<br><span style='color:#6B7280'>\u2026 (").append(lines.size() - shown).append("\uc904 \ub354)</span>");
+            b.append("<br><span style='color:" + Look.hex("#6B7280") + "'>\u2026 (").append(lines.size() - shown).append("\uc904 \ub354)</span>");
         }
         return b.append("</div>").toString();
     }
@@ -2640,13 +2761,13 @@ public class SqlMateGui extends JFrame {
 
         protected void paintComponent(Graphics g) {
             Rectangle clip = g.getClipBounds();
-            g.setColor(new Color(245, 245, 245));
+            g.setColor(Look.tone(new Color(245, 245, 245)));
             g.fillRect(clip.x, clip.y, clip.width, clip.height);
-            g.setColor(new Color(170, 170, 170));
+            g.setColor(Look.tone(new Color(170, 170, 170)));
             g.drawLine(getWidth() - 1, clip.y, getWidth() - 1, clip.y + clip.height);
             g.setFont(area.getFont());
             FontMetrics fm = g.getFontMetrics();
-            g.setColor(new Color(120, 120, 120));
+            g.setColor(Look.tone(new Color(120, 120, 120)));
             javax.swing.text.Element root = area.getDocument().getDefaultRootElement();
             int n = root.getElementCount();
             for (int i = 0; i < n; i++) {
@@ -2757,7 +2878,7 @@ public class SqlMateGui extends JFrame {
                 if (c[i] < 0) {
                     sb.append(part);
                 } else {
-                    Color col = COLORS[c[i]];
+                    Color col = Look.tone(COLORS[c[i]]);
                     sb.append("<font color='#").append(String.format("%02x%02x%02x", col.getRed(), col.getGreen(), col.getBlue())).append("'>");
                     if (BOLD[c[i]]) {
                         sb.append("<b>");
@@ -2786,7 +2907,7 @@ public class SqlMateGui extends JFrame {
             SimpleAttributeSet[] at = new SimpleAttributeSet[COLORS.length];
             for (int i = 0; i < COLORS.length; i++) {
                 at[i] = new SimpleAttributeSet();
-                StyleConstants.setForeground(at[i], COLORS[i]);
+                StyleConstants.setForeground(at[i], Look.tone(COLORS[i]));
                 StyleConstants.setBold(at[i], BOLD[i]);
                 StyleConstants.setItalic(at[i], ITALIC[i]);
             }
@@ -2856,7 +2977,7 @@ public class SqlMateGui extends JFrame {
                 return;
             }
             // 먼저 전체를 기본색으로 되돌린 뒤 토큰별로 덮어쓴다.
-            doc.setCharacterAttributes(0, len, DEF, true);
+            doc.setCharacterAttributes(0, len, toned(DEF), true);
             List<SqlTokenizer.Token> toks;
             try {
                 toks = SqlTokenizer.tokenize(text);
@@ -2868,8 +2989,18 @@ public class SqlMateGui extends JFrame {
                 if (a == null || tk.start < 0 || tk.end <= tk.start || tk.end > len) {
                     continue;
                 }
-                doc.setCharacterAttributes(tk.start, tk.end - tk.start, a, false);
+                doc.setCharacterAttributes(tk.start, tk.end - tk.start, toned(a), false);
             }
+        }
+
+        /** 다크 모드면 글자색만 어두운 바탕용으로 바꾼 사본을 돌려준다. */
+        private static AttributeSet toned(AttributeSet a) {
+            if (!Look.dark) {
+                return a;
+            }
+            SimpleAttributeSet t = new SimpleAttributeSet(a);
+            StyleConstants.setForeground(t, Look.tone(StyleConstants.getForeground(a)));
+            return t;
         }
 
         private static AttributeSet attrFor(SqlTokenizer.Token tk) {
@@ -3137,7 +3268,7 @@ public class SqlMateGui extends JFrame {
         if (statusFg == null) {
             statusFg = status.getForeground();
         }
-        status.setForeground(color == null ? statusFg : color);
+        status.setForeground(color == null ? statusFg : Look.tone(color));
         status.setText(text);
         status.setToolTipText(text == null || text.trim().isEmpty() ? null : text);
         status.setIcon(color == STATUS_ERROR ? Look.icon("error", STATUS_ERROR) : color == STATUS_WARN ? Look.icon("warn", STATUS_WARN)
@@ -3146,9 +3277,9 @@ public class SqlMateGui extends JFrame {
 
     // 빨간색: 오류, 주황색: 경고. 입력칸에서 해당 위치를 칠하고 첫 오류로 커서를 옮긴다.
     private static final javax.swing.text.Highlighter.HighlightPainter ERR_PAINT =
-            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 150, 150));
+            new Look.TonePainter(Look.tone(new Color(255, 150, 150)));
     private static final javax.swing.text.Highlighter.HighlightPainter WARN_PAINT =
-            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(255, 220, 140));
+            new Look.TonePainter(Look.tone(new Color(255, 220, 140)));
 
     /** 입력칸에서 오류(빨강)·경고(주황) 위치를 칠하고 첫 오류로 커서를 옮긴다. */
     private void highlightInput(String sql, SqlMateEngine.Report rep) {
@@ -3376,11 +3507,11 @@ public class SqlMateGui extends JFrame {
 
     /** 마우스를 올린 로그 줄 / 같은 별칭 쓰임 (연한 파랑) / 별칭 정의 (조금 진한 파랑) */
     private static final javax.swing.text.Highlighter.HighlightPainter HOVER_LINE =
-            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(0xE3, 0xEE, 0xFD));
+            new Look.TonePainter(Look.tone(new Color(0xE3, 0xEE, 0xFD)));
     private static final javax.swing.text.Highlighter.HighlightPainter ALIAS_USE =
-            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(0xD6, 0xE6, 0xFC));
+            new Look.TonePainter(Look.tone(new Color(0xD6, 0xE6, 0xFC)));
     private static final javax.swing.text.Highlighter.HighlightPainter ALIAS_DEF =
-            new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(0xB4, 0xD0, 0xF8));
+            new Look.TonePainter(Look.tone(new Color(0xB4, 0xD0, 0xF8)));
 
     /** 잠깐(1.6초) 노랗게 칠했다가 지운다: 줄 전체는 연하게, 그 안의 [start,end) 는 진하게 */
     private static void flash(final JTextComponent c, int start, int end) {
@@ -3388,9 +3519,9 @@ public class SqlMateGui extends JFrame {
             javax.swing.text.Element root = c.getDocument().getDefaultRootElement();
             javax.swing.text.Element line = root.getElement(root.getElementIndex(start));
             final Object a = c.getHighlighter().addHighlight(line.getStartOffset(), Math.max(line.getStartOffset(), line.getEndOffset() - 1),
-                    new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(0xFF, 0xF0, 0xB0)));
+                    new Look.TonePainter(Look.tone(new Color(0xFF, 0xF0, 0xB0))));
             final Object b = end > start ? c.getHighlighter().addHighlight(start, Math.min(end, c.getDocument().getLength()),
-                    new javax.swing.text.DefaultHighlighter.DefaultHighlightPainter(new Color(0xFF, 0xD8, 0x4D))) : null;
+                    new Look.TonePainter(Look.tone(new Color(0xFF, 0xD8, 0x4D)))) : null;
             javax.swing.Timer tm = new javax.swing.Timer(1600, new ActionListener() {
                 public void actionPerformed(ActionEvent e) {
                     c.getHighlighter().removeHighlight(a);
@@ -3526,14 +3657,424 @@ public class SqlMateGui extends JFrame {
     // 모양: 색·글꼴·납작한 버튼·아이콘 (표준 Swing 만, 그림 파일 없음)
     // =====================================================================
     static final class Look {
-        static final Color ACCENT = new Color(0x2F, 0x6F, 0xDE);
-        static final Color ACCENT_HOVER = new Color(0x3B, 0x7C, 0xEB);
-        static final Color ACCENT_DOWN = new Color(0x25, 0x59, 0xB8);
-        static final Color BG = new Color(0xF4, 0xF6, 0xF9);
-        static final Color HEADER = new Color(0xEE, 0xF1, 0xF5);
-        static final Color LINE = new Color(0xD5, 0xDA, 0xE1);
-        static final Color TEXT = new Color(0x1F, 0x29, 0x37);
-        static final Color MUTED = new Color(0x6B, 0x72, 0x80);
+        // 화면 색. 다크 모드로 바꾸면 이 값들이 어두운 짝으로 바뀐다 (setDark)
+        static final Color L_ACCENT = new Color(0x2F, 0x6F, 0xDE);
+        static final Color L_ACCENT_HOVER = new Color(0x3B, 0x7C, 0xEB);
+        static final Color L_ACCENT_DOWN = new Color(0x25, 0x59, 0xB8);
+        static final Color L_BG = new Color(0xF4, 0xF6, 0xF9);
+        static final Color L_HEADER = new Color(0xEE, 0xF1, 0xF5);
+        static final Color L_LINE = new Color(0xD5, 0xDA, 0xE1);
+        static final Color L_TEXT = new Color(0x1F, 0x29, 0x37);
+        static final Color L_MUTED = new Color(0x6B, 0x72, 0x80);
+        static Color ACCENT = L_ACCENT;
+        static Color ACCENT_HOVER = L_ACCENT_HOVER;
+        static Color ACCENT_DOWN = L_ACCENT_DOWN;
+        static Color BG = L_BG;
+        static Color HEADER = L_HEADER;
+        static Color LINE = L_LINE;
+        static Color TEXT = L_TEXT;
+        static Color MUTED = L_MUTED;
+
+        /** 다크 모드 여부 (저장하지 않는다: 다시 열면 라이트) */
+        static boolean dark;
+        /** 라이트 색 → 다크 색, 다크 색 → 라이트 색 (RGB 값으로) */
+        private static final java.util.Map<Integer, Color> DARK_OF = new java.util.HashMap<Integer, Color>();
+        private static final java.util.Map<Integer, Color> LIGHT_OF = new java.util.HashMap<Integer, Color>();
+        private static final java.util.Map<Object, Object> UI_LIGHT = new java.util.HashMap<Object, Object>();
+
+        static {
+            // 눈에 많이 띄는 색은 손으로 고른 짝, 나머지는 밝기를 뒤집어 만든다
+            pair(0xFFFFFF, 0x1B1E24); // 흰 바탕(글 칸·표)
+            pair(L_BG.getRGB(), 0x15171C);
+            pair(L_HEADER.getRGB(), 0x23272F);
+            pair(L_LINE.getRGB(), 0x3A404B);
+            pair(L_TEXT.getRGB(), 0xE6E8EC);
+            pair(L_MUTED.getRGB(), 0x9AA3B2);
+            pair(L_ACCENT.getRGB(), 0x4C8DFF);
+            pair(L_ACCENT_HOVER.getRGB(), 0x6A9FFF);
+            pair(L_ACCENT_DOWN.getRGB(), 0x3B74D6);
+            pair(0x000000, 0xE6E8EC);
+            pair(0x1E1E1E, 0xE0E2E6);
+            pair(0x0000C8, 0x7AA7FF); // SQL 키워드
+            pair(0x0000C0, 0x7AA7FE);
+            pair(0xF8FAFC, 0x20242B); // 표 줄무늬
+        }
+
+        private static void pair(int light, int darkRgb) {
+            Color l = new Color(light & 0xFFFFFF);
+            Color d = new Color(darkRgb & 0xFFFFFF);
+            DARK_OF.put(l.getRGB(), d);
+            LIGHT_OF.put(d.getRGB(), l);
+        }
+
+        /** 라이트 색을 다크 짝으로: 밝기(HSL L)를 뒤집고 어두운 쪽을 살짝 띄운다 */
+        private static Color invert(Color c) {
+            Color d = DARK_OF.get(c.getRGB() | 0xFF000000);
+            if (d != null) {
+                return d;
+            }
+            float r = c.getRed() / 255f;
+            float g = c.getGreen() / 255f;
+            float b = c.getBlue() / 255f;
+            float max = Math.max(r, Math.max(g, b));
+            float min = Math.min(r, Math.min(g, b));
+            float l = (max + min) / 2f;
+            float s = max == min ? 0f : l > 0.5f ? (max - min) / (2f - max - min) : (max - min) / (max + min);
+            float h;
+            if (max == min) {
+                h = 0f;
+            } else if (max == r) {
+                h = ((g - b) / (max - min) + (g < b ? 6f : 0f)) / 6f;
+            } else if (max == g) {
+                h = ((b - r) / (max - min) + 2f) / 6f;
+            } else {
+                h = ((r - g) / (max - min) + 4f) / 6f;
+            }
+            float nl = 0.09f + 0.84f * (1f - l);
+            // 진한 색 글자(링크·경고 등)는 어두운 바탕에서 읽히도록 조금 더 밝게
+            if (s > 0.35f && l < 0.6f) {
+                nl = Math.max(nl, 0.66f);
+            }
+            float q = nl < 0.5f ? nl * (1f + s) : nl + s - nl * s;
+            float p = 2f * nl - q;
+            Color out = new Color(hue(p, q, h + 1f / 3f), hue(p, q, h), hue(p, q, h - 1f / 3f));
+            // 짝이 겹치지 않게(되돌릴 때 엉뚱한 색이 되지 않게) 이미 쓰인 다크 색이면 한 칸 비킨다
+            while (LIGHT_OF.containsKey(out.getRGB()) && !LIGHT_OF.get(out.getRGB()).equals(c)) {
+                out = new Color(out.getRed(), out.getGreen(), Math.min(255, out.getBlue() + 1) == out.getBlue() ? out.getBlue() - 1 : out.getBlue() + 1);
+            }
+            Color key = new Color(c.getRGB() & 0xFFFFFF);
+            DARK_OF.put(key.getRGB(), out);
+            LIGHT_OF.put(out.getRGB(), key);
+            return out;
+        }
+
+        private static int hue(float p, float q, float t) {
+            if (t < 0f) {
+                t += 1f;
+            }
+            if (t > 1f) {
+                t -= 1f;
+            }
+            float v = t < 1f / 6f ? p + (q - p) * 6f * t : t < 0.5f ? q : t < 2f / 3f ? p + (q - p) * (2f / 3f - t) * 6f : p;
+            return Math.max(0, Math.min(255, Math.round(v * 255f)));
+        }
+
+        /**
+         * 지금 모드에 맞는 색. 라이트 색을 넣으면 다크 모드에서는 어두운 짝을, 이미 짝(다크 색)이면 그대로 돌려준다.
+         * 라이트 모드에서는 다크 짝을 넣어도 라이트 색으로 돌려준다. 여러 번 불러도 같은 값.
+         */
+        static Color tone(Color c) {
+            if (c == null) {
+                return null;
+            }
+            boolean ui = c instanceof javax.swing.plaf.UIResource;
+            Color out;
+            if (dark) {
+                out = LIGHT_OF.containsKey(c.getRGB() | 0xFF000000) ? c : invert(c);
+            } else {
+                Color l = LIGHT_OF.get(c.getRGB() | 0xFF000000);
+                out = l != null ? l : c;
+            }
+            if (c.getAlpha() != 255) {
+                out = new Color(out.getRed(), out.getGreen(), out.getBlue(), c.getAlpha());
+            }
+            return ui && !(out instanceof javax.swing.plaf.UIResource) ? new javax.swing.plaf.ColorUIResource(out) : out;
+        }
+
+        /** HTML 글 안의 색 "#RRGGBB" 를 지금 모드에 맞게 */
+        static String hex(String rgb) {
+            Color c = tone(Color.decode(rgb));
+            return String.format("#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue());
+        }
+
+        /** 칠하기(하이라이트)도 그릴 때마다 지금 모드 색으로 */
+        static final class TonePainter extends javax.swing.text.DefaultHighlighter.DefaultHighlightPainter {
+            TonePainter(Color c) {
+                super(c);
+            }
+
+            public Color getColor() {
+                return tone(super.getColor());
+            }
+        }
+
+        /** 라이트/다크 바꾸기: 색 상수, 새로 만들 부품의 기본색, 열려 있는 모든 창의 색과 글자 색을 바꾼다 */
+        static void setDark(boolean on) {
+            if (on == dark) {
+                return;
+            }
+            dark = on;
+            ACCENT = tone(L_ACCENT);
+            ACCENT_HOVER = tone(L_ACCENT_HOVER);
+            ACCENT_DOWN = tone(L_ACCENT_DOWN);
+            BG = tone(L_BG);
+            HEADER = tone(L_HEADER);
+            LINE = tone(L_LINE);
+            TEXT = tone(L_TEXT);
+            MUTED = tone(L_MUTED);
+            javax.swing.UIDefaults def = javax.swing.UIManager.getDefaults();
+            if (UI_LIGHT.isEmpty()) {
+                for (Object k : java.util.Collections.list(def.keys())) {
+                    Object v = def.get(k);
+                    if (v instanceof Color) {
+                        UI_LIGHT.put(k, v);
+                    }
+                }
+            }
+            for (java.util.Map.Entry<Object, Object> e : UI_LIGHT.entrySet()) {
+                def.put(e.getKey(), on ? new javax.swing.plaf.ColorUIResource(tone((Color) e.getValue())) : e.getValue());
+            }
+            for (java.awt.Window w : java.awt.Window.getWindows()) {
+                retheme(w);
+                w.repaint();
+            }
+        }
+
+        private static boolean watching;
+
+        /** 다크 모드일 때 새로 열리는 창(설정·고르기·알림 창)도 바로 바꾼다 */
+        static void watchWindows() {
+            if (watching) {
+                return;
+            }
+            watching = true;
+            java.awt.Toolkit.getDefaultToolkit().addAWTEventListener(new java.awt.event.AWTEventListener() {
+                public void eventDispatched(java.awt.AWTEvent e) {
+                    if (e.getID() == java.awt.event.WindowEvent.WINDOW_OPENED && dark) {
+                        retheme(((java.awt.event.WindowEvent) e).getWindow());
+                    }
+                }
+            }, java.awt.AWTEvent.WINDOW_EVENT_MASK);
+        }
+
+        /** 다크 모드 스크롤 막대: 화살표 없이 둥근 손잡이만 */
+        static final class DarkBarUI extends javax.swing.plaf.basic.BasicScrollBarUI {
+            protected void configureScrollBarColors() {
+                thumbColor = tone(new Color(0xC4, 0xCA, 0xD4));
+                trackColor = tone(BG);
+            }
+
+            protected JButton createDecreaseButton(int o) {
+                return zero();
+            }
+
+            protected JButton createIncreaseButton(int o) {
+                return zero();
+            }
+
+            private static JButton zero() {
+                JButton b = new JButton();
+                b.setPreferredSize(new Dimension(0, 0));
+                b.setMinimumSize(new Dimension(0, 0));
+                b.setMaximumSize(new Dimension(0, 0));
+                return b;
+            }
+
+            protected void paintTrack(Graphics g, JComponent c, java.awt.Rectangle r) {
+                g.setColor(trackColor);
+                g.fillRect(r.x, r.y, r.width, r.height);
+            }
+
+            protected void paintThumb(Graphics g, JComponent c, java.awt.Rectangle r) {
+                if (r.isEmpty()) {
+                    return;
+                }
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(isThumbRollover() ? tone(new Color(0xA0, 0xA8, 0xB4)) : thumbColor);
+                g2.fillRoundRect(r.x + 3, r.y + 3, r.width - 6, r.height - 6, 8, 8);
+                g2.dispose();
+            }
+        }
+
+        /** 다크 모드 나눔 막대: 바탕색으로만 칠한다 */
+        static final class DarkSplitUI extends javax.swing.plaf.basic.BasicSplitPaneUI {
+            public javax.swing.plaf.basic.BasicSplitPaneDivider createDefaultDivider() {
+                javax.swing.plaf.basic.BasicSplitPaneDivider d = new javax.swing.plaf.basic.BasicSplitPaneDivider(this) {
+                    public void paint(Graphics g) {
+                        g.setColor(BG);
+                        g.fillRect(0, 0, getWidth(), getHeight());
+                    }
+                };
+                d.setBorder(null);
+                return d;
+            }
+        }
+
+        /** 다크 모드 고르기 상자: 테두리 한 줄 + 작은 ▾ */
+        static final class DarkComboUI extends javax.swing.plaf.basic.BasicComboBoxUI {
+            protected JButton createArrowButton() {
+                JButton b = new JButton() {
+                    public void paint(Graphics g) {
+                        g.setColor(tone(Color.WHITE));
+                        g.fillRect(0, 0, getWidth(), getHeight());
+                        g.setColor(MUTED);
+                        int cx = getWidth() / 2;
+                        int cy = getHeight() / 2;
+                        g.fillPolygon(new int[] {cx - 4, cx + 4, cx}, new int[] {cy - 2, cy - 2, cy + 3}, 3);
+                    }
+                };
+                b.setBorder(BorderFactory.createEmptyBorder());
+                b.setFocusable(false);
+                return b;
+            }
+
+            public void installUI(JComponent c) {
+                super.installUI(c);
+                if (c.getBorder() == null || c.getBorder() instanceof javax.swing.plaf.UIResource) {
+                    c.setBorder(new javax.swing.plaf.BorderUIResource.LineBorderUIResource(LINE));
+                }
+            }
+        }
+
+        /** 부품과 그 안의 모든 부품의 바탕·글자·테두리·글 칸 색을 지금 모드로 */
+        static void retheme(java.awt.Component c) {
+            if (c == null) {
+                return;
+            }
+            c.setBackground(tone(c.getBackground()));
+            Color fg = c.getForeground();
+            if (fg != null && !Color.WHITE.equals(fg)) {
+                c.setForeground(tone(fg));
+            }
+            if (c instanceof JComponent) {
+                JComponent j = (JComponent) c;
+                j.setBorder(toneBorder(j.getBorder()));
+            }
+            // 운영체제 모양 그대로인 스크롤 막대·고르기 상자는 다크일 때만 납작한 모양으로 바꾸고, 라이트로 돌아오면 원래대로
+            if (c instanceof javax.swing.JScrollBar) {
+                javax.swing.JScrollBar sb = (javax.swing.JScrollBar) c;
+                if (dark && !(sb.getUI() instanceof DarkBarUI)) {
+                    sb.setUI(new DarkBarUI());
+                } else if (!dark && sb.getUI() instanceof DarkBarUI) {
+                    sb.updateUI();
+                }
+            }
+            if (c instanceof javax.swing.JSplitPane) {
+                javax.swing.JSplitPane sp = (javax.swing.JSplitPane) c;
+                boolean lafUi = sp.getUI().getClass().getName().equals(javax.swing.UIManager.getString("SplitPaneUI"));
+                if (dark && lafUi) {
+                    int loc = sp.getDividerLocation();
+                    sp.setUI(new DarkSplitUI());
+                    sp.setDividerLocation(loc);
+                } else if (!dark && sp.getUI() instanceof DarkSplitUI) {
+                    int loc = sp.getDividerLocation();
+                    sp.updateUI();
+                    sp.setDividerLocation(loc);
+                }
+            }
+            if (c instanceof javax.swing.JComboBox) {
+                javax.swing.JComboBox<?> cb = (javax.swing.JComboBox<?>) c;
+                if (dark && !(cb.getUI() instanceof DarkComboUI)) {
+                    cb.setUI(new DarkComboUI());
+                } else if (!dark && cb.getUI() instanceof DarkComboUI) {
+                    cb.updateUI();
+                }
+            }
+            if (c instanceof javax.swing.text.JTextComponent) {
+                javax.swing.text.JTextComponent t = (javax.swing.text.JTextComponent) c;
+                t.setCaretColor(tone(t.getCaretColor()));
+                t.setSelectionColor(tone(t.getSelectionColor()));
+                t.setSelectedTextColor(tone(t.getSelectedTextColor()));
+                t.setDisabledTextColor(tone(t.getDisabledTextColor()));
+                if (t.getDocument() instanceof javax.swing.text.StyledDocument) {
+                    toneDoc((javax.swing.text.StyledDocument) t.getDocument());
+                }
+            }
+            if (c instanceof javax.swing.JTable) {
+                javax.swing.JTable t = (javax.swing.JTable) c;
+                t.setGridColor(tone(t.getGridColor()));
+                t.setSelectionBackground(tone(t.getSelectionBackground()));
+                t.setSelectionForeground(tone(t.getSelectionForeground()));
+                if (t.getTableHeader() != null) {
+                    retheme(t.getTableHeader());
+                }
+            }
+            if (c instanceof javax.swing.JTree && ((javax.swing.JTree) c).getCellRenderer() instanceof javax.swing.tree.DefaultTreeCellRenderer) {
+                javax.swing.tree.DefaultTreeCellRenderer r = (javax.swing.tree.DefaultTreeCellRenderer) ((javax.swing.JTree) c).getCellRenderer();
+                r.setTextNonSelectionColor(tone(r.getTextNonSelectionColor()));
+                r.setTextSelectionColor(tone(r.getTextSelectionColor()));
+                r.setBackgroundSelectionColor(tone(r.getBackgroundSelectionColor()));
+                r.setBorderSelectionColor(tone(r.getBorderSelectionColor()));
+            }
+            if (c instanceof javax.swing.JScrollPane) {
+                javax.swing.JScrollPane sp = (javax.swing.JScrollPane) c;
+                retheme(sp.getVerticalScrollBar());
+                retheme(sp.getHorizontalScrollBar());
+                retheme(sp.getRowHeader());
+                retheme(sp.getColumnHeader());
+            }
+            if (c instanceof javax.swing.JMenu) {
+                retheme(((javax.swing.JMenu) c).getPopupMenu());
+            }
+            if (c instanceof JComponent && ((JComponent) c).getComponentPopupMenu() != null) {
+                retheme(((JComponent) c).getComponentPopupMenu());
+            }
+            if (c instanceof java.awt.Container) {
+                for (java.awt.Component k : ((java.awt.Container) c).getComponents()) {
+                    retheme(k);
+                }
+            }
+            if (c instanceof javax.swing.JTabbedPane) {
+                javax.swing.JTabbedPane tp = (javax.swing.JTabbedPane) c;
+                for (int i = 0; i < tp.getTabCount(); i++) {
+                    retheme(tp.getComponentAt(i));
+                }
+            }
+        }
+
+        private static javax.swing.border.Border toneBorder(javax.swing.border.Border b) {
+            if (b instanceof javax.swing.border.CompoundBorder) {
+                javax.swing.border.CompoundBorder cb = (javax.swing.border.CompoundBorder) b;
+                javax.swing.border.Border o = toneBorder(cb.getOutsideBorder());
+                javax.swing.border.Border i = toneBorder(cb.getInsideBorder());
+                return o == cb.getOutsideBorder() && i == cb.getInsideBorder() ? b : BorderFactory.createCompoundBorder(o, i);
+            }
+            if (b instanceof javax.swing.border.MatteBorder && ((javax.swing.border.MatteBorder) b).getMatteColor() != null) {
+                javax.swing.border.MatteBorder m = (javax.swing.border.MatteBorder) b;
+                Color c = tone(m.getMatteColor());
+                if (c.equals(m.getMatteColor())) {
+                    return b;
+                }
+                java.awt.Insets in = m.getBorderInsets();
+                return BorderFactory.createMatteBorder(in.top, in.left, in.bottom, in.right, c);
+            }
+            if (b instanceof javax.swing.border.LineBorder && !(b instanceof javax.swing.plaf.UIResource)) {
+                javax.swing.border.LineBorder l = (javax.swing.border.LineBorder) b;
+                Color c = tone(l.getLineColor());
+                return c.equals(l.getLineColor()) ? b : new javax.swing.border.LineBorder(c, l.getThickness(), l.getRoundedCorners());
+            }
+            if (b instanceof javax.swing.border.TitledBorder) {
+                javax.swing.border.TitledBorder t = (javax.swing.border.TitledBorder) b;
+                t.setTitleColor(tone(t.getTitleColor() != null ? t.getTitleColor() : javax.swing.UIManager.getColor("TitledBorder.titleColor")));
+                t.setBorder(toneBorder(t.getBorder()));
+                return t;
+            }
+            return b;
+        }
+
+        /** 글 칸의 글자 색·바탕 색 속성을 지금 모드로 */
+        private static void toneDoc(javax.swing.text.StyledDocument doc) {
+            int len = doc.getLength();
+            int i = 0;
+            while (i < len) {
+                javax.swing.text.Element e = doc.getCharacterElement(i);
+                int end = Math.min(len, e.getEndOffset());
+                javax.swing.text.AttributeSet a = e.getAttributes();
+                SimpleAttributeSet n = new SimpleAttributeSet();
+                if (a.isDefined(StyleConstants.Foreground)) {
+                    StyleConstants.setForeground(n, tone(StyleConstants.getForeground(a)));
+                }
+                if (a.isDefined(StyleConstants.Background)) {
+                    StyleConstants.setBackground(n, tone(StyleConstants.getBackground(a)));
+                }
+                if (n.getAttributeCount() > 0) {
+                    doc.setCharacterAttributes(i, end - i, n, false);
+                }
+                i = Math.max(end, i + 1);
+            }
+        }
+
 
         private Look() {
         }
@@ -3636,17 +4177,17 @@ public class SqlMateGui extends JFrame {
                 Color bg;
                 boolean line = !primary;
                 if (!m.isEnabled()) {
-                    bg = new Color(0xF1, 0xF3, 0xF6);
+                    bg = Look.tone(new Color(0xF1, 0xF3, 0xF6));
                     line = true;
                 } else if (primary) {
                     bg = m.isPressed() ? ACCENT_DOWN : m.isRollover() ? ACCENT_HOVER : ACCENT;
                 } else {
-                    bg = m.isPressed() ? new Color(0xE3, 0xE8, 0xEF) : m.isRollover() ? new Color(0xEE, 0xF2, 0xF8) : Color.WHITE;
+                    bg = m.isPressed() ? Look.tone(new Color(0xE3, 0xE8, 0xEF)) : m.isRollover() ? Look.tone(new Color(0xEE, 0xF2, 0xF8)) : Look.tone(Color.WHITE);
                 }
                 g2.setColor(bg);
                 g2.fillRoundRect(0, 0, c.getWidth() - 1, c.getHeight() - 1, 8, 8);
                 if (line) {
-                    g2.setColor(m.isRollover() && m.isEnabled() ? new Color(0xB8, 0xC2, 0xD0) : LINE);
+                    g2.setColor(m.isRollover() && m.isEnabled() ? Look.tone(new Color(0xB8, 0xC2, 0xD0)) : LINE);
                     g2.drawRoundRect(0, 0, c.getWidth() - 1, c.getHeight() - 1, 8, 8);
                 }
                 g2.dispose();
@@ -3677,7 +4218,7 @@ public class SqlMateGui extends JFrame {
                     java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
                     g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                     g2.translate(x, y);
-                    g2.setColor(c);
+                    g2.setColor(Color.WHITE.equals(c) ? c : Look.tone(c));
                     g2.setStroke(new java.awt.BasicStroke(1.6f, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
                     if ("run".equals(kind)) {
                         g2.fillPolygon(new int[] {4, 4, 13}, new int[] {2, 14, 8}, 3);
@@ -3819,7 +4360,7 @@ public class SqlMateGui extends JFrame {
                 g.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
                 int w = getWidth() - 1;
                 int h = getHeight() - 1;
-                g.setColor(new Color(0xF1, 0xF4, 0xF9));
+                g.setColor(Look.tone(new Color(0xF1, 0xF4, 0xF9)));
                 g.fillRoundRect(0, 0, w, h, 10, 10);
                 g.setColor(LINE);
                 g.drawRoundRect(0, 0, w, h, 10, 10);
@@ -3828,16 +4369,16 @@ public class SqlMateGui extends JFrame {
                     int iw = width(i);
                     boolean on = i == sel;
                     if (on && isEnabled()) {
-                        g.setColor(Color.WHITE);
+                        g.setColor(Look.tone(Color.WHITE));
                         g.fillRoundRect(x, 2, iw - 1, h - 4, 8, 8);
-                        g.setColor(new Color(0xC9, 0xD6, 0xEA));
+                        g.setColor(Look.tone(new Color(0xC9, 0xD6, 0xEA)));
                         g.drawRoundRect(x, 2, iw - 1, h - 4, 8, 8);
                     } else if (i == hover) {
-                        g.setColor(new Color(0xE3, 0xEE, 0xFD));
+                        g.setColor(Look.tone(new Color(0xE3, 0xEE, 0xFD)));
                         g.fillRoundRect(x, 2, iw - 1, h - 4, 8, 8);
                     }
                     g.setFont(on && isEnabled() ? getFont().deriveFont(Font.BOLD) : getFont());
-                    g.setColor(!isEnabled() ? new Color(0xB8, 0xBE, 0xC8) : on ? ACCENT : new Color(0x4B, 0x55, 0x63));
+                    g.setColor(!isEnabled() ? Look.tone(new Color(0xB8, 0xBE, 0xC8)) : on ? ACCENT : Look.tone(new Color(0x4B, 0x55, 0x63)));
                     java.awt.FontMetrics fm = g.getFontMetrics();
                     g.drawString(items[i], x + (iw - fm.stringWidth(items[i])) / 2, (h + fm.getAscent() - fm.getDescent()) / 2 + 1);
                     x += iw;
@@ -3857,7 +4398,7 @@ public class SqlMateGui extends JFrame {
             }
 
             protected void paintTabArea(Graphics g, int placement, int sel) {
-                g.setColor(Color.WHITE);
+                g.setColor(Look.tone(Color.WHITE));
                 java.awt.Rectangle r = rects.length > 0 ? rects[0] : new java.awt.Rectangle(0, 0, 0, 24);
                 g.fillRect(0, 0, tabPane.getWidth(), r.y + r.height);
                 super.paintTabArea(g, placement, sel);
@@ -3865,7 +4406,7 @@ public class SqlMateGui extends JFrame {
 
             protected void paintTabBackground(Graphics g, int placement, int i, int x, int y, int w, int h, boolean isSel) {
                 if (!isSel && getRolloverTab() == i) {
-                    g.setColor(new Color(0xF1, 0xF5, 0xFB));
+                    g.setColor(Look.tone(new Color(0xF1, 0xF5, 0xFB)));
                     g.fillRect(x, y, w, h);
                 }
             }
@@ -3921,6 +4462,7 @@ public class SqlMateGui extends JFrame {
                     // 기본 Look&Feel 사용
                 }
                 Look.install();
+                Look.watchWindows();
                 new SqlMateGui().setVisible(true);
             }
         });

@@ -1154,6 +1154,14 @@ public class SqlMateEngine {
 
         /** 값을 채운 SQL. values 에 없는 이름은 빈 값(NULL)으로 본다 */
         static Result fill(String input, java.util.Map<String, String> values) {
+            return fill(input, values, null, false);
+        }
+
+        /**
+         * 값을 채운 뒤 결과 칸과 같은 길(process)로 정렬한다: 원래 주석 지우기·위치, 등록한 설명, 스키마 붙이기, 별칭표,
+         * 키워드·긴 식 설정이 모두 같게 적용된다. 정렬하지 못하면 채운 글자 그대로.
+         */
+        static Result fill(String input, java.util.Map<String, String> values, TableSpec spec, boolean addSchema) {
             Result r = new Result();
             String raw;
             if (IbatisFormatter.isIbatis(input)) {
@@ -1170,9 +1178,7 @@ public class SqlMateEngine {
             raw = tidy(raw);
             r.sql = raw;
             try {
-                SqlFormatter.Options o = new SqlFormatter.Options();
-                o.hoistComments = false;
-                SqlFormatter.Result fr = new SqlFormatter(o).format(raw);
+                Report fr = process(raw, spec, new ArrayList<String>(), addSchema);
                 SqlTokenizer.Issue err = null;
                 for (SqlTokenizer.Issue i : fr.issues) {
                     if (!i.warning && err == null) {
@@ -1181,8 +1187,8 @@ public class SqlMateEngine {
                 }
                 if (err != null) {
                     r.notes.add("\uCC44\uC6B4 SQL \uC744 \uC815\uB82C\uD558\uC9C0 \uBABB\uD574 \uADF8\uB300\uB85C \uB461\uB2C8\uB2E4: " + err.message);
-                } else if (fr.verified && fr.output != null) {
-                    r.sql = fr.output;
+                } else if (!fr.hasErrors && fr.verified && fr.formatted != null) {
+                    r.sql = fr.formatted;
                 }
             } catch (RuntimeException e) {
                 // 정렬하지 못하면 채운 글자 그대로
