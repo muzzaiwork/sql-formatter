@@ -1977,6 +1977,7 @@ public class SqlMateGui extends JFrame {
                 applyChars();
             }
         });
+        addFoldButtons(right);
         right.add(viewSeg);
         right.add(javax.swing.Box.createHorizontalStrut(6));
         right.add(charsHead);
@@ -1985,6 +1986,45 @@ public class SqlMateGui extends JFrame {
         bar.add(right, BorderLayout.EAST);
         panel.add(bar, BorderLayout.NORTH);
         updateViewBar();
+    }
+
+    /** 결과 칸 머리 띠: [모두 접기] [모두 펴기] [골라 접기 ▾]. 접을 구간이 없으면 흐리게 */
+    private void addFoldButtons(JPanel right) {
+        final Fold fold = Fold.of(output);
+        if (fold == null) {
+            return;
+        }
+        final JButton foldAll = smallHeadButton("\ubaa8\ub450 \uc811\uae30", "\uc11c\ube0c\ucffc\ub9ac\u00b7\uc808\u00b7CASE\u00b7\ud0dc\uadf8\ub97c \ubaa8\ub450 \uc811\uc5b4 \ubc14\uae65 \uad6c\uc870\ub9cc \ubd05\ub2c8\ub2e4.");
+        final JButton unfoldAll = smallHeadButton("\ubaa8\ub450 \ud3b4\uae30", "\uc811\uc740 \uacf3\uc744 \ubaa8\ub450 \ud3c5\ub2c8\ub2e4.");
+        final JButton pick = smallHeadButton("\uace8\ub77c \uc811\uae30", "SELECT \ubaa9\ub85d\ub9cc, \uc11c\ube0c\ucffc\ub9ac\ub9cc\ucc98\ub7fc \ud55c \uc885\ub958\ub9cc \uc811\uc2b5\ub2c8\ub2e4.");
+        foldAll.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                fold.setAll(true);
+            }
+        });
+        unfoldAll.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                fold.setAll(false);
+            }
+        });
+        pick.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                fold.menu().show(pick, 0, pick.getHeight());
+            }
+        });
+        Runnable sync = new Runnable() {
+            public void run() {
+                foldAll.setEnabled(fold.hasRegions());
+                pick.setEnabled(fold.hasRegions());
+                unfoldAll.setEnabled(fold.hasFolded());
+            }
+        };
+        fold.listen(sync);
+        sync.run();
+        right.add(foldAll);
+        right.add(unfoldAll);
+        right.add(pick);
+        right.add(javax.swing.Box.createHorizontalStrut(8));
     }
 
     /** 결과가 정렬 결과일 때만 [정렬 | 압축] 을 쓸 수 있다. 글자 수 칸은 압축 보기일 때만 */
@@ -2889,7 +2929,7 @@ public class SqlMateGui extends JFrame {
     }
 
     /** 텍스트 영역 왼쪽에 줄 번호를 그리는 거터. JScrollPane 의 행 머리글로 붙여 함께 스크롤된다. */
-    static final String L_FOLD_TIP = "\u25be/\u25b8 \ub97c \ub204\ub974\uba74 \uc11c\ube0c\ucffc\ub9ac\u00b7CASE\u00b7\ub3d9\uc801 \ud0dc\uadf8\ub97c \uc811\uac70\ub098 \ud3bc\ub2c8\ub2e4. \uc624\ub978\ucabd \ud074\ub9ad: \ubaa8\ub450 \uc811\uae30/\ud3bc\uae30";
+    static final String L_FOLD_TIP = "\u25be/\u25b8 \ub97c \ub204\ub974\uba74 SELECT \ubaa9\ub85d\u00b7\uc808\u00b7\uc11c\ube0c\ucffc\ub9ac\u00b7CASE\u00b7\ub3d9\uc801 \ud0dc\uadf8\ub97c \uc811\uac70\ub098 \ud3c5\ub2c8\ub2e4. \uc624\ub978\ucabd \ud074\ub9ad: \ubaa8\ub450 \uc811\uae30/\ud3b4\uae30, \uace8\ub77c \uc811\uae30";
 
     /**
      * 결과 칸 접기: 여러 줄에 걸친 서브쿼리·CASE…END·iBatis 동적 태그를 줄 단위로 접는다.
@@ -2899,24 +2939,39 @@ public class SqlMateGui extends JFrame {
     static final class Fold {
         static final String KEY = "sqlmate.fold";
 
-        /** 접을 수 있는 구간: 머리 줄 start ~ 끝 줄 end (0부터). tail 은 끝 줄의 닫는 부분 글(") M", "END X") */
+        /** 구간 종류 (골라 접기 메뉴 단위) */
+        static final int K_SUB = 0;     // 서브쿼리·인라인 뷰
+        static final int K_WITH = 1;    // WITH 블록 하나 (이름 AS ( … ))
+        static final int K_CASE = 2;    // CASE … END
+        static final int K_TAG = 3;     // iBatis 동적 태그
+        static final int K_SELECT = 4;  // SELECT 목록
+        static final int K_CLAUSE = 5;  // FROM·JOIN·WHERE·GROUP BY·HAVING·ORDER BY 등 절
+        static final int K_WITHALL = 6; // WITH 절 전체 (모두 접기·줄 번호 칸 클릭으로만)
+
+        /** 골라 접기 메뉴 이름 (K_SUB … K_CLAUSE 순) */
+        static final String[] KIND_LABEL = {"\uc11c\ube0c\ucffc\ub9ac\u00b7\uc778\ub77c\uc778 \ubdf0", "WITH \ube14\ub85d", "CASE", "iBatis \ud0dc\uadf8", "SELECT \ubaa9\ub85d", "FROM\u00b7JOIN\u00b7WHERE \ub4f1 \uc808"};
+
+        /** 접을 수 있는 구간: 머리 줄 start ~ 끝 줄 end (0부터). tail 은 끝 줄의 닫는 부분 글(") M", "END X"), 절이면 "" */
         static final class Region {
             final int start;
             final int end;
             final String tail;
+            final int kind;
 
-            Region(int start, int end, String tail) {
+            Region(int start, int end, String tail, int kind) {
                 this.start = start;
                 this.end = end;
                 this.tail = tail;
+                this.kind = kind;
             }
         }
 
         private final JTextPane pane;
-        private final java.util.Map<Integer, Region> byStart = new java.util.HashMap<Integer, Region>();
-        private final java.util.Set<Integer> folded = new java.util.HashSet<Integer>();
+        private final java.util.List<Region> all = new ArrayList<Region>();
+        private final java.util.Map<Integer, List<Region>> byStart = new java.util.HashMap<Integer, List<Region>>();
+        private final java.util.Set<Region> folded = new java.util.HashSet<Region>();
         private boolean[] hidden = new boolean[0];
-        Runnable onChange;
+        private final List<Runnable> listeners = new ArrayList<Runnable>();
 
         private Fold(JTextPane pane) {
             this.pane = pane;
@@ -2957,6 +3012,17 @@ public class SqlMateGui extends JFrame {
             });
         }
 
+        /** 구간·접힘 상태가 바뀌면 부른다 (줄 번호 칸, 접기 버튼) */
+        void listen(Runnable r) {
+            listeners.add(r);
+        }
+
+        private void fire() {
+            for (Runnable r : listeners) {
+                r.run();
+            }
+        }
+
         boolean isHidden(int line) {
             return line >= 0 && line < hidden.length && hidden[line];
         }
@@ -2965,12 +3031,40 @@ public class SqlMateGui extends JFrame {
             return byStart.containsKey(line);
         }
 
+        /** 이 줄에서 시작하는 구간 중 접힌 것이 있나 */
         boolean isFolded(int line) {
-            return folded.contains(line);
+            return regionAt(line) != null;
         }
 
+        /** 이 줄에서 시작해 접힌 구간 중 가장 긴 것 (머리 줄 표시용), 없으면 null */
         Region regionAt(int line) {
-            return byStart.get(line);
+            List<Region> rs = byStart.get(line);
+            if (rs != null) {
+                for (Region r : rs) {
+                    if (folded.contains(r)) {
+                        return r;
+                    }
+                }
+            }
+            return null;
+        }
+
+        boolean hasRegions() {
+            return !all.isEmpty();
+        }
+
+        boolean hasFolded() {
+            return !folded.isEmpty();
+        }
+
+        int count(int kind) {
+            int k = 0;
+            for (Region r : all) {
+                if (r.kind == kind) {
+                    k++;
+                }
+            }
+            return k;
         }
 
         private void textChanged() {
@@ -2980,30 +3074,32 @@ public class SqlMateGui extends JFrame {
             } catch (javax.swing.text.BadLocationException e) {
                 text = "";
             }
+            all.clear();
             byStart.clear();
-            for (Region r : scan(text)) {
-                byStart.put(r.start, r);
+            all.addAll(scan(text));
+            for (Region r : all) {
+                List<Region> rs = byStart.get(r.start);
+                if (rs == null) {
+                    rs = new ArrayList<Region>();
+                    byStart.put(r.start, rs);
+                }
+                rs.add(r); // scan 이 긴 것부터 준다
             }
             folded.clear();
             hidden = new boolean[pane.getDocument().getDefaultRootElement().getElementCount()];
-            if (onChange != null) {
-                onChange.run();
-            }
+            fire();
         }
 
+        /** 줄 번호 칸 클릭: 이 줄의 구간이 접혀 있으면 모두 펴고, 아니면 가장 긴 구간을 접는다 */
         void toggle(int line) {
-            if (!byStart.containsKey(line)) {
+            List<Region> rs = byStart.get(line);
+            if (rs == null) {
                 return;
             }
-            if (!folded.remove(line)) {
-                folded.add(line);
-                // 커서가 접히는 줄 안에 있으면 머리 줄로 옮긴다 (그대로 두면 곧바로 다시 펴진다)
-                Region r = byStart.get(line);
-                javax.swing.text.Element root = pane.getDocument().getDefaultRootElement();
-                int cl = root.getElementIndex(pane.getCaretPosition());
-                if (cl > r.start && cl <= r.end) {
-                    pane.setCaretPosition(root.getElement(r.start).getStartOffset());
-                }
+            if (isFolded(line)) {
+                folded.removeAll(rs);
+            } else {
+                folded.add(rs.get(0));
             }
             update();
         }
@@ -3011,16 +3107,28 @@ public class SqlMateGui extends JFrame {
         void setAll(boolean fold) {
             folded.clear();
             if (fold) {
-                folded.addAll(byStart.keySet());
-                pane.setCaretPosition(0);
+                folded.addAll(all);
+            }
+            update();
+        }
+
+        /** 이 종류만 접고 나머지는 편다 (K_CLAUSE 는 JOIN 포함) */
+        void foldOnly(int kind) {
+            folded.clear();
+            for (Region r : all) {
+                if (r.kind == kind) {
+                    folded.add(r);
+                }
             }
             update();
         }
 
         private void unfoldAround(int line) {
             boolean changed = false;
-            for (Region r : byStart.values()) {
-                if (line > r.start && line <= r.end && folded.remove(r.start)) {
+            for (java.util.Iterator<Region> it = folded.iterator(); it.hasNext();) {
+                Region r = it.next();
+                if (line > r.start && line <= r.end) {
+                    it.remove();
                     changed = true;
                 }
             }
@@ -3030,61 +3138,101 @@ public class SqlMateGui extends JFrame {
         }
 
         private void update() {
-            int n = pane.getDocument().getDefaultRootElement().getElementCount();
-            hidden = new boolean[n];
-            for (Integer st : folded) {
-                Region r = byStart.get(st);
+            javax.swing.text.Element root = pane.getDocument().getDefaultRootElement();
+            int n = root.getElementCount();
+            boolean[] h = new boolean[n];
+            for (Region r : folded) {
                 for (int i = r.start + 1; i <= r.end && i < n; i++) {
-                    hidden[i] = true;
+                    h[i] = true;
                 }
             }
-            javax.swing.text.View root = pane.getUI().getRootView(pane);
-            if (root.getViewCount() > 0) {
-                javax.swing.text.View sec = root.getView(0);
+            hidden = h;
+            // 커서가 숨은 줄에 있으면 위쪽 보이는 줄로 옮긴다 (그대로 두면 곧바로 다시 펴진다)
+            int cl = root.getElementIndex(pane.getCaretPosition());
+            if (isHidden(cl)) {
+                while (cl > 0 && isHidden(cl)) {
+                    cl--;
+                }
+                pane.setCaretPosition(root.getElement(cl).getStartOffset());
+            }
+            javax.swing.text.View rv = pane.getUI().getRootView(pane);
+            if (rv.getViewCount() > 0) {
+                javax.swing.text.View sec = rv.getView(0);
                 for (int i = 0; i < sec.getViewCount(); i++) {
                     sec.getView(i).preferenceChanged(null, true, true);
                 }
             }
             pane.revalidate();
             pane.repaint();
-            if (onChange != null) {
-                onChange.run();
-            }
+            fire();
         }
 
+        /** 모두 접기 · 모두 펴기 · 골라 접기(종류별) 메뉴 */
         javax.swing.JPopupMenu menu() {
             javax.swing.JPopupMenu m = new javax.swing.JPopupMenu();
-            javax.swing.JMenuItem all = new javax.swing.JMenuItem("\ubaa8\ub450 \uc811\uae30");
-            all.addActionListener(new ActionListener() {
+            javax.swing.JMenuItem allItem = new javax.swing.JMenuItem("\ubaa8\ub450 \uc811\uae30");
+            allItem.addActionListener(new ActionListener() {
                 public void actionPerformed(ActionEvent e) {
                     setAll(true);
                 }
             });
-            javax.swing.JMenuItem none = new javax.swing.JMenuItem("\ubaa8\ub450 \ud3bc\uae30");
+            javax.swing.JMenuItem none = new javax.swing.JMenuItem("\ubaa8\ub450 \ud3b4\uae30");
             none.addActionListener(new ActionListener() {
                 public void actionPerformed(ActionEvent e) {
                     setAll(false);
                 }
             });
-            all.setEnabled(!byStart.isEmpty());
+            allItem.setEnabled(!all.isEmpty());
             none.setEnabled(!folded.isEmpty());
-            m.add(all);
+            m.add(allItem);
             m.add(none);
+            m.addSeparator();
+            int[] order = {K_SELECT, K_CLAUSE, K_SUB, K_WITH, K_CASE, K_TAG};
+            for (final int k : order) {
+                int c = count(k);
+                javax.swing.JMenuItem it = new javax.swing.JMenuItem(KIND_LABEL[k] + "\ub9cc \uc811\uae30 (" + c + ")");
+                it.setEnabled(c > 0);
+                it.addActionListener(new ActionListener() {
+                    public void actionPerformed(ActionEvent e) {
+                        foldOnly(k);
+                    }
+                });
+                m.add(it);
+            }
             return m;
         }
 
+        // scan 의 스택 칸 종류
+        private static final int S_PAREN = 0;
+        private static final int S_SUB = 1;
+        private static final int S_CASE = 2;
+        private static final int S_TAG = 3;
+        private static final int S_CLAUSE = 4;
+        private static final int S_JOIN = 5;
+
+        private static final java.util.Set<String> CLAUSE_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+                "SELECT", "FROM", "WHERE", "GROUP", "HAVING", "ORDER", "CONNECT", "START", "WITH", "SET", "VALUES"));
+        private static final java.util.Set<String> JOIN_WORDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+                "JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL"));
+        private static final java.util.Set<String> SET_OPS = new java.util.HashSet<String>(java.util.Arrays.asList(
+                "UNION", "MINUS", "INTERSECT"));
+
         /**
-         * 접을 수 있는 구간 찾기. 문자열·주석 안은 건너뛴다.
-         * (SELECT|WITH …) 서브쿼리, CASE … END, XML 이면 &lt;태그&gt; … &lt;/태그&gt; 중 여러 줄에 걸친 것.
-         * 같은 줄에서 시작하는 구간이 여럿이면 가장 긴 것 하나.
+         * 접을 수 있는 구간 찾기. 문자열·주석 안은 건너뛴다. 여러 줄에 걸친 것만.
+         * (SELECT|WITH …) 서브쿼리·WITH 블록, CASE … END, XML 이면 &lt;태그&gt; … &lt;/태그&gt;,
+         * 그리고 줄 맨 앞(또는 여는 괄호 바로 뒤)에서 시작하는 절: SELECT 목록, FROM·JOIN·WHERE·GROUP BY·HAVING·ORDER BY 등, WITH 절 전체.
+         * 절은 같은 깊이의 다음 절·UNION·닫는 괄호·닫는 태그·; 앞에서 끝난다.
+         * 한 줄에서 여러 구간이 시작할 수 있다. 시작 줄 순, 같은 줄이면 긴 것부터.
          */
         static List<Region> scan(String text) {
             String[] lines = text.split("\n", -1);
             boolean xml = text.trim().startsWith("<");
-            List<Object[]> stack = new ArrayList<Object[]>(); // {kind, line, name}: kind 0 괄호, 1 서브쿼리, 2 CASE, 3 태그
-            java.util.Map<Integer, Region> best = new java.util.TreeMap<Integer, Region>();
+            List<Object[]> stack = new ArrayList<Object[]>(); // {stackKind, line, name, regionKind}
+            List<Region> out = new ArrayList<Region>();
             int line = 0;
             int lineStart = 0;
+            boolean lineHasToken = false;
+            char prevSig = 0;
             int n = text.length();
             int i = 0;
             while (i < n) {
@@ -3092,6 +3240,9 @@ public class SqlMateGui extends JFrame {
                 if (c == '\n') {
                     line++;
                     lineStart = i + 1;
+                    lineHasToken = false;
+                    i++;
+                } else if (Character.isWhitespace(c)) {
                     i++;
                 } else if (c == '\'') {
                     int j = text.indexOf('\'', i + 1);
@@ -3101,6 +3252,8 @@ public class SqlMateGui extends JFrame {
                     int end = j < 0 ? n : j + 1;
                     line += count(text, i, end);
                     lineStart = lastLineStart(text, end, lineStart);
+                    lineHasToken = true;
+                    prevSig = '\'';
                     i = end;
                 } else if (c == '-' && i + 1 < n && text.charAt(i + 1) == '-') {
                     int j = text.indexOf('\n', i);
@@ -3132,22 +3285,29 @@ public class SqlMateGui extends JFrame {
                     String name = text.substring(ns, k);
                     int tagLine = line;
                     int col = i - lineStart;
+                    boolean first = !lineHasToken;
                     line += count(text, i, gt + 1);
                     lineStart = lastLineStart(text, gt + 1, lineStart);
                     if (close) {
                         for (int s = stack.size() - 1; s >= 0; s--) {
                             Object[] e = stack.get(s);
-                            if ((Integer) e[0] == 3 && name.equals(e[2])) {
-                                while (stack.size() > s) {
-                                    stack.remove(stack.size() - 1);
+                            if ((Integer) e[0] == S_TAG && name.equals(e[2])) {
+                                while (stack.size() > s + 1) {
+                                    Object[] top = stack.remove(stack.size() - 1);
+                                    if (isClause(top)) {
+                                        addClause(out, lines, top, first ? tagLine - 1 : tagLine);
+                                    }
                                 }
-                                add(best, (Integer) e[1], tagLine, lines[tagLine].substring(col).trim());
+                                stack.remove(s);
+                                add(out, (Integer) e[1], tagLine, lines[tagLine].substring(col).trim(), K_TAG);
                                 break;
                             }
                         }
                     } else if (text.charAt(gt - 1) != '/') {
-                        stack.add(new Object[]{3, tagLine, name});
+                        stack.add(new Object[]{S_TAG, tagLine, name, K_TAG});
                     }
+                    lineHasToken = true;
+                    prevSig = '>';
                     i = gt + 1;
                 } else if (c == '(') {
                     int j = i + 1;
@@ -3159,23 +3319,35 @@ public class SqlMateGui extends JFrame {
                         w++;
                     }
                     String word = text.substring(j, w).toUpperCase(java.util.Locale.ROOT);
-                    stack.add(new Object[]{word.equals("SELECT") || word.equals("WITH") ? 1 : 0, line, null});
+                    boolean sub = word.equals("SELECT") || word.equals("WITH");
+                    String before = text.substring(lineStart, i).trim().toUpperCase(java.util.Locale.ROOT);
+                    boolean withBlock = sub && (before.endsWith(" AS") || before.equals("AS"));
+                    stack.add(new Object[]{sub ? S_SUB : S_PAREN, line, null, withBlock ? K_WITH : K_SUB});
+                    lineHasToken = true;
+                    prevSig = '(';
                     i++;
                 } else if (c == ')') {
+                    boolean first = !lineHasToken;
                     for (int s = stack.size() - 1; s >= 0; s--) {
-                        int kind = (Integer) stack.get(s)[0];
-                        if (kind == 0 || kind == 1) {
-                            Object[] e = stack.remove(s);
-                            if (kind == 1) {
-                                add(best, (Integer) e[1], line, lines[line].substring(i - lineStart).trim());
+                        Object[] e = stack.get(s);
+                        int kind = (Integer) e[0];
+                        if (kind == S_PAREN || kind == S_SUB) {
+                            stack.remove(s);
+                            if (kind == S_SUB) {
+                                add(out, (Integer) e[1], line, lines[line].substring(i - lineStart).trim(), (Integer) e[3]);
                             }
                             break;
                         }
-                        if (kind == 3) {
+                        if (kind == S_TAG) {
                             break; // 태그를 넘어 닫지 않는다
                         }
-                        stack.remove(s); // 닫히지 않은 CASE
+                        stack.remove(s); // 닫히지 않은 CASE, 괄호 안 절
+                        if (isClause(e)) {
+                            addClause(out, lines, e, first ? line - 1 : line);
+                        }
                     }
+                    lineHasToken = true;
+                    prevSig = ')';
                     i++;
                 } else if (Character.isLetter(c) || c == '_') {
                     int w = i;
@@ -3183,22 +3355,78 @@ public class SqlMateGui extends JFrame {
                             || text.charAt(w) == '$' || text.charAt(w) == '#' || text.charAt(w) == '.')) {
                         w++;
                     }
-                    String word = text.substring(i, w);
-                    if (word.equalsIgnoreCase("CASE")) {
-                        stack.add(new Object[]{2, line, null});
-                    } else if (word.equalsIgnoreCase("END") && !stack.isEmpty() && (Integer) stack.get(stack.size() - 1)[0] == 2) {
+                    String word = text.substring(i, w).toUpperCase(java.util.Locale.ROOT);
+                    boolean head = !lineHasToken || prevSig == '(';
+                    if (word.equals("CASE")) {
+                        stack.add(new Object[]{S_CASE, line, null, K_CASE});
+                    } else if (word.equals("END") && !stack.isEmpty() && (Integer) stack.get(stack.size() - 1)[0] == S_CASE) {
                         Object[] e = stack.remove(stack.size() - 1);
-                        add(best, (Integer) e[1], line, lines[line].substring(i - lineStart).trim());
+                        add(out, (Integer) e[1], line, lines[line].substring(i - lineStart).trim(), K_CASE);
+                    } else if (head && (CLAUSE_WORDS.contains(word) || SET_OPS.contains(word))) {
+                        closeClauses(out, lines, stack, false, line - 1);
+                        if (CLAUSE_WORDS.contains(word)) {
+                            int rk = word.equals("SELECT") ? K_SELECT : word.equals("WITH") ? K_WITHALL : K_CLAUSE;
+                            stack.add(new Object[]{S_CLAUSE, line, word, rk});
+                        }
+                    } else if (head && JOIN_WORDS.contains(word)) {
+                        closeClauses(out, lines, stack, true, line - 1);
+                        stack.add(new Object[]{S_JOIN, line, word, K_CLAUSE});
                     }
+                    lineHasToken = true;
+                    prevSig = 'a';
                     i = w;
                 } else {
+                    if (c == ';') {
+                        closeClauses(out, lines, stack, false, line);
+                    }
+                    lineHasToken = true;
+                    prevSig = c;
                     i++;
                 }
             }
-            return new ArrayList<Region>(best.values());
+            closeClauses(out, lines, stack, false, lines.length - 1);
+            java.util.Collections.sort(out, new java.util.Comparator<Region>() {
+                public int compare(Region a, Region b) {
+                    return a.start != b.start ? a.start - b.start : b.end - a.end;
+                }
+            });
+            return out;
         }
 
-        private static void add(java.util.Map<Integer, Region> best, int start, int end, String tail) {
+        private static boolean isClause(Object[] e) {
+            int k = (Integer) e[0];
+            return k == S_CLAUSE || k == S_JOIN;
+        }
+
+        /**
+         * 스택 위쪽의 열린 절을 end 줄에서 닫는다. joinOnly 면 JOIN 만 닫고 바깥 FROM 등은 둔다.
+         * 절 뒤에 열린 동적 태그는 건너뛰고(태그 안 WHERE 가 바깥 FROM 을 닫음), 그 절은 태그 앞 줄에서 끝낸다.
+         */
+        private static void closeClauses(List<Region> out, String[] lines, List<Object[]> stack, boolean joinOnly, int end) {
+            int limit = end;
+            for (int s = stack.size() - 1; s >= 0; s--) {
+                Object[] e = stack.get(s);
+                int k = (Integer) e[0];
+                if (k == S_TAG) {
+                    limit = Math.min(limit, (Integer) e[1] - 1);
+                } else if (k == S_JOIN || (!joinOnly && k == S_CLAUSE)) {
+                    stack.remove(s);
+                    addClause(out, lines, e, limit);
+                } else {
+                    break;
+                }
+            }
+        }
+
+        private static void addClause(List<Region> out, String[] lines, Object[] e, int end) {
+            int start = (Integer) e[1];
+            while (end > start && end < lines.length && lines[end].trim().isEmpty()) {
+                end--; // 끝의 빈 줄은 빼고
+            }
+            add(out, start, end, "", (Integer) e[3]);
+        }
+
+        private static void add(List<Region> out, int start, int end, String tail, int kind) {
             if (end <= start) {
                 return;
             }
@@ -3206,10 +3434,12 @@ public class SqlMateGui extends JFrame {
             if (cm > 0 && tail.indexOf('\'') < 0) {
                 tail = tail.substring(0, cm).trim(); // 끝 줄 주석은 표시에서 뺀다
             }
-            Region old = best.get(start);
-            if (old == null || old.end < end) {
-                best.put(start, new Region(start, end, tail));
+            for (Region r : out) {
+                if (r.start == start && r.end == end && r.kind == kind) {
+                    return;
+                }
             }
+            out.add(new Region(start, end, tail, kind));
         }
 
         private static int count(String t, int from, int to) {
@@ -3288,7 +3518,7 @@ public class SqlMateGui extends JFrame {
                 try {
                     java.awt.Shape s = modelToView(Math.max(getStartOffset(), getEndOffset() - 1), a, javax.swing.text.Position.Bias.Forward);
                     Rectangle at = s.getBounds();
-                    String label = " \u22ef " + (r.end - r.start) + "\uc904 " + r.tail + " ";
+                    String label = " \u22ef " + (r.end - r.start) + "\uc904 " + (r.tail.isEmpty() ? "" : r.tail + " ");
                     java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
                     g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
                     FontMetrics fm = g2.getFontMetrics();
@@ -3318,11 +3548,11 @@ public class SqlMateGui extends JFrame {
             setFont(area.getFont());
             final Fold fold = Fold.of(area);
             if (fold != null) {
-                fold.onChange = new Runnable() {
+                fold.listen(new Runnable() {
                     public void run() {
                         refresh();
                     }
-                };
+                });
                 setToolTipText(L_FOLD_TIP);
                 addMouseListener(new java.awt.event.MouseAdapter() {
                     public void mousePressed(java.awt.event.MouseEvent e) {

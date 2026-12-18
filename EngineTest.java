@@ -563,14 +563,56 @@ public class EngineTest {
                     + "  FROM (SELECT X, Y\n"
                     + "          FROM TB_A) A  -- 주석\n"
                     + " WHERE A.K IN (SELECT K FROM TB_B)";
-            java.util.List<SqlMateGui.Fold.Region> rs = SqlMateGui.Fold.scan(ft);
+            java.util.List<SqlMateGui.Fold.Region> rs = foldKinds(SqlMateGui.Fold.scan(ft), SqlMateGui.Fold.K_CASE, SqlMateGui.Fold.K_SUB);
             check("접기 구간 2개(CASE, 인라인 뷰)", rs.size() == 2 && rs.get(0).start == 1 && rs.get(0).end == 3
                     && rs.get(1).start == 4 && rs.get(1).end == 5);
             check("접기 끝 표시(주석 뺌)", rs.size() == 2 && rs.get(0).tail.equals("END Z") && rs.get(1).tail.equals(") A"));
             String fx = "<select id=\"a\">\n  SELECT X\n    FROM T\n  <isNotEmpty property=\"k\">\n    WHERE K = #k#\n  </isNotEmpty>\n</select>";
-            java.util.List<SqlMateGui.Fold.Region> xs = SqlMateGui.Fold.scan(fx);
+            java.util.List<SqlMateGui.Fold.Region> xs = foldKinds(SqlMateGui.Fold.scan(fx), SqlMateGui.Fold.K_TAG);
             check("접기 iBatis 태그", xs.size() == 2 && xs.get(0).start == 0 && xs.get(0).end == 6 && xs.get(1).start == 3
                     && xs.get(1).end == 5 && xs.get(1).tail.equals("</isNotEmpty>"));
+            String fy = "<select id=\"a\">\n  SELECT X\n    FROM T\n       , U\n  <isNotEmpty property=\"k\">\n    WHERE K = #k#\n      AND J = 1\n  </isNotEmpty>\n</select>";
+            java.util.List<SqlMateGui.Fold.Region> ys = SqlMateGui.Fold.scan(fy);
+            check("접기 절은 태그 앞·닫는 태그 앞에서 끝", foldHas(ys, SqlMateGui.Fold.K_CLAUSE, 2, 3) && foldHas(ys, SqlMateGui.Fold.K_CLAUSE, 5, 6)
+                    && foldKinds(ys, SqlMateGui.Fold.K_CLAUSE).size() == 2);
+
+            // 절 단위 접기: SELECT 목록, FROM(JOIN 포함)·JOIN·WHERE, WITH 블록·WITH 전체, UNION 경계, 끝 빈 줄 제외
+            String fc = "WITH\n"                                  // 0
+                    + "A_SUM AS (\n"                               // 1
+                    + "    SELECT K\n"                             // 2
+                    + "         , SUM(V) V\n"                      // 3
+                    + "      FROM TB_A\n"                          // 4
+                    + "     GROUP BY K\n"                          // 5
+                    + ")\n"                                        // 6
+                    + "\n"                                         // 7
+                    + "SELECT S.K\n"                               // 8
+                    + "     , S.V\n"                               // 9
+                    + "  FROM A_SUM S\n"                           // 10
+                    + "  LEFT JOIN TB_B B\n"                       // 11
+                    + "    ON B.K = S.K\n"                         // 12
+                    + "  LEFT JOIN TB_C C\n"                       // 13
+                    + "    ON C.K = S.K\n"                         // 14
+                    + " WHERE S.V > 0\n"                           // 15
+                    + "   AND B.X IN ('(', 'FROM')\n"              // 16
+                    + "\n"                                         // 17
+                    + "UNION ALL\n"                                // 18
+                    + "\n"                                         // 19
+                    + "SELECT 'T'\n"                               // 20
+                    + "     , 0\n"                                 // 21
+                    + "  FROM DUAL;";                              // 22
+            java.util.List<SqlMateGui.Fold.Region> fcs = SqlMateGui.Fold.scan(fc);
+            check("접기 WITH 전체·WITH 블록", foldHas(fcs, SqlMateGui.Fold.K_WITHALL, 0, 6) && foldHas(fcs, SqlMateGui.Fold.K_WITH, 1, 6));
+            check("접기 SELECT 목록", foldHas(fcs, SqlMateGui.Fold.K_SELECT, 2, 3) && foldHas(fcs, SqlMateGui.Fold.K_SELECT, 8, 9)
+                    && foldHas(fcs, SqlMateGui.Fold.K_SELECT, 20, 21));
+            check("접기 FROM 은 JOIN 까지, JOIN 은 ON 까지", foldHas(fcs, SqlMateGui.Fold.K_CLAUSE, 10, 14)
+                    && foldHas(fcs, SqlMateGui.Fold.K_CLAUSE, 11, 12) && foldHas(fcs, SqlMateGui.Fold.K_CLAUSE, 13, 14));
+            check("접기 WHERE 는 UNION 앞(빈 줄 빼고)·문자열 안 괄호 무시", foldHas(fcs, SqlMateGui.Fold.K_CLAUSE, 15, 16)
+                    && foldKinds(fcs, SqlMateGui.Fold.K_SUB).isEmpty());
+            check("접기 같은 줄에서 여러 구간: 긴 것부터", fcs.get(0).start == 0 && fcs.get(0).kind == SqlMateGui.Fold.K_WITHALL);
+            String fi = "SELECT A.X\n  FROM (SELECT X\n             , Y\n          FROM T1\n         WHERE Q = 1) A\n WHERE A.X = 1";
+            java.util.List<SqlMateGui.Fold.Region> is = SqlMateGui.Fold.scan(fi);
+            check("접기 인라인 뷰 안 SELECT 목록(여는 괄호 뒤)", foldHas(is, SqlMateGui.Fold.K_SELECT, 1, 2) && foldHas(is, SqlMateGui.Fold.K_SUB, 1, 4)
+                    && foldHas(is, SqlMateGui.Fold.K_CLAUSE, 1, 4));
         }
 
         // 압축 보기: 공백 줄이고 줄당 글자 수 이하로 끊기 (문자열·주석 그대로, 토큰 동일)
@@ -632,6 +674,27 @@ public class EngineTest {
             i = pos;
         }
         return pos == d.getLength() + 1;
+    }
+
+    static java.util.List<SqlMateGui.Fold.Region> foldKinds(java.util.List<SqlMateGui.Fold.Region> rs, int... kinds) {
+        java.util.List<SqlMateGui.Fold.Region> out = new ArrayList<SqlMateGui.Fold.Region>();
+        for (SqlMateGui.Fold.Region r : rs) {
+            for (int k : kinds) {
+                if (r.kind == k) {
+                    out.add(r);
+                }
+            }
+        }
+        return out;
+    }
+
+    static boolean foldHas(java.util.List<SqlMateGui.Fold.Region> rs, int kind, int start, int end) {
+        for (SqlMateGui.Fold.Region r : rs) {
+            if (r.kind == kind && r.start == start && r.end == end) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static void check(String name, boolean ok) {
