@@ -212,6 +212,28 @@ public class LineageTest {
             check("COUNT(\ucef4\ub7fc) \uc6d0\ucc9c", mt.origins.contains("TB_ORDER.ORDER_NO") && mt.origins.size() == 1);
         }
 
+        {
+            // 서브쿼리 조회 키, EXISTS 원천, 별칭 없는 안쪽 뷰 위치, COUNT 스칼라 서브쿼리는 0
+            String kq = "SELECT CASE WHEN M.P IS NOT NULL THEN (SELECT X.NM FROM TB_ORG X WHERE X.CD = M.P) ELSE (SELECT X.NM FROM TB_ORG X WHERE X.CD = M.T) END ORG_NM"
+                    + ", CASE WHEN EXISTS (SELECT 1 FROM TB_ORDER O WHERE O.CUST_NO = M.CUST_NO) THEN 'Y' ELSE 'N' END HAS_ORD"
+                    + ", (SELECT COUNT(*) FROM TB_SEND S WHERE S.CUST_NO = M.CUST_NO) SEND_CNT"
+                    + ", (SELECT SUM(CNT) FROM (SELECT COUNT(1) CNT FROM (SELECT K FROM TB_CALL WHERE F = '1') GROUP BY K)) CALL_TOT"
+                    + " FROM (SELECT C.CUST_NO, C.P, C.T FROM TB_CUST C) M";
+            SqlLineage.Trace kt = trace(kq, "ORG_NM", null).traces.get(0);
+            check("\uc11c\ube0c\ucffc\ub9ac \uc870\ud68c \ud0a4 \uc6d0\ucc9c", kt.origins.contains("TB_CUST.T (\uc870\ud68c \ud0a4)") && kt.origins.contains("TB_CUST.P"));
+            SqlLineage.Trace et = trace(kq, "HAS_ORD", null).traces.get(0);
+            check("EXISTS \uc6d0\ucc9c", et.origins.contains("TB_ORDER (\ud589 \uc788\uc74c \uc5ec\ubd80)"));
+            SqlLineage.Trace st2 = trace(kq, "SEND_CNT", null).traces.get(0);
+            check("COUNT \uc2a4\uce7c\ub77c \uc11c\ube0c\ucffc\ub9ac\ub294 0", st2.conditions.toString().contains("\uc774 \uac12\uc740 0\uc774 \ub429\ub2c8\ub2e4"));
+            SqlLineage.Trace ct2 = trace(kq, "CALL_TOT", null).traces.get(0);
+            String cc2 = ct2.conditions.toString();
+            check("\ubcc4\uce6d \uc5c6\ub294 \uc548\ucabd \ubdf0 \uc704\uce58", cc2.contains("/ \uc778\ub77c\uc778 \ubdf0(\ubcc4\uce6d \uc5c6\uc74c) / \uc778\ub77c\uc778 \ubdf0(\ubcc4\uce6d \uc5c6\uc74c)] WHERE F = '1'")
+                    && cc2.contains("\uc774 \uac12\uc744 \uacc4\uc0b0\ud560 \ud589\ub9cc"));
+            if (!cc2.contains("WHERE F = '1'") || !et.origins.toString().contains("TB_ORDER")) {
+                System.out.println("   " + cc2 + "\n   " + et.origins + kt.origins);
+            }
+        }
+
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

@@ -44,6 +44,7 @@ public class SqlLineage {
         SqlParser.Item item;
         String location;
         boolean trivial; // 단순 컬럼 전달
+        boolean inScalar; // 스칼라 서브쿼리 안(바깥 행 수를 바꾸지 않음)
         Set<String> usedQualifiers = new LinkedHashSet<String>();
     }
 
@@ -203,6 +204,12 @@ public class SqlLineage {
     private final SqlFormatter extractFmt;
     private final SqlFormatter execFmt;
     private int guard; // 순환 방지
+    /** 지금 따라가는 항목의 위치 (별칭 없는 인라인 뷰 이름을 바깥 위치로 구분) */
+    private String curLoc = "[\uBA54\uC778 \uCFFC\uB9AC]";
+    /** 서브쿼리 조회 키(바깥 컬럼)를 따라가는 중이면 0보다 큼: 원천에 "(조회 키)" */
+    private int keyDepth;
+    /** 스칼라 서브쿼리 안을 따라가는 중이면 0보다 큼 */
+    private int scalarDepth;
 
     public SqlLineage(TableSpec spec) {
         this.spec = spec;
@@ -1453,6 +1460,7 @@ public class SqlLineage {
         v.item = it;
         v.location = loc;
         v.trivial = isSimpleColumn(it.expr);
+        v.inScalar = scalarDepth > 0;
         t.visits.add(v);
         List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
         SqlParser.findColumnRefs(it.expr, refs);
@@ -1461,13 +1469,22 @@ public class SqlLineage {
             if (!seen.add(ref.toString())) {
                 continue;
             }
-            resolveRef(t, blk, ref, depth, ctx, v);
+            String saved = curLoc;
+            curLoc = loc;
+            try {
+                resolveRef(t, blk, ref, depth, ctx, v);
+            } finally {
+                curLoc = saved;
+            }
         }
         // 건수(COUNT): 세는 행을 정하는 FROM 원천과 안쪽 인라인 뷰 조건
         int cnt = countKind(it.expr);
         if (cnt != 0) {
-            rowSources(t, blk, ctx, cnt == 2, new java.util.IdentityHashMap<SqlParser.SelectBlock, Boolean>(), 0);
+            rowSources(t, blk, ctx, cnt == 2 ? ROWS_COUNT : null, loc, new java.util.IdentityHashMap<SqlParser.SelectBlock, Boolean>(), 0);
         }
+        // EXISTS (서브쿼리): 행이 있는지만 보므로 그 서브쿼리의 테이블이 원천
+        java.util.Set<SqlParser.QueryNode> exq = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<SqlParser.QueryNode, Boolean>());
+        existsQueries(it.expr, exq);
         // 스칼라 서브쿼리
         List<SqlParser.QueryNode> subs = new ArrayList<SqlParser.QueryNode>();
         SqlParser.findSubqueries(it.expr, subs);
@@ -1484,9 +1501,94 @@ public class SqlLineage {
                 addCtes(sctx, q);
                 sctx.block = sb;
                 String sloc = "[" + strip(loc) + " / \uC11C\uBE0C\uCFFC\uB9AC " + k + "]";
-                traceItem(t, sb, sb.items.get(0), depth + 1, sloc, sctx);
+                scalarDepth++;
+                try {
+                    traceItem(t, sb, sb.items.get(0), depth + 1, sloc, sctx);
+                    if (exq.contains(q)) {
+                        rowSources(t, sb, sctx, ROWS_EXIST, sloc, new java.util.IdentityHashMap<SqlParser.SelectBlock, Boolean>(), 0);
+                    }
+                } finally {
+                    scalarDepth--;
+                }
+                // 서브쿼리가 바깥 값을 키로 쓰는 경우(WHERE X.ORG_CD = M.TEAM_CD): 그 바깥 컬럼도 따라간다
+                List<SqlParser.ColumnRef> outer = correlatedRefs(sb);
+                for (SqlParser.ColumnRef ref : outer) {
+                    if (!seen.add(ref.toString())) {
+                        continue;
+                    }
+                    String saved = curLoc;
+                    curLoc = loc;
+                    keyDepth++;
+                    try {
+                        resolveRef(t, blk, ref, depth, ctx, v);
+                    } finally {
+                        curLoc = saved;
+                        keyDepth--;
+                    }
+                }
             }
         }
+    }
+
+    static final String ROWS_COUNT = " (\uD589 \uAC74\uC218)";
+    static final String ROWS_EXIST = " (\uD589 \uC788\uC74C \uC5EC\uBD80)";
+
+    /** 식(CASE 안 포함, 서브쿼리 안 제외)에서 EXISTS 바로 뒤의 서브쿼리 */
+    private static void existsQueries(SqlParser.Expr e, Set<SqlParser.QueryNode> out) {
+        if (e == null) {
+            return;
+        }
+        List<SqlParser.Node> ps = e.parts;
+        for (int i = 0; i < ps.size(); i++) {
+            SqlParser.Node n = ps.get(i);
+            if (n instanceof SqlParser.GroupNode) {
+                SqlParser.GroupNode g = (SqlParser.GroupNode) n;
+                if (g.query != null) {
+                    if (i > 0 && ps.get(i - 1) instanceof SqlParser.TokNode && ((SqlParser.TokNode) ps.get(i - 1)).tok.is("EXISTS")) {
+                        out.add(g.query);
+                    }
+                } else {
+                    for (SqlParser.Expr a : g.args) {
+                        existsQueries(a, out);
+                    }
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                existsQueries(c.subject, out);
+                for (SqlParser.When w : c.whens) {
+                    existsQueries(w.cond, out);
+                    existsQueries(w.result, out);
+                }
+                existsQueries(c.elseExpr, out);
+            }
+        }
+    }
+
+    /**
+     * 서브쿼리 블록의 WHERE·조인 ON 에서 바깥 블록을 가리키는 컬럼(별칭이 이 블록 FROM 에 없는 것).
+     * 안쪽 서브쿼리 속은 보지 않는다.
+     */
+    private static List<SqlParser.ColumnRef> correlatedRefs(SqlParser.SelectBlock sb) {
+        List<SqlParser.ColumnRef> all = new ArrayList<SqlParser.ColumnRef>();
+        SqlParser.Clause w = sb.get(SqlParser.ClauseKind.WHERE);
+        if (w != null) {
+            SqlParser.findColumnRefs(w.cond, all);
+        }
+        SqlParser.Clause f = sb.get(SqlParser.ClauseKind.FROM);
+        if (f != null) {
+            for (SqlParser.FromItem fi : f.from) {
+                if (fi.on != null) {
+                    SqlParser.findColumnRefs(fi.on, all);
+                }
+            }
+        }
+        List<SqlParser.ColumnRef> res = new ArrayList<SqlParser.ColumnRef>();
+        for (SqlParser.ColumnRef r : all) {
+            if (r.qualifier != null && findSource(sb, r.qualifier) == null) {
+                res.add(r);
+            }
+        }
+        return res;
     }
 
     /**
@@ -1529,7 +1631,7 @@ public class SqlLineage {
      * 건수를 정하는 행의 출처: 아우터 조인으로 붙은 쪽을 뺀 FROM 항목. 인라인 뷰·WITH절이면 그 안으로 들어가
      * 조건(WHERE·조인·GROUP BY)을 영향 조건에 넣고, 테이블이면 (행만 셀 때) "테이블 (행 건수)" 를 원천으로 넣는다.
      */
-    private void rowSources(Trace t, SqlParser.SelectBlock blk, Ctx ctx, boolean origin,
+    private void rowSources(Trace t, SqlParser.SelectBlock blk, Ctx ctx, String origin, String parentLoc,
                             Map<SqlParser.SelectBlock, Boolean> seen, int level) {
         if (level > 20 || seen.put(blk, Boolean.TRUE) != null) {
             return;
@@ -1548,13 +1650,13 @@ public class SqlLineage {
             if (fi.kind == SqlParser.FromKind.SUBQUERY && fi.subquery != null) {
                 q = fi.subquery;
                 String name = fi.refName();
-                loc = name == null ? "[\uC778\uB77C\uC778 \uBDF0(\uBCC4\uCE6D \uC5C6\uC74C)]" : "[\uC778\uB77C\uC778 \uBDF0 " + name + "]";
+                loc = name == null ? unnamedLoc(parentLoc) : "[\uC778\uB77C\uC778 \uBDF0 " + name + "]";
             } else if (fi.kind == SqlParser.FromKind.TABLE && ctx != null && ctx.ctes.containsKey(fi.tableName)) {
                 q = ctx.ctes.get(fi.tableName).body.query;
                 loc = "[WITH\uC808 " + fi.tableName + "]";
             } else if (fi.kind == SqlParser.FromKind.TABLE && fi.tableName != null) {
-                if (origin && !"DUAL".equalsIgnoreCase(fi.tableName) && !fi.tableName.toUpperCase(Locale.ROOT).endsWith(".DUAL")) {
-                    t.origins.add(fi.tableName + " (\uD589 \uAC74\uC218)");
+                if (origin != null && !"DUAL".equalsIgnoreCase(fi.tableName) && !fi.tableName.toUpperCase(Locale.ROOT).endsWith(".DUAL")) {
+                    t.origins.add(fi.tableName + origin);
                 }
                 continue;
             }
@@ -1572,13 +1674,23 @@ public class SqlLineage {
                     v.block = b;
                     v.location = bs.size() > 1 ? "[" + strip(loc) + " / UNION \uBE14\uB85D " + (i + 1) + "]" : loc;
                     v.trivial = true;
+                    v.inScalar = scalarDepth > 0;
                     t.rowVisits.add(v);
                 }
                 Ctx c = new Ctx(sub);
                 c.block = b;
-                rowSources(t, b, c, origin, seen, level + 1);
+                rowSources(t, b, c, origin, bs.size() > 1 ? "[" + strip(loc) + " / UNION \uBE14\uB85D " + (i + 1) + "]" : loc, seen, level + 1);
             }
         }
+    }
+
+    /** 별칭 없는 인라인 뷰 위치: 맨 바깥이면 그대로, 안쪽이면 바깥 위치를 앞에 붙여 구분 */
+    private static String unnamedLoc(String parentLoc) {
+        String base = "\uC778\uB77C\uC778 \uBDF0(\uBCC4\uCE6D \uC5C6\uC74C)";
+        if (parentLoc == null || parentLoc.equals("[\uBA54\uC778 \uCFFC\uB9AC]")) {
+            return "[" + base + "]";
+        }
+        return "[" + strip(parentLoc) + " / " + base + "]";
     }
 
     private static boolean onPath(Trace t, SqlParser.SelectBlock b) {
@@ -1632,7 +1744,7 @@ public class SqlLineage {
         if (src.kind == SqlParser.FromKind.SUBQUERY) {
             Ctx sub = new Ctx(ctx.parent);
             sub.ctes.putAll(ctx.ctes);
-            traceInto(t, src.subquery, column, depth + 1, name == null ? "[\uC778\uB77C\uC778 \uBDF0(\uBCC4\uCE6D \uC5C6\uC74C)]"
+            traceInto(t, src.subquery, column, depth + 1, name == null ? unnamedLoc(curLoc)
                     : "[\uC778\uB77C\uC778 \uBDF0 " + name + "]", sub);
         } else if (src.kind == SqlParser.FromKind.TABLE && ctx.ctes.containsKey(src.tableName)) {
             SqlParser.Cte cte = ctx.ctes.get(src.tableName);
@@ -1662,7 +1774,7 @@ public class SqlLineage {
             if (spec != null && spec.hasTable(table) && !spec.hasColumn(table, column)) {
                 t.origins.add(table + "." + column + " (\uc124\uba85\uc774 \ub4f1\ub85d\ub418\uc9c0 \uc54a\uc740 \uceec\ub7fc)");
             } else {
-                t.origins.add(table + "." + column);
+                t.origins.add(table + "." + column + (keyDepth > 0 ? " (\uC870\uD68C \uD0A4)" : ""));
             }
         } else {
             t.origins.add("\uD655\uC778 \uBD88\uAC00 (" + (name == null ? "FROM \uD56D\uBAA9" : name) + "." + column + ": FROM \uD56D\uBAA9\uC744 \uD574\uC11D\uD560 \uC218 \uC5C6\uC74C)");
@@ -1708,6 +1820,7 @@ public class SqlLineage {
         v.block = b;
         v.location = loc;
         v.trivial = true;
+        v.inScalar = scalarDepth > 0;
         t.visits.add(v);
         List<SqlParser.FromItem> cands = candidates(b, column, ctx);
         if (cands.size() == 1) {
@@ -1719,7 +1832,13 @@ public class SqlLineage {
                 return;
             }
             v.usedQualifiers.add(src.refName());
-            followSource(t, src, column, depth, ctx);
+            String saved = curLoc;
+            curLoc = loc;
+            try {
+                followSource(t, src, column, depth, ctx);
+            } finally {
+                curLoc = saved;
+            }
         } else {
             t.origins.add("\uD655\uC778 \uBD88\uAC00 (SELECT * \uB85C \uC804\uB2EC\uB418\uC5B4 " + column + " \uC758 \uCD9C\uCC98 \uD14C\uC774\uBE14\uC744 \uC54C \uC218 \uC5C6\uC74C"
                     + (spec == null ? ", \uceec\ub7fc \uc124\uba85\uc744 \ub4f1\ub85d\ud558\uba74 \ud655\uc778 \uac00\ub2a5" : "") + ")");
@@ -1905,18 +2024,27 @@ public class SqlLineage {
     private void collectConditions(Visit v, List<String[]> out) {
         int from = out.size();
         collectConditions0(v, out);
-        if (v.location != null && v.location.indexOf(" / \uC11C\uBE0C\uCFFC\uB9AC ") >= 0) {
+        if (v.inScalar || v.location != null && v.location.indexOf(" / \uC11C\uBE0C\uCFFC\uB9AC ") >= 0) {
             // 스칼라 서브쿼리 안의 조인·WHERE 조건은 바깥 행을 거르지 않는다. 맞는 행이 없으면 값이 NULL 이 될 뿐이다.
+            // 스칼라 서브쿼리 블록 자체인지(위치가 "… / 서브쿼리 N]" 로 끝남), 그 속 인라인 뷰인지
+            // COUNT 만 하고 GROUP BY 가 없으면 맞는 행이 없어도 NULL 이 아니라 0
+            boolean zero = v.item != null && countKind(v.item.expr) != 0 && v.item.expr.parts.size() == 2
+                    && v.block.get(SqlParser.ClauseKind.GROUP_BY) == null;
+            boolean direct = v.location != null && v.location.matches(".* / \uC11C\uBE0C\uCFFC\uB9AC \\d+\\]");
             for (int i = from; i < out.size(); i++) {
                 String[] c = out.get(i);
                 boolean join = c[2].startsWith("\n");
                 boolean where = c[1].startsWith("WHERE ");
                 if (where && c[1].toUpperCase(Locale.ROOT).indexOf("ROWNUM") >= 0) {
                     c[2] = " \u2192 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uD589 \uC911 \uD55C \uAC74\uB9CC \uAC12\uC73C\uB85C \uC501\uB2C8\uB2E4(\uBC14\uAE65 \uCFFC\uB9AC\uC758 \uD589 \uC218\uB294 \uADF8\uB300\uB85C).";
+                } else if ((join || where) && !direct) {
+                    // 스칼라 서브쿼리 속 인라인 뷰: 값을 계산할 행만 거른다
+                    c[2] = (join ? "\n  \u2192 " : " \u2192 ")
+                            + "\uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC \uC548 \uC870\uAC74\uC774\uB77C \uBC14\uAE65 \uCFFC\uB9AC\uC758 \uD589 \uC218\uB294 \uBC14\uB00C\uC9C0 \uC54A\uACE0, \uC774 \uAC12\uC744 \uACC4\uC0B0\uD560 \uD589\uB9CC \uAC70\uB985\uB2C8\uB2E4.";
                 } else if (join || where) {
                     c[2] = (join ? "\n  \u2192 " : " \u2192 ")
                             + "\uC2A4\uCE7C\uB77C \uC11C\uBE0C\uCFFC\uB9AC \uC548 \uC870\uAC74\uC774\uB77C \uBC14\uAE65 \uCFFC\uB9AC\uC758 \uD589 \uC218\uB294 \uBC14\uB00C\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. "
-                            + "\uB9DE\uB294 \uD589\uC774 \uC5C6\uC73C\uBA74 \uC774 \uAC12\uC740 NULL \uC774 \uB429\uB2C8\uB2E4.";
+                            + "\uB9DE\uB294 \uD589\uC774 \uC5C6\uC73C\uBA74 \uC774 \uAC12\uC740 " + (zero ? "0\uC774" : "NULL \uC774") + " \uB429\uB2C8\uB2E4.";
                 }
             }
         }
