@@ -505,3 +505,9 @@
 - 원인: SELECT 마디 아래에는 서브쿼리를 품은 항목(CASE·스칼라 서브쿼리)만 마디로 만들고, 나머지 컬럼은 SELECT 한 줄에만 적음.
 - 🧑‍💻 개발: `SqlAnalyzer.skBlock` — 서브쿼리 없는 컬럼도 쿼리 순서대로 `이름  ← 식`(이름과 식이 같으면 이름만) 줄로, CASE·서브쿼리는 그 자리에서 펼침. 컬럼이 하나뿐인 SELECT 는 줄을 만들지 않음. 경로 강조에서는 SELECT 아래 추적 컬럼 줄만 진하게(GUI 렌더러). 사진 구조의 가상 쿼리(컬럼 28개)로 전체 구조·경로 강조 확인. AnalyzerTest 기대값 1건 수정 + 1건 추가(23). GUI_GUIDE 6-1 예시 갱신. `bash build.sh` 10종 통과.
 - 결과: 커밋 + main 푸시
+
+### 컬럼 추적 축약 쿼리에 최종 ORDER BY 유지
+- 👤: (사진) "이 쿼리를 추적했더니 order by가 달라 / 결과는 같지만 order by도 적용되게 할수잇을까? / 데이터 검증할때 헷갈리는 문제가있어"
+- 원인: 요구사항 6 축약 쿼리 규칙이 최종 ORDER BY 를 "행 순서만 바뀜" 으로 빼게 되어 있었음(`SqlLineage.pruneTop`).
+- 👤 확인 ②: "별칭을 원래 식으로 바꿔 정렬" (요구사항 변경 승인)
+- 🧑‍💻 개발: `SqlLineage.keepOrder`·`bareWords` — 최종 ORDER BY 를 남기고, 뺀 항목의 별칭·위치 번호는 원래 식으로, 남은 항목 번호는 새 번호로. 고칠 수 없으면(`$치환$`, ORDER BY 여러 개, UNION ALL 이 뺀 컬럼으로 정렬, 정렬 식 안의 뺀 별칭) 지금처럼 빼고 이유를 주석으로. 인라인 뷰 컬럼으로 정렬하면 그 컬럼은 뷰 안에 남음. LineageTest 기대값 1건 수정 + 7건 추가(62), EngineTest 기대값 3건 수정(96). REQUIREMENTS·REFERENCE·GUI_GUIDE·README·TRACE_EXAMPLES(예시 결과를 지금 출력으로 다시 생성) 갱신. `bash build.sh` 10종 통과.

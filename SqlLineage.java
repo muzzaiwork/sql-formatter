@@ -389,7 +389,7 @@ public class SqlLineage {
     /**
      * 추적 대상 결과 컬럼(첫 블록의 idx 번째 항목)만 남긴, 그대로 실행 가능한 쿼리.
      * 행(건수)을 결정하는 FROM/JOIN/WHERE/GROUP BY/HAVING/CONNECT BY 는 그대로 두고,
-     * 결과 값에 영향이 없는 SELECT 컬럼과 최종 ORDER BY, 쓰이지 않는 WITH 만 뺀다.
+     * 결과 값에 영향이 없는 SELECT 컬럼과 쓰이지 않는 WITH 만 뺀다. 최종 ORDER BY 는 행 순서가 같도록 남긴다.
      * 만들 수 없거나 재검증에 실패하면 null.
      */
     /** 마지막으로 만든 축약 쿼리의 구조 (executableSlice 가 성공했을 때만 의미 있음) */
@@ -835,7 +835,23 @@ public class SqlLineage {
                 }
             }
         }
-        boolean droppedOrder = false;
+        String orderWhy = null;
+        boolean orderRewritten = false;
+        List<SqlParser.Item> firstItems = null;
+        int orderCount = 0;
+        for (Object b : q.branches) {
+            if (b instanceof SqlParser.SelectBlock) {
+                SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
+                if (firstItems == null) {
+                    firstItems = new ArrayList<SqlParser.Item>(blk.items);
+                }
+                for (SqlParser.Clause c : blk.clauses) {
+                    if (c.kind == SqlParser.ClauseKind.ORDER_BY) {
+                        orderCount++;
+                    }
+                }
+            }
+        }
         boolean droppedInto = false;
         boolean droppedLock = false;
         for (Object b : q.branches) {
@@ -860,22 +876,176 @@ public class SqlLineage {
                     blk.clauses.remove(i);
                     droppedLock = true;
                 } else if (why == null && c.kind == SqlParser.ClauseKind.ORDER_BY) {
-                    blk.clauses.remove(i);
-                    droppedOrder = true;
+                    // 최종 ORDER BY 는 남겨 원본과 같은 행 순서가 나오게 한다(데이터 검증 때 비교하기 쉽게).
+                    // 뺀 컬럼의 별칭·위치 번호를 가리키면 그 원래 식으로 바꾸고, 그럴 수 없으면 뺀다.
+                    String[] r = new String[1];
+                    SqlParser.Clause nc = orderCount == 1 ? keepOrder(c, firstItems, keepIdx, q.branches.size() > 1, r) : null;
+                    if (nc != null) {
+                        blk.clauses.set(i, nc);
+                        orderRewritten |= nc != c;
+                    } else {
+                        blk.clauses.remove(i);
+                        orderWhy = orderCount != 1
+                                ? "ORDER BY \uac00 \uc5ec\ub7ec \uac1c(iBatis \uc870\uac74 \ud0dc\uadf8)\ub77c"
+                                : r[0];
+                    }
                 }
             }
         }
         if (why != null) {
             notes.add(why);
         }
-        if (droppedOrder) {
-            notes.add("\ucd5c\uc885 ORDER BY \ub294 \uac12\uc5d0 \uc601\ud5a5\uc774 \uc5c6\uc5b4 \ube90\uc2b5\ub2c8\ub2e4(\ud589 \uc21c\uc11c\ub9cc \ub2e4\ub97c \uc218 \uc788\uc2b5\ub2c8\ub2e4).");
+        if (orderWhy != null) {
+            notes.add("\ucd5c\uc885 ORDER BY \ub294 " + orderWhy
+                    + " \ube90\uc2b5\ub2c8\ub2e4(\ud589 \uc21c\uc11c\ub9cc \ub2e4\ub97c \uc218 \uc788\uc2b5\ub2c8\ub2e4).");
+        } else if (orderRewritten) {
+            notes.add("\ucd5c\uc885 ORDER BY \ub294 \uc6d0\ubcf8\uacfc \uac19\uc740 \ud589 \uc21c\uc11c\uac00 \ub098\uc624\ub3c4\ub85d \ub0a8\uae30\uace0, \uc904\uc778 SELECT \uc5d0 \ub9de\uac8c \ubcc4\uce6d\u00b7\ubc88\ud638\ub97c \uc6d0\ub798 \uc2dd\u00b7\uc0c8 \ubc88\ud638\ub85c \uace0\ucce4\uc2b5\ub2c8\ub2e4.");
         }
         if (droppedInto) {
             notes.add("INTO \uc808\uc740 \ub2e8\ub3c5 \uc2e4\ud589\uc744 \uc704\ud574 \ube90\uc2b5\ub2c8\ub2e4.");
         }
         if (droppedLock) {
             notes.add("FOR UPDATE \ub294 \uc2e4\ud589 \uc2dc \uc7a0\uae08\uc774 \uac78\ub9ac\uc9c0 \uc54a\ub3c4\ub85d \ube90\uc2b5\ub2c8\ub2e4.");
+        }
+    }
+
+    /**
+     * 컬럼을 줄인 최종 SELECT 에 맞춘 ORDER BY. 바꿀 게 없으면 c 그대로, 실행할 수 있게 만들 수 없으면 null(why[0] 에 이유).
+     * - 위치 번호: 남은 항목이면 새 번호로, 뺀 항목이면 그 원래 식으로
+     * - 뺀 항목의 별칭(이름 하나만 있는 정렬 키): 그 원래 식으로 (ORDER BY NM → ORDER BY B.CUST_NM)
+     * - 집합 연산(UNION ALL)은 결과 컬럼 이름·번호로만 정렬할 수 있어 뺀 항목을 가리키면 null
+     * - 정렬 식 안에서 뺀 항목의 별칭을 쓰거나 $치환$ 이 있으면 null
+     */
+    private static SqlParser.Clause keepOrder(SqlParser.Clause c, List<SqlParser.Item> orig, List<Integer> keepIdx,
+            boolean compound, String[] why) {
+        Set<String> kept = new HashSet<String>();
+        Set<String> dropped = new HashSet<String>();
+        for (int i = 0; i < orig.size(); i++) {
+            String name = orig.get(i).outputName();
+            if (name != null) {
+                (keepIdx.contains(i) ? kept : dropped).add(name);
+            }
+        }
+        dropped.removeAll(kept);
+        SqlParser.Clause nc = new SqlParser.Clause();
+        nc.kind = c.kind;
+        nc.keywords.addAll(c.keywords);
+        nc.cond = c.cond;
+        boolean changed = false;
+        String gone = "\ube80 \uceec\ub7fc\uc744 \uac00\ub9ac\ucf1c";
+        for (SqlParser.Item it : c.items) {
+            Set<String> w = new HashSet<String>();
+            collectWords(it.expr, w, null);
+            if (w.contains("$")) {
+                why[0] = "$\uce58\ud658$ \uc73c\ub85c \uc815\ub82c\ud574 \uc5b4\ub5a4 \uceec\ub7fc\uc744 \uac00\ub9ac\ud0ac\uc9c0 \uc54c \uc218 \uc5c6\uc5b4";
+                return null;
+            }
+            List<SqlParser.Node> parts = it.expr.parts;
+            int k = 0;
+            while (k < parts.size() && !(parts.get(k) instanceof SqlParser.TokNode
+                    && (((SqlParser.TokNode) parts.get(k)).tok.is("ASC") || ((SqlParser.TokNode) parts.get(k)).tok.is("DESC")
+                    || ((SqlParser.TokNode) parts.get(k)).tok.is("NULLS")))) {
+                k++;
+            }
+            SqlParser.Expr key = null; // 바꿀 정렬 키
+            if (k == 1 && parts.get(0) instanceof SqlParser.TokNode) {
+                SqlTokenizer.Token t = ((SqlParser.TokNode) parts.get(0)).tok;
+                if (t.type == SqlTokenizer.Type.NUMBER) {
+                    int pos;
+                    try {
+                        pos = Integer.parseInt(t.text) - 1;
+                    } catch (NumberFormatException e) {
+                        pos = -1;
+                    }
+                    if (pos < 0 || pos >= orig.size()) {
+                        why[0] = "\uc815\ub82c \ubc88\ud638\ub97c \ud574\uc11d\ud560 \uc218 \uc5c6\uc5b4";
+                        return null;
+                    }
+                    int np = keepIdx.indexOf(pos);
+                    if (np >= 0) {
+                        if (np != pos) {
+                            key = new SqlParser.Expr();
+                            key.parts.add(new SqlParser.TokNode(new SqlTokenizer.Token(SqlTokenizer.Type.NUMBER,
+                                    String.valueOf(np + 1), t.line, t.col)));
+                        }
+                    } else if (compound || isBareStar(orig.get(pos)) || starQualifier(orig.get(pos)) != null) {
+                        why[0] = gone;
+                        return null;
+                    } else {
+                        key = orig.get(pos).expr;
+                    }
+                } else if ((t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT)
+                        && dropped.contains(SqlParser.identName(t))) {
+                    if (compound) {
+                        why[0] = gone;
+                        return null;
+                    }
+                    for (SqlParser.Item o : orig) {
+                        if (SqlParser.identName(t).equals(o.outputName())) {
+                            key = o.expr;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                Set<String> bare = new HashSet<String>();
+                bareWords(it.expr, bare);
+                bare.retainAll(dropped);
+                if (!bare.isEmpty()) {
+                    why[0] = "\uc815\ub82c \uc2dd\uc774 \ube80 \uceec\ub7fc\uc758 \ubcc4\uce6d\uc744 \uc368\uc11c";
+                    return null;
+                }
+            }
+            if (key == null) {
+                nc.items.add(it);
+                continue;
+            }
+            SqlParser.Item ni = new SqlParser.Item();
+            ni.comma = it.comma;
+            ni.expr = new SqlParser.Expr();
+            ni.expr.parts.addAll(key.parts);
+            ni.expr.parts.addAll(parts.subList(k, parts.size()));
+            nc.items.add(ni);
+            changed = true;
+        }
+        return changed ? nc : c;
+    }
+
+    /** 점(.)으로 이어지지 않고 함수 이름도 아닌 낱말 (별칭일 수 있는 이름) */
+    private static void bareWords(SqlParser.Expr e, Set<String> words) {
+        if (e == null) {
+            return;
+        }
+        List<SqlParser.Node> p = e.parts;
+        for (int i = 0; i < p.size(); i++) {
+            SqlParser.Node n = p.get(i);
+            if (n instanceof SqlParser.TokNode) {
+                SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+                if (t.type != SqlTokenizer.Type.WORD && t.type != SqlTokenizer.Type.QUOTED_IDENT) {
+                    continue;
+                }
+                boolean dotBefore = i > 0 && p.get(i - 1) instanceof SqlParser.TokNode
+                        && ((SqlParser.TokNode) p.get(i - 1)).tok.type == SqlTokenizer.Type.DOT;
+                boolean dotAfter = i + 1 < p.size() && p.get(i + 1) instanceof SqlParser.TokNode
+                        && ((SqlParser.TokNode) p.get(i + 1)).tok.type == SqlTokenizer.Type.DOT;
+                boolean call = i + 1 < p.size() && p.get(i + 1) instanceof SqlParser.GroupNode
+                        && ((SqlParser.GroupNode) p.get(i + 1)).functionCall;
+                if (!dotBefore && !dotAfter && !call) {
+                    words.add(SqlParser.identName(t));
+                }
+            } else if (n instanceof SqlParser.GroupNode && ((SqlParser.GroupNode) n).query == null) {
+                for (SqlParser.Expr a : ((SqlParser.GroupNode) n).args) {
+                    bareWords(a, words);
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                bareWords(c.subject, words);
+                for (SqlParser.When w : c.whens) {
+                    bareWords(w.cond, words);
+                    bareWords(w.result, words);
+                }
+                bareWords(c.elseExpr, words);
+            }
         }
     }
 

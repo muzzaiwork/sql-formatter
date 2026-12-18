@@ -114,8 +114,42 @@ public class LineageTest {
         String ex = r.executable;
         check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: WITH \uc815\ub9ac", ex != null && ex.contains("SELECT P.EMP_ID\n")
                 && ex.contains("SUM(P.AMT) TOT") && !ex.contains("LAST_DT") && !ex.contains("UNUSED")
-                && !ex.contains("ORDER BY") && ex.contains("SELECT RP.TOT\n") && ex.contains("GROUP BY P.EMP_ID"));
+                && ex.contains(" ORDER BY E.EMP_NM") && ex.contains("SELECT RP.TOT\n") && ex.contains("GROUP BY P.EMP_ID"));
         check("\uc2e4\ud589 \uac00\ub2a5 \ucd95\uc57d: \ub2e4\uc2dc \ud574\uc11d\ud574\ub3c4 \uc624\ub958 \uc5c6\uc74c", ex != null && reparseOk(ex));
+
+        // ---- 최종 ORDER BY 는 남긴다(행 순서 같게). 뺀 컬럼의 별칭·번호는 원래 식으로, 남은 컬럼 번호는 새 번호로
+        r = trace("select a.cust_no, b.cust_nm nm, sum(a.amt) amt from tb_ord a, tb_cust b where a.cust_no = b.cust_no"
+                + " group by a.cust_no, b.cust_nm order by nm, a.cust_no desc", "amt", null);
+        ex = r.executable;
+        check("ORDER BY \uc720\uc9c0: \ube80 \ubcc4\uce6d\uc740 \uc6d0\ub798 \uc2dd", ex != null && ex.endsWith(" ORDER BY B.CUST_NM\n     , A.CUST_NO DESC")
+                && ex.startsWith("SELECT SUM(A.AMT) AMT\n") && reparseOk(ex)
+                && r.executableNotes.toString().contains("\uc6d0\ubcf8\uacfc \uac19\uc740 \ud589 \uc21c\uc11c"));
+        r = trace("select a.cust_no, a.amt from tb_ord a order by 2 desc, 1 nulls last, cust_no", "amt", null);
+        ex = r.executable;
+        check("ORDER BY \uc720\uc9c0: \uc704\uce58 \ubc88\ud638", ex != null
+                && ex.endsWith(" ORDER BY 1 DESC\n     , A.CUST_NO NULLS LAST\n     , A.CUST_NO") && reparseOk(ex));
+        // 인라인 뷰 컬럼으로 정렬하면 그 컬럼은 뷰 안에 남는다
+        r = trace("select v.cust_no, v.amt from (select x.cust_no, x.amt, x.reg_dt, x.etc from tb_ord x) v order by v.reg_dt",
+                "amt", null);
+        ex = r.executable;
+        check("ORDER BY \uc720\uc9c0: \uc778\ub77c\uc778 \ubdf0 \uc815\ub82c \uceec\ub7fc", ex != null && ex.contains("X.REG_DT") && !ex.contains("X.ETC")
+                && !ex.contains("X.CUST_NO") && ex.endsWith(" ORDER BY V.REG_DT"));
+        // UNION ALL: 남은 컬럼 번호는 고치고, 뺀 컬럼을 가리키면 ORDER BY 를 뺀다
+        r = trace("select a.cust_no, a.amt from tb_ord a union all select b.cust_no, b.amt from tb_ord2 b order by 2", "amt", null);
+        ex = r.executable;
+        check("ORDER BY \uc720\uc9c0: UNION ALL \ubc88\ud638", ex != null && ex.endsWith(" ORDER BY 1") && reparseOk(ex));
+        r = trace("select a.cust_no, a.amt from tb_ord a union all select b.cust_no, b.amt from tb_ord2 b order by cust_no", "amt", null);
+        ex = r.executable;
+        check("ORDER BY \ube8c: UNION ALL \uc774 \ube80 \uceec\ub7fc", ex != null && !ex.contains("ORDER BY")
+                && r.executableNotes.toString().contains("\ube80 \uceec\ub7fc\uc744 \uac00\ub9ac\ucf1c"));
+        // $치환$ 정렬·정렬 식 안의 뺀 별칭은 무엇을 가리킬지 확신할 수 없어 뺀다
+        r = trace("select a.cust_no, a.amt from tb_ord a order by $sortCol$", "amt", null);
+        ex = r.executable;
+        check("ORDER BY \ube8c: $\uce58\ud658$", ex != null && !ex.contains("ORDER BY")
+                && r.executableNotes.toString().contains("$\uce58\ud658$ \uc73c\ub85c \uc815\ub82c"));
+        r = trace("select a.cust_no no, a.amt from tb_ord a order by nvl(no, 0)", "amt", null);
+        ex = r.executable;
+        check("ORDER BY \ube8c: \uc815\ub82c \uc2dd \uc548\uc758 \ube80 \ubcc4\uce6d", ex != null && !ex.contains("ORDER BY"));
 
         // ---- 안 쓰이고 한 건만 붙는 LEFT JOIN 은 뺀다 (GROUP BY 키 = ON, WITH 도), 아니면 남긴다
         r = trace("with rp as (select p.emp_id, max(p.pay_dt) last_dt from pay p group by p.emp_id)"
