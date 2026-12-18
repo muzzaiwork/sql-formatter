@@ -148,6 +148,17 @@ public class StressTest {
         } else if (!r2.formatted.equals(r.formatted)) {
             probs.add("\ub2e4\uc2dc \uc815\ub82c\ud558\uba74 \uacb0\uacfc\uac00 \ub2ec\ub77c\uc9d0\n" + r.formatted + "\n---\n" + r2.formatted);
         }
+        // 압축 보기: 토큰이 같고(요구사항 5), 압축본을 다시 넣어도 오류가 없어야 한다
+        // (정렬 모양까지 같을 필요는 없다. 원문으로 둔 문장·주석 위치는 공백에 따라 달리 정렬된다)
+        SqlMateEngine.Compressor.Result c = SqlMateEngine.Compressor.compress(r.formatted, 80);
+        if (!c.verified) {
+            probs.add("\uc555\ucd95 \ud1a0\ud070 \ubd88\uc77c\uce58\n" + r.formatted);
+        } else {
+            SqlMateEngine.Report r3 = SqlMateEngine.process(c.text, null, null);
+            if (r3.hasErrors) {
+                probs.add("\uc555\ucd95\ubcf8\uc744 \ub2e4\uc2dc \ub123\uc73c\uba74 \uc624\ub958: " + firstError(r3) + "\n" + c.text);
+            }
+        }
         return probs;
     }
 

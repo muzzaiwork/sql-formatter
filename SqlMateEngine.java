@@ -1155,6 +1155,242 @@ public class SqlMateEngine {
     // =====================================================================
 
     /**
+     * 압축 보기: 정렬 결과의 공백을 줄이고 한 줄을 maxChars 글자 이하로 끊는다 (복붙용).
+     * 문자열·따옴표 식별자·주석은 그대로 옮기고, '--' 주석 뒤에서는 반드시 줄을 바꾼다.
+     * 끊는 자리는 원래 공백이 있던 곳뿐이다. 끝에 토큰 비교(요구사항 5)로 같은지 확인하고,
+     * 다르면 받은 글을 그대로 돌려준다.
+     */
+    static final class Compressor {
+        static final int DEFAULT_CHARS = 1000;
+        static final int MIN_CHARS = 80;
+
+        static final class Result {
+            String text;
+            int lines;
+            /** 가장 긴 줄의 글자 수 */
+            int longest;
+            /** maxChars 를 넘는 줄 수 (문자열·주석처럼 끊을 수 없는 덩어리가 길 때) */
+            int over;
+            /** 토큰 비교 통과. false 면 text 는 받은 글 그대로 */
+            boolean verified;
+        }
+
+        static Result compress(String text, int maxChars) {
+            if (maxChars < MIN_CHARS) {
+                maxChars = MIN_CHARS;
+            }
+            List<String> segs = new ArrayList<String>();   // null = 반드시 줄바꿈
+            StringBuilder cur = new StringBuilder();
+            int n = text.length();
+            int i = 0;
+            boolean pendingSpace = false;
+            boolean xml = IbatisFormatter.isIbatis(text);
+            boolean inCdata = false;
+            while (i < n) {
+                char c = text.charAt(i);
+                if (Character.isWhitespace(c)) {
+                    pendingSpace = true;
+                    i++;
+                    continue;
+                }
+                // 줄에 '/' 하나만 있으면 문장 구분(SQL*Plus)이므로 그 줄을 그대로 둔다
+                if (c == '/' && aloneOnLine(text, i)) {
+                    if (cur.length() > 0) {
+                        segs.add(cur.toString());
+                        cur.setLength(0);
+                    }
+                    segs.add(null);
+                    segs.add("/");
+                    segs.add(null);
+                    pendingSpace = false;
+                    i++;
+                    continue;
+                }
+                int end = verbatimEnd(text, i);
+                boolean forceBreak = false;
+                if (xml && end < 0) {
+                    if (!inCdata && text.startsWith("<![CDATA[", i)) {
+                        inCdata = true;
+                        end = i + 9;
+                    } else if (inCdata && text.startsWith("]]>", i)) {
+                        inCdata = false;
+                        end = i + 3;
+                    } else if (!inCdata) {
+                        end = tagEnd(text, i);   // iBatis 태그는 안에서 끊지 않는다
+                    }
+                }
+                if (end < 0) {
+                    end = i + 1;
+                } else {
+                    forceBreak = text.startsWith("--", i) || text.startsWith("<!--", i);
+                }
+                if (pendingSpace) {
+                    char last = cur.length() > 0 ? cur.charAt(cur.length() - 1) : ' ';
+                    boolean glue = last == '(' || c == ')' || c == ',';
+                    if (!glue && cur.length() > 0) {
+                        segs.add(cur.toString());
+                        cur.setLength(0);
+                    }
+                    pendingSpace = false;
+                }
+                cur.append(text, i, end);
+                i = end;
+                if (forceBreak) {
+                    segs.add(cur.toString());
+                    cur.setLength(0);
+                    segs.add(null);
+                }
+            }
+            if (cur.length() > 0) {
+                segs.add(cur.toString());
+            }
+            StringBuilder out = new StringBuilder();
+            int lineLen = 0;
+            for (String s : segs) {
+                if (s == null) {
+                    if (out.length() > 0 && lineLen > 0) {
+                        out.append('\n');
+                        lineLen = 0;
+                    }
+                    continue;
+                }
+                int nl = s.indexOf('\n');
+                int first = chars(nl < 0 ? s : s.substring(0, nl));
+                if (lineLen > 0) {
+                    if (lineLen + 1 + first > maxChars) {
+                        out.append('\n');
+                        lineLen = 0;
+                    } else {
+                        out.append(' ');
+                        lineLen++;
+                    }
+                }
+                out.append(s);
+                int lastNl = s.lastIndexOf('\n');
+                lineLen = lastNl < 0 ? lineLen + first : chars(s.substring(lastNl + 1));
+            }
+            while (out.length() > 0 && out.charAt(out.length() - 1) == '\n') {
+                out.setLength(out.length() - 1);
+            }
+            Result r = new Result();
+            String packed = out.toString();
+            r.verified = SqlTokenizer.verifySame(SqlTokenizer.tokenize(text), SqlTokenizer.tokenize(packed)) == null;
+            r.text = r.verified ? packed : text;
+            for (String ln : r.text.split("\n", -1)) {
+                int c = chars(ln);
+                r.lines++;
+                r.longest = Math.max(r.longest, c);
+                if (c > maxChars) {
+                    r.over++;
+                }
+            }
+            return r;
+        }
+
+        private static int chars(String s) {
+            return s.codePointCount(0, s.length());
+        }
+
+        /** i 에서 시작하는 문자열·따옴표 식별자·주석의 끝(다음 위치). 해당 없으면 -1 */
+        private static int verbatimEnd(String t, int i) {
+            int n = t.length();
+            char c = t.charAt(i);
+            if (t.startsWith("<!--", i)) {
+                int e = t.indexOf("-->", i + 4);
+                return e < 0 ? n : e + 3;
+            }
+            if (t.startsWith("--", i)) {
+                int e = t.indexOf('\n', i);
+                return e < 0 ? n : e;
+            }
+            if (t.startsWith("/*", i)) {
+                int e = t.indexOf("*/", i + 2);
+                return e < 0 ? n : e + 2;
+            }
+            int q = i;
+            if ((c == 'n' || c == 'N') && i + 1 < n && (t.charAt(i + 1) == 'q' || t.charAt(i + 1) == 'Q')) {
+                q = i + 1;
+            }
+            if ((t.charAt(q) == 'q' || t.charAt(q) == 'Q') && q + 2 < n && t.charAt(q + 1) == '\''
+                    && !wordChar(t, i - 1)) {
+                char open = t.charAt(q + 2);
+                char close = open == '[' ? ']' : open == '{' ? '}' : open == '(' ? ')' : open == '<' ? '>' : open;
+                int e = t.indexOf(close + "'", q + 3);
+                return e < 0 ? n : e + 2;
+            }
+            if (c == '\'') {
+                int k = i + 1;
+                while (k < n) {
+                    if (t.charAt(k) == '\'') {
+                        if (k + 1 < n && t.charAt(k + 1) == '\'') {
+                            k += 2;
+                            continue;
+                        }
+                        return k + 1;
+                    }
+                    k++;
+                }
+                return n;
+            }
+            if (c == '"') {
+                int e = t.indexOf('"', i + 1);
+                return e < 0 ? n : e + 1;
+            }
+            return -1;
+        }
+
+        /** i 의 '/' 가 앞뒤 공백만 있는 줄에 홀로 있는지 */
+        private static boolean aloneOnLine(String t, int i) {
+            for (int k = i - 1; k >= 0 && t.charAt(k) != '\n'; k--) {
+                if (!Character.isWhitespace(t.charAt(k))) {
+                    return false;
+                }
+            }
+            for (int k = i + 1; k < t.length() && t.charAt(k) != '\n'; k++) {
+                if (!Character.isWhitespace(t.charAt(k))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        /** i 에서 시작하는 XML 태그(<이름 …>, </이름>, <?…?>, <!DOCTYPE …>)의 끝(다음 위치). 태그가 아니면 -1 */
+        private static int tagEnd(String t, int i) {
+            if (t.charAt(i) != '<' || i + 1 >= t.length()) {
+                return -1;
+            }
+            char d = t.charAt(i + 1);
+            if (!(Character.isLetter(d) || d == '/' || d == '?' || d == '!')) {
+                return -1;
+            }
+            char quote = 0;
+            for (int k = i + 1; k < t.length(); k++) {
+                char c = t.charAt(k);
+                if (quote != 0) {
+                    if (c == quote) {
+                        quote = 0;
+                    }
+                } else if (c == '"' || c == '\'') {
+                    quote = c;
+                } else if (c == '>') {
+                    return k + 1;
+                } else if (c == '<') {
+                    return -1;
+                }
+            }
+            return -1;
+        }
+
+        private static boolean wordChar(String t, int k) {
+            if (k < 0) {
+                return false;
+            }
+            char c = t.charAt(k);
+            return Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '#';
+        }
+    }
+
+    /**
      * 바인드 값 채우기. 포매팅과는 따로 쓰는 기능(화면의 '바인드 값' 탭)이다.
      * - iBatis 동적 태그는 넣은 값으로 판단한다: 값이 있으면 isNotEmpty/isNotNull 이 참, iterate 는 쉼표로 나눈 값마다 반복.
      * - 값은 숫자면 그대로, 글자는 '…'(작은따옴표는 두 번), 비우면 NULL. $x$ 는 글자 그대로.

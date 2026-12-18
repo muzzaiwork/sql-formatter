@@ -573,6 +573,47 @@ public class EngineTest {
                     && xs.get(1).end == 5 && xs.get(1).tail.equals("</isNotEmpty>"));
         }
 
+        // 압축 보기: 공백 줄이고 줄당 글자 수 이하로 끊기 (문자열·주석 그대로, 토큰 동일)
+        {
+            String f1 = SqlMateEngine.process("select a.emp_id,a.emp_nm,b.dept_nm from emp a,dept b where a.dept_id=b.dept_id and a.use_yn='Y'",
+                    null, new ArrayList<String>()).formatted;
+            SqlMateEngine.Compressor.Result c1 = SqlMateEngine.Compressor.compress(f1, 1000);
+            check("압축 한 줄", c1.verified && c1.lines == 1 && c1.text.equals(
+                    "SELECT A.EMP_ID, A.EMP_NM, B.DEPT_NM FROM EMP A, DEPT B WHERE A.DEPT_ID = B.DEPT_ID AND A.USE_YN = 'Y'"));
+            String f2 = "SELECT A.X  -- 설명  두 칸\n     , 'a   b' AS S\n     , q'[ c   d ]' AS Q\n     , /* 블록   주석 */ ( 1 + 2 ) AS N\n  FROM T A";
+            SqlMateEngine.Compressor.Result c2 = SqlMateEngine.Compressor.compress(f2, 1000);
+            check("압축 주석 뒤 줄바꿈·문자열 그대로", c2.verified && c2.text.equals(
+                    "SELECT A.X -- 설명  두 칸\n, 'a   b' AS S, q'[ c   d ]' AS Q, /* 블록   주석 */ (1 + 2) AS N FROM T A"));
+            StringBuilder big = new StringBuilder("select ");
+            for (int i = 0; i < 60; i++) {
+                big.append(i == 0 ? "" : ", ").append("nvl(t.col_").append(i).append(", 0) c").append(i);
+            }
+            big.append(" from tb_long t where t.k = :k");
+            String f3 = SqlMateEngine.process(big.toString(), null, new ArrayList<String>()).formatted;
+            SqlMateEngine.Compressor.Result c3 = SqlMateEngine.Compressor.compress(f3, 100);
+            boolean fit = true;
+            for (String ln : c3.text.split("\n")) {
+                fit &= ln.length() <= 100 && !ln.startsWith(" ") && !ln.endsWith(" ");
+            }
+            check("압축 줄당 100글자", c3.verified && c3.lines > 10 && c3.over == 0 && c3.longest <= 100 && fit);
+            check("압축 최소 글자 수", SqlMateEngine.Compressor.compress(f3, 10).longest <= 80);
+            StringBuilder lit = new StringBuilder("SELECT '");
+            for (int i = 0; i < 120; i++) {
+                lit.append('가');
+            }
+            SqlMateEngine.Compressor.Result c4 = SqlMateEngine.Compressor.compress(lit.append("' A\n  FROM DUAL").toString(), 100);
+            check("압축 긴 문자열은 안 끊음", c4.verified && c4.over == 1 && c4.lines == 3 && c4.text.startsWith("SELECT\n'"));
+            String x = "<select id=\"a\">\n  <!-- 목록   조회 -->\n  SELECT X\n    FROM T\n  <isNotEmpty prepend=\"AND\" property=\"k\">\n    WHERE K = #k#\n  </isNotEmpty>\n</select>";
+            SqlMateEngine.Compressor.Result c5 = SqlMateEngine.Compressor.compress(x, 1000);
+            SqlMateEngine.Compressor.Result c6 = SqlMateEngine.Compressor.compress("SELECT 1\n  FROM DUAL\n/\n\nSELECT 2\n  FROM DUAL\n/", 1000);
+            check("압축 / 구분 줄 유지", c6.verified && c6.text.equals("SELECT 1 FROM DUAL\n/\nSELECT 2 FROM DUAL\n/"));
+            String x2 = "<select id=\"a\">\n  SELECT X\n    FROM T\n  <isNotEmpty prepend=\"AND\" property=\"keyword_value\">\n    WHERE K = #k#\n  </isNotEmpty>\n</select>";
+            SqlMateEngine.Compressor.Result c7 = SqlMateEngine.Compressor.compress(x2, 80);
+            check("압축 iBatis 태그 안에서 안 끊음", c7.verified && c7.text.contains("<isNotEmpty prepend=\"AND\" property=\"keyword_value\">"));
+            check("압축 iBatis", c5.verified && c5.text.equals(
+                    "<select id=\"a\"> <!-- 목록   조회 -->\nSELECT X FROM T <isNotEmpty prepend=\"AND\" property=\"k\"> WHERE K = #k# </isNotEmpty> </select>"));
+        }
+
         System.out.println("EngineTest:\uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

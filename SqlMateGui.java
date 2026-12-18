@@ -108,6 +108,15 @@ public class SqlMateGui extends JFrame {
     private boolean outputHasErrors;
     /** 결과 칸 테두리 (제목을 상황에 따라 바꾼다) */
     private JLabel resHead;
+    /** 마지막 정렬 결과 (검증 통과일 때만). 압축 보기는 이 글을 줄여 보여 준다 */
+    private String formattedText;
+    /** 결과 칸 보기: false 정렬, true 압축 (공백 줄이고 줄당 compressChars 글자 이하) */
+    private boolean compressView;
+    private int compressChars = SqlMateEngine.Compressor.DEFAULT_CHARS;
+    private Look.Segmented viewSeg;            // [ 정렬 | 압축 ]
+    private final JTextField charsField = new JTextField(String.valueOf(SqlMateEngine.Compressor.DEFAULT_CHARS), 4);
+    private final JLabel charsHead = new JLabel("\uc904\ub2f9");
+    private final JLabel charsTail = new JLabel("\uae00\uc790");
     private JPanel resPanel;
     private JPanel inPanel;
     private JSplitPane outSplit;
@@ -354,6 +363,7 @@ public class SqlMateGui extends JFrame {
         setTraceExtracts(null);
         resPanel = titled(RES_TITLE, output, true);
         resHead = (JLabel) resPanel.getClientProperty("head");
+        addViewBar(resPanel);
         resPanel.add(buildFindBar(), BorderLayout.SOUTH);
 
         outSplit = new JSplitPane(JSplitPane.VERTICAL_SPLIT, resPanel, logTabs);
@@ -987,7 +997,9 @@ public class SqlMateGui extends JFrame {
                     return;
                 }
                 getToolkit().getSystemClipboard().setContents(new StringSelection(output.getText()), null);
-                setStatus("\uACB0\uACFC\uB97C \uD074\uB9BD\uBCF4\uB4DC\uC5D0 \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4.");
+                setStatus(compressView && formattedText != null
+                        ? "\uc555\ucd95\ud55c \uacb0\uacfc\ub97c \ud074\ub9bd\ubcf4\ub4dc\uc5d0 \ubcf5\uc0ac\ud588\uc2b5\ub2c8\ub2e4 (" + lineCount(output.getText()) + "\uc904)."
+                        : "\uACB0\uACFC\uB97C \uD074\uB9BD\uBCF4\uB4DC\uC5D0 \uBCF5\uC0AC\uD588\uC2B5\uB2C8\uB2E4.");
             }
         });
         JButton pasteBtn = new Look.FlatButton("\uBD99\uC5EC\uB123\uAE30", Look.icon("paste", Look.TEXT), false);
@@ -1005,6 +1017,8 @@ public class SqlMateGui extends JFrame {
                 setTraceExtracts(null);
                 setBindNames(new ArrayList<String>(), "");
                 output.setText("");
+                formattedText = null;
+                updateViewBar();
                 input.getHighlighter().removeAllHighlights();
                 output.getHighlighter().removeAllHighlights();
                 undo.discardAllEdits();
@@ -1893,6 +1907,10 @@ public class SqlMateGui extends JFrame {
                 setStatus("\uc774 \uc904\uc740 \uc815\ub82c \uacb0\uacfc\uc5d0\uc11c \uc704\uce58\ub97c \ucc3e\uc9c0 \ubabb\ud574 \uc774\ub3d9\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4.");
                 return;
             }
+            if (compressView && formattedText != null) {
+                // 줄 번호는 정렬 결과 기준이므로 정렬 보기로 돌아가서 옮긴다
+                setCompressView(false);
+            }
             if (!outputIsFormatted) {
                 setStatus("\uacb0\uacfc \ucc3d\uc774 \uc815\ub82c \uacb0\uacfc\uac00 \uc544\ub2c8\ub77c \uc6d0\ubb38\uc744 \ubcf4\uc5ec \uc8fc\ub294 \uc911\uc774\ub77c \uc774\ub3d9\ud558\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4(\ub85c\uadf8 \uacbd\uace0 \ucc38\uace0).");
                 return;
@@ -1919,6 +1937,131 @@ public class SqlMateGui extends JFrame {
         } catch (javax.swing.text.BadLocationException ignore) {
             // 이동 실패는 무시
         }
+    }
+
+    /** 결과 칸 머리 띠 오른쪽에 [정렬 | 압축] 과 줄당 글자 수 칸을 단다 */
+    private void addViewBar(JPanel panel) {
+        JLabel head = (JLabel) panel.getClientProperty("head");
+        panel.remove(head);
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.setBackground(Look.HEADER);
+        bar.setBorder(head.getBorder());
+        head.setBorder(BorderFactory.createEmptyBorder());
+        bar.add(head, BorderLayout.CENTER);
+        JPanel right = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        right.setOpaque(false);
+        viewSeg = new Look.Segmented(new String[] {"\uc815\ub82c", "\uc555\ucd95"},
+                new String[] {"\uc904\ubc14\uafc8\u00b7\ub4e4\uc5ec\uc4f0\uae30\ub85c \uc815\ub82c\ud55c \uacb0\uacfc\ub97c \ubd05\ub2c8\ub2e4.",
+                    "\uacf5\ubc31\uc744 \uc904\uc774\uace0 \ud55c \uc904\uc744 \uc815\ud55c \uae00\uc790 \uc218 \uc774\ud558\ub85c \ub04a\uc5b4 \ubd05\ub2c8\ub2e4. [\uacb0\uacfc \ubcf5\uc0ac]\ub294 \ubcf4\uc774\ub294 \ub300\ub85c \ubcf5\uc0ac\ud569\ub2c8\ub2e4. \ubb38\uc790\uc5f4\u00b7\uc8fc\uc11d\uc740 \uadf8\ub300\ub85c\uc774\uace0, -- \uc8fc\uc11d \ub4a4\uc5d0\uc11c\ub294 \uc904\uc744 \ubc14\uafc9\ub2c8\ub2e4."});
+        viewSeg.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                setCompressView(viewSeg.getSelected() == 1);
+            }
+        });
+        Font small = Look.ui(Font.PLAIN, 11);
+        charsHead.setFont(small);
+        charsTail.setFont(small);
+        charsHead.setForeground(Look.MUTED);
+        charsTail.setForeground(Look.MUTED);
+        charsField.setFont(small);
+        charsField.setHorizontalAlignment(JTextField.RIGHT);
+        charsField.setToolTipText("\uc555\ucd95\ud560 \ub54c \ud55c \uc904\uc758 \ucd5c\ub300 \uae00\uc790 \uc218 (" + SqlMateEngine.Compressor.MIN_CHARS
+                + " \uc774\uc0c1). Enter \ub85c \uc801\uc6a9\ud569\ub2c8\ub2e4.");
+        charsField.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                applyChars();
+            }
+        });
+        charsField.addFocusListener(new java.awt.event.FocusAdapter() {
+            public void focusLost(java.awt.event.FocusEvent e) {
+                applyChars();
+            }
+        });
+        right.add(viewSeg);
+        right.add(javax.swing.Box.createHorizontalStrut(6));
+        right.add(charsHead);
+        right.add(charsField);
+        right.add(charsTail);
+        bar.add(right, BorderLayout.EAST);
+        panel.add(bar, BorderLayout.NORTH);
+        updateViewBar();
+    }
+
+    /** 결과가 정렬 결과일 때만 [정렬 | 압축] 을 쓸 수 있다. 글자 수 칸은 압축 보기일 때만 */
+    private void updateViewBar() {
+        if (viewSeg == null) {
+            return;
+        }
+        boolean can = formattedText != null;
+        viewSeg.setEnabled(can);
+        viewSeg.setSelected(compressView ? 1 : 0);
+        boolean on = can && compressView;
+        charsHead.setEnabled(on);
+        charsField.setEnabled(on);
+        charsTail.setEnabled(on);
+    }
+
+    private void setCompressView(boolean on) {
+        compressView = on;
+        updateViewBar();
+        if (formattedText == null) {
+            return;
+        }
+        String note = showResultView();
+        setStatus(note != null ? note : "\uc815\ub82c \ubcf4\uae30\ub85c \ubc14\uafe8\uc2b5\ub2c8\ub2e4.", STATUS_OK);
+    }
+
+    private void applyChars() {
+        int v;
+        try {
+            v = Integer.parseInt(charsField.getText().trim());
+        } catch (NumberFormatException ex) {
+            v = -1;
+        }
+        if (v < SqlMateEngine.Compressor.MIN_CHARS) {
+            charsField.setText(String.valueOf(compressChars));
+            setStatus("\uc904\ub2f9 \uae00\uc790 \uc218\ub294 " + SqlMateEngine.Compressor.MIN_CHARS + " \uc774\uc0c1 \uc22b\uc790\ub85c \uc785\ub825\ud558\uc138\uc694.", STATUS_WARN);
+            return;
+        }
+        if (v == compressChars) {
+            return;
+        }
+        compressChars = v;
+        if (compressView && formattedText != null) {
+            setStatus(showResultView(), STATUS_OK);
+        }
+    }
+
+    /**
+     * 결과 칸에 지금 보기(정렬/압축)대로 마지막 정렬 결과를 넣는다.
+     * @return 압축 보기면 상태 줄에 붙일 안내, 정렬 보기면 null
+     */
+    private String showResultView() {
+        if (formattedText == null) {
+            return null;
+        }
+        String text = formattedText;
+        String note = null;
+        if (compressView) {
+            SqlMateEngine.Compressor.Result r = SqlMateEngine.Compressor.compress(formattedText, compressChars);
+            text = r.text;
+            if (!r.verified) {
+                note = "\uc555\ucd95 \uc804\ud6c4 \ud1a0\ud070\uc774 \ub2ec\ub77c \uc815\ub82c \uacb0\uacfc\ub97c \uadf8\ub300\ub85c \ubcf4\uc5ec \uc90d\ub2c8\ub2e4.";
+            } else {
+                note = "\uc555\ucd95: " + r.lines + "\uc904, \uac00\uc7a5 \uae34 \uc904 " + r.longest + "\uae00\uc790"
+                        + (r.over > 0 ? " (\ubb38\uc790\uc5f4\u00b7\uc8fc\uc11d\uc774 \uae38\uc5b4 " + compressChars + "\uae00\uc790\ub97c \ub118\ub294 \uc904 " + r.over + "\uac1c)" : "") + ".";
+            }
+            setResultTitle("\uc555\ucd95 \uacb0\uacfc (\uacf5\ubc31 \uc904\uc784 \u00b7 \uc904\ub2f9 " + compressChars + "\uae00\uc790 \uc774\ud558 \u00b7 " + r.lines + "\uc904)");
+        } else {
+            setResultTitle(RES_TITLE);
+        }
+        output.getHighlighter().removeAllHighlights();
+        output.setText(text);
+        SqlSyntax.recolor(output);
+        output.setCaretPosition(0);
+        aliasLinks = SqlMateEngine.AliasLinks.find(text);
+        jumpBack.clear();
+        return note;
     }
 
     private JPanel titled(String title, JTextComponent area) {
@@ -3567,6 +3710,8 @@ public class SqlMateGui extends JFrame {
             setTraceExtracts(null);
             setBindNames(new ArrayList<String>(), "");
             output.setText("");
+            formattedText = null;
+            updateViewBar();
             output.getHighlighter().removeAllHighlights();
             input.getHighlighter().removeAllHighlights();
             lastRunInput = null;
@@ -3618,6 +3763,8 @@ public class SqlMateGui extends JFrame {
             setSkeleton(rep.hasErrors ? null : rep.analysis, rep.traceSkeleton);
             outputIsFormatted = !rep.hasErrors && rep.verified;
             outputHasErrors = rep.hasErrors;
+            formattedText = outputIsFormatted ? rep.formatted : null;
+            updateViewBar();
             setResultTitle(resultTitle(rep.hasErrors, rep.verified));
             if (rep.hasErrors) {
                 // 오류 원인은 로그 탭에 있으므로 그 탭을 보여 준다
@@ -3646,12 +3793,10 @@ public class SqlMateGui extends JFrame {
                 output.setCaretPosition(0);
                 setStatus("\uC815\uB82C \uC804\uD6C4 \uD1A0\uD070\uC774 \uB2EC\uB77C \uC6D0\uBCF8\uC744 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(\uB85C\uADF8 \uACBD\uACE0 \uCC38\uACE0).", STATUS_WARN);
             } else {
-                output.setText(rep.formatted);
-                SqlSyntax.recolor(output);
-                output.setCaretPosition(0);
+                String compressNote = showResultView();
                 int raw = IbatisFormatter.rawKeptCount(rep.issues);
                 Color done = raw > 0 ? STATUS_WARN : STATUS_OK;
-                setStatus(doneStatus(rep.ibatis, raw), done);
+                setStatus(doneStatus(rep.ibatis, raw) + (compressNote == null ? "" : " " + compressNote), done);
                 statusInfo.setText(lineCount(rep.formatted) + "\uC904 \u00B7 " + String.format(java.util.Locale.ROOT, "%.2f", (System.nanoTime() - started) / 1e9) + "\uCD08");
                 if (!rep.traceExtracts.isEmpty()) {
                     setStatus(status.getText() + " \ucd95\uc57d \ucffc\ub9ac\ub294 \uc544\ub798 '\uceec\ub7fc \ucd94\uc801' \ud0ed\uc5d0 \uc788\uc2b5\ub2c8\ub2e4.", done);
@@ -3674,6 +3819,8 @@ public class SqlMateGui extends JFrame {
             output.setText("");
             outputHasErrors = false;
             outputIsFormatted = false;
+            formattedText = null;
+            updateViewBar();
             setResultTitle(RES_TITLE);
             logTabs.setSelectedIndex(0);
             setBottomFolded(false);
