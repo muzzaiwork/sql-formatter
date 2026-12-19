@@ -848,6 +848,58 @@ public class SqlMateGui extends JFrame {
         }
     };
 
+    private javax.swing.table.TableRowSorter<javax.swing.table.AbstractTableModel> bindSorter;
+    private SpecEditor.HintField bindFind;
+    private javax.swing.JCheckBox bindEmptyOnly;
+    private final JLabel bindCount = new JLabel(" ");
+
+    /** 찾기 칸·빈 값만 으로 표를 거른다. 이름이나 값에 낱말(띄어 쓴 것)이 모두 들어 있으면 보인다 */
+    private void applyBindFilter() {
+        if (bindSorter == null) {
+            return;
+        }
+        if (bindTable.isEditing()) {
+            bindTable.getCellEditor().stopCellEditing();
+        }
+        String q = bindFind.getText().trim().toUpperCase(java.util.Locale.ROOT);
+        final String[] words = q.isEmpty() ? new String[0] : q.split("\\s+");
+        final boolean emptyOnly = bindEmptyOnly.isSelected();
+        bindSorter.setRowFilter(words.length == 0 && !emptyOnly ? null
+                : new javax.swing.RowFilter<javax.swing.table.AbstractTableModel, Integer>() {
+                    public boolean include(Entry<? extends javax.swing.table.AbstractTableModel, ? extends Integer> en) {
+                        String n = bindNames.get(en.getIdentifier());
+                        String v = bindValues.get(n);
+                        v = v == null ? "" : v;
+                        if (emptyOnly && !v.isEmpty()) {
+                            return false;
+                        }
+                        String hay = (n + "\n" + v).toUpperCase(java.util.Locale.ROOT);
+                        for (String w : words) {
+                            if (!hay.contains(w)) {
+                                return false;
+                            }
+                        }
+                        return true;
+                    }
+                });
+        int all = bindNames.size();
+        int shown = bindTable.getRowCount();
+        bindCount.setText(all == 0 ? " " : shown == all ? all + "\uAC1C" : shown + " / " + all + "\uAC1C");
+        bindCount.setForeground(all > 0 && shown == 0 ? STATUS_ERROR : Look.MUTED);
+    }
+
+    /** 보이는 줄 vr 의 값 칸을 바로 고치게 한다 (찾기 칸에서 Enter) */
+    private void editBindRow(int vr) {
+        if (vr < 0 || vr >= bindTable.getRowCount()) {
+            return;
+        }
+        bindTable.changeSelection(vr, 1, false, false);
+        bindTable.requestFocusInWindow();
+        if (bindTable.editCellAt(vr, 1) && bindTable.getEditorComponent() != null) {
+            bindTable.getEditorComponent().requestFocusInWindow();
+        }
+    }
+
     private JPanel buildBindPanel(Font mono) {
         bindTable = new javax.swing.JTable(bindModel);
         bindTable.setRowHeight(24);
@@ -855,9 +907,76 @@ public class SqlMateGui extends JFrame {
         bindTable.setSurrendersFocusOnKeystroke(true);
         bindTable.getColumnModel().getColumn(0).setPreferredWidth(110);
         bindTable.getColumnModel().getColumn(1).setPreferredWidth(170);
+        bindSorter = new javax.swing.table.TableRowSorter<javax.swing.table.AbstractTableModel>(bindModel);
+        bindSorter.setSortsOnUpdates(false);
+        bindTable.setRowSorter(bindSorter);
+        bindTable.getTableHeader().setReorderingAllowed(false);
+        bindTable.setFillsViewportHeight(true);
         JScrollPane tsp = new JScrollPane(bindTable);
-        tsp.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, Look.LINE));
-        tsp.setPreferredSize(new Dimension(290, 120));
+        tsp.setBorder(BorderFactory.createEmptyBorder());
+
+        // ---- 표 위 찾기: 이름·값 일부로 거르기 (대소문자 무시, 띄어 쓴 낱말은 모두 포함) + 빈 값만
+        bindFind = new SpecEditor.HintField("\uC774\uB984\u00B7\uAC12 \uCC3E\uAE30");
+        bindFind.setToolTipText("\uC774\uB984\uC774\uB098 \uAC12\uC758 \uC77C\uBD80\uB97C \uC801\uC73C\uBA74 \uAC78\uB7EC \uBCF4\uC5EC \uC90D\uB2C8\uB2E4. \uB0B1\uB9D0\uC744 \uB744\uC5B4 \uC4F0\uBA74 \uBAA8\uB450 \uD3EC\uD568\uD55C \uAC83\uB9CC. Enter \uB294 \uCCAB \uC904 \uAC12 \uC785\uB825, \u2193 \uB294 \uD45C\uB85C, Esc \uB294 \uC9C0\uC6B0\uAE30.");
+        bindFind.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(Look.LINE),
+                BorderFactory.createEmptyBorder(3, 24, 3, 6)));
+        bindFind.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                applyBindFilter();
+            }
+
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                applyBindFilter();
+            }
+
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                applyBindFilter();
+            }
+        });
+        bindFind.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                editBindRow(0);
+            }
+        });
+        bindFind.getInputMap().put(javax.swing.KeyStroke.getKeyStroke("ESCAPE"), "bindFindClear");
+        bindFind.getActionMap().put("bindFindClear", new javax.swing.AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                bindFind.setText("");
+            }
+        });
+        bindFind.getInputMap().put(javax.swing.KeyStroke.getKeyStroke("DOWN"), "bindFindDown");
+        bindFind.getActionMap().put("bindFindDown", new javax.swing.AbstractAction() {
+            public void actionPerformed(ActionEvent e) {
+                if (bindTable.getRowCount() > 0) {
+                    bindTable.changeSelection(0, 1, false, false);
+                    bindTable.requestFocusInWindow();
+                }
+            }
+        });
+        bindEmptyOnly = new javax.swing.JCheckBox("\uBE48 \uAC12\uB9CC");
+        bindEmptyOnly.setOpaque(false);
+        bindEmptyOnly.setForeground(Look.TEXT);
+        bindEmptyOnly.setToolTipText("\uC544\uC9C1 \uAC12\uC744 \uC801\uC9C0 \uC54A\uC740 \uC774\uB984\uB9CC \uBCF4\uC785\uB2C8\uB2E4. \uAC12\uC744 \uC801\uC740 \uC904\uC740 \uBC14\uB85C \uC0AC\uB77C\uC9C0\uC9C0 \uC54A\uACE0, \uB2E4\uC2DC \uAC70\uB97C \uB54C \uBE60\uC9D1\uB2C8\uB2E4.");
+        bindEmptyOnly.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                applyBindFilter();
+            }
+        });
+        bindCount.setForeground(Look.MUTED);
+        JPanel findRow = new JPanel(new BorderLayout(6, 0));
+        findRow.setBackground(Look.tone(Color.WHITE));
+        findRow.setBorder(BorderFactory.createEmptyBorder(5, 6, 5, 10));
+        findRow.add(bindFind, BorderLayout.CENTER);
+        JPanel findRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+        findRight.setOpaque(false);
+        findRight.add(bindEmptyOnly);
+        findRight.add(bindCount);
+        findRow.add(findRight, BorderLayout.EAST);
+        JPanel left = new JPanel(new BorderLayout());
+        left.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, Look.LINE));
+        left.add(findRow, BorderLayout.NORTH);
+        left.add(tsp, BorderLayout.CENTER);
+        left.setPreferredSize(new Dimension(360, 120));
 
         bindResult.setFont(mono);
         bindResult.setEditable(false);
@@ -866,7 +985,7 @@ public class SqlMateGui extends JFrame {
         rsp.setBorder(BorderFactory.createEmptyBorder());
         rsp.setRowHeaderView(new LineGutter(bindResult)); // 줄 번호 + 접기 표시
 
-        JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tsp, rsp);
+        JSplitPane sp = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, rsp);
         sp.setBorder(BorderFactory.createEmptyBorder());
         sp.setDividerSize(6);
         sp.setResizeWeight(0.0);
@@ -898,6 +1017,7 @@ public class SqlMateGui extends JFrame {
                 bindValues.clear();
                 bindModel.fireTableDataChanged();
                 bindResult.setText("");
+                applyBindFilter();
             }
         });
         bindInfo.setForeground(Look.MUTED);
@@ -926,6 +1046,7 @@ public class SqlMateGui extends JFrame {
         bindNames.clear();
         bindNames.addAll(names);
         bindModel.fireTableDataChanged();
+        applyBindFilter();
         bindResult.setText("");
         int idx = -1;
         for (int i = 0; i < logTabs.getTabCount(); i++) {

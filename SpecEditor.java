@@ -1584,7 +1584,7 @@ public class SpecEditor {
     }
 
     /** 검색칸: 비어 있으면 회색 안내 글을, 왼쪽에는 돋보기를 그린다 */
-    private static final class HintField extends javax.swing.JTextField {
+    static final class HintField extends javax.swing.JTextField {
         private final String hint;
 
         HintField(String hint) {
