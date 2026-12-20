@@ -212,6 +212,9 @@ public class LineageTest {
         // ---- $치환$ 이 있으면 인라인 뷰 컬럼을 줄이지 않는다 (어느 컬럼이든 될 수 있음)
         r = trace("select v.a from (select x.a, x.b from x order by $sortCol$) v", "a", null);
         check("$\uCE58\uD658$ \uC788\uC73C\uBA74 \uC720\uC9C0", r.executable != null && r.executable.contains("X.B"));
+        // ---- 페이징 껍데기(SELECT * 로 넘기는 인라인 뷰) 안의 $치환$: 줄이지 않은 이유를 적는다
+        r = trace("select * from (select rownum as rnum, a.* from (select x.a, x.b from x order by $sortCol$) a where rownum <= 10) where rnum > 0", "a", null);
+        check("\uD398\uC774\uC9D5 \uAECD\uB370\uAE30 $\uCE58\uD658$ \uC548\uB0B4", r.executable != null && r.executable.contains("X.B") && String.join("\n", r.executableNotes).contains("$\uCE58\uD658$ \uC774 \uC788\uC5B4 \uC778\uB77C\uC778 \uBDF0"));
         r = trace("select v.a from (select x.a, x.b from tb_log_$ym$ x) v", "a", null);
         check("\uD14C\uC774\uBE14\uBA85 $\uCE58\uD658$ \uC740 \uBB34\uAD00", r.executable != null && !r.executable.contains("X.B"));
 
