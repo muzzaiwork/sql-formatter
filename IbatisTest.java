@@ -98,6 +98,11 @@ public class IbatisTest {
             inclWarn |= i.warning && i.message.contains("<sql id=\"nowhere\"> 가 이 입력 안에 없습니다");
         }
         check("없는 include 는 경고", inclWarn && !incl.hasErrors);
+        // dynamic 의 첫 prepend 빼기는 prepend 없는 태그(isParameterPresent) 안쪽까지, ORDER BY 첫 항목이 태그 안이어도 오류가 아니다
+        IbatisFormatter.Result nest = new IbatisFormatter().format("<select id=\"a\">select p.no from pay p\n<dynamic prepend=\"WHERE\"><isParameterPresent>\n"
+                + "<isNotEmpty prepend=\"AND\" property=\"a\">p.a = #a#</isNotEmpty>\n<isNotEmpty prepend=\"AND\" property=\"b\">p.b = #b#</isNotEmpty>\n"
+                + "</isParameterPresent></dynamic>\norder by\n<isNotEmpty property=\"s\">$s$ $d$,</isNotEmpty>\np.no\n</select>");
+        check("중첩 태그의 첫 AND · 태그 안 정렬 첫 항목", !nest.hasErrors && nest.verified);
         // 6: 태그를 걷어내면 깨지는 문장
         expectError("<select id=\"a\">select a.id from cust a <isNotEmpty property=\"nm\" prepend=\"and\">a.nm = #nm#</isNotEmpty></select>",
                 "<isNotEmpty> 내용이 들어갈 때의 오류");

@@ -1225,6 +1225,23 @@ public class SqlLineage {
     private void pruneTop(SqlParser.QueryNode q, int idx, List<String> notes) {
         // 여러 컬럼 묶음이면 그 항목들(원래 순서), 아니면 idx 하나
         List<Integer> keepIdx = multiIdx != null ? multiIdx : Collections.singletonList(idx);
+        if (q.branches.size() > 1) {
+            // 집합 연산(UNION ALL)의 ORDER BY 는 결과 컬럼(번호·이름)만 가리킬 수 있다: 가리키는 컬럼은 "정렬용"으로 함께 남겨 행 순서를 지킨다
+            List<Integer> withOrder = withOrderColumns(q, keepIdx);
+            if (withOrder.size() > keepIdx.size()) {
+                List<String> extra = new ArrayList<String>();
+                SqlParser.SelectBlock first = q.firstBlock();
+                for (int k : withOrder) {
+                    if (!keepIdx.contains(k)) {
+                        String nm = first == null || k >= first.items.size() ? null : first.items.get(k).outputName();
+                        extra.add(nm != null ? nm : String.valueOf(k + 1) + "\ubc88\uc9f8 \uceec\ub7fc");
+                    }
+                }
+                keepIdx = withOrder;
+                notes.add("\uc815\ub82c\uc6a9\uc73c\ub85c \ub0a8\uae40: " + join(extra, ", ")
+                        + " (UNION \uc758 ORDER BY \uac00 \uac00\ub9ac\ucf1c \ud589 \uc21c\uc11c\ub97c \uc9c0\ud0a4\ub824\uace0 \ud568\uaed8 \ub0a8\uacbc\uc2b5\ub2c8\ub2e4.)");
+            }
+        }
         int maxIdx = Collections.max(keepIdx);
         String why = null;
         if (!plainBlocks(q)) {
@@ -1242,8 +1259,10 @@ public class SqlLineage {
             } else if (maxIdx >= blk.items.size()) {
                 why = "UNION \ube14\ub85d\uc758 \uceec\ub7fc \uc218\uac00 \uc11c\ub85c \ub2ec\ub77c \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
             } else if (blk.get(SqlParser.ClauseKind.GROUP_BY) == null && anyAgg(blk.items)
-                    && !allAgg(blk.items, keepIdx)) {
-                why = "\uc9d1\uacc4 \ud568\uc218\uac00 \uc788\ub294 SELECT \ub77c \uceec\ub7fc\uc744 \uc904\uc774\uba74 \uac74\uc218\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
+                    && !someAgg(blk.items, keepIdx)) {
+                why = q.branches.size() > 1
+                        ? "UNION \uc758 \ub2e4\ub978 \ucabd SELECT(GROUP BY \uc5c6\ub294 \uc9d1\uacc4, \ud569\uacc4 \uc904 \ub4f1)\uc5d0\uc11c \uace0\ub978 \uc790\ub9ac\uac00 \ubaa8\ub450 \uc0c1\uc218\ub77c \uc904\uc774\uba74 \uac74\uc218\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4."
+                        : "\uc9d1\uacc4 \ud568\uc218\uac00 \uc788\ub294 SELECT \ub77c \uceec\ub7fc\uc744 \uc904\uc774\uba74 \uac74\uc218\uac00 \ubc14\ub014 \uc218 \uc788\uc5b4 \uacb0\uacfc \uceec\ub7fc\uc740 \uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.";
             } else {
                 for (SqlParser.Clause c : blk.clauses) {
                     if (c.kind == SqlParser.ClauseKind.OTHER && !c.keywords.isEmpty() && !c.keywords.get(0).is("FOR")) {
@@ -1464,6 +1483,72 @@ public class SqlLineage {
                 bareWords(c.elseExpr, words);
             }
         }
+    }
+
+    /**
+     * GROUP BY 없이 집계하는 SELECT 는 집계 항목이 하나라도 남으면 늘 한 줄이다.
+     * (이런 SELECT 의 집계 아닌 항목은 상수·바인드뿐이라 남겨도 건수가 그대로다. 합계 줄의 2, '합계', NULL 등)
+     */
+    private boolean someAgg(List<SqlParser.Item> items, List<Integer> idxs) {
+        for (int k : idxs) {
+            if (containsAgg(items.get(k).expr)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** keepIdx 에 최종 ORDER BY 가 번호·이름으로 가리키는 결과 컬럼을 더한 목록 (원래 순서). 알 수 없는 정렬 키는 무시 */
+    private static List<Integer> withOrderColumns(SqlParser.QueryNode q, List<Integer> keepIdx) {
+        java.util.TreeSet<Integer> out = new java.util.TreeSet<Integer>(keepIdx);
+        SqlParser.SelectBlock first = q.firstBlock();
+        if (first == null) {
+            return new ArrayList<Integer>(out);
+        }
+        for (Object b : q.branches) {
+            if (!(b instanceof SqlParser.SelectBlock)) {
+                continue;
+            }
+            for (SqlParser.Clause c : ((SqlParser.SelectBlock) b).clauses) {
+                if (c.kind != SqlParser.ClauseKind.ORDER_BY) {
+                    continue;
+                }
+                for (SqlParser.Item it : c.items) {
+                    List<SqlParser.Node> ps = it.expr.parts;
+                    if (ps.isEmpty() || !(ps.get(0) instanceof SqlParser.TokNode)) {
+                        continue;
+                    }
+                    if (ps.size() > 1 && ps.get(1) instanceof SqlParser.TokNode) {
+                        SqlTokenizer.Token nx = ((SqlParser.TokNode) ps.get(1)).tok;
+                        if (!(nx.is("ASC") || nx.is("DESC") || nx.is("NULLS"))) {
+                            continue;
+                        }
+                    } else if (ps.size() > 1) {
+                        continue;
+                    }
+                    SqlTokenizer.Token t = ((SqlParser.TokNode) ps.get(0)).tok;
+                    if (t.type == SqlTokenizer.Type.NUMBER) {
+                        try {
+                            int pos = Integer.parseInt(t.text) - 1;
+                            if (pos >= 0 && pos < first.items.size()) {
+                                out.add(pos);
+                            }
+                        } catch (NumberFormatException e) {
+                            // 무시
+                        }
+                    } else if (t.type == SqlTokenizer.Type.WORD || t.type == SqlTokenizer.Type.QUOTED_IDENT) {
+                        String nm = SqlParser.identName(t);
+                        for (int i = 0; i < first.items.size(); i++) {
+                            if (nm.equals(first.items.get(i).outputName())) {
+                                out.add(i);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return new ArrayList<Integer>(out);
     }
 
     private boolean allAgg(List<SqlParser.Item> items, List<Integer> idxs) {

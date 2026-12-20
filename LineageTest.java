@@ -134,14 +134,18 @@ public class LineageTest {
         ex = r.executable;
         check("ORDER BY \uc720\uc9c0: \uc778\ub77c\uc778 \ubdf0 \uc815\ub82c \uceec\ub7fc", ex != null && ex.contains("X.REG_DT") && !ex.contains("X.ETC")
                 && !ex.contains("X.CUST_NO") && ex.endsWith(" ORDER BY V.REG_DT"));
-        // UNION ALL: 남은 컬럼 번호는 고치고, 뺀 컬럼을 가리키면 ORDER BY 를 뺀다
+        // UNION ALL: 남은 컬럼 번호는 고치고, ORDER BY 가 가리키는 컬럼은 정렬용으로 함께 남긴다
         r = trace("select a.cust_no, a.amt from tb_ord a union all select b.cust_no, b.amt from tb_ord2 b order by 2", "amt", null);
         ex = r.executable;
         check("ORDER BY \uc720\uc9c0: UNION ALL \ubc88\ud638", ex != null && ex.endsWith(" ORDER BY 1") && reparseOk(ex));
         r = trace("select a.cust_no, a.amt from tb_ord a union all select b.cust_no, b.amt from tb_ord2 b order by cust_no", "amt", null);
         ex = r.executable;
-        check("ORDER BY \ube8c: UNION ALL \uc774 \ube80 \uceec\ub7fc", ex != null && !ex.contains("ORDER BY")
-                && r.executableNotes.toString().contains("\ube80 \uceec\ub7fc\uc744 \uac00\ub9ac\ucf1c"));
+        check("ORDER BY \uc720\uc9c0: UNION ALL \uc815\ub82c\uc6a9 \uceec\ub7fc", ex != null && ex.contains("ORDER BY CUST_NO") && ex.contains("B.CUST_NO") && reparseOk(ex)
+                && r.executableNotes.toString().contains("\uc815\ub82c\uc6a9\uc73c\ub85c \ub0a8\uae40: CUST_NO"));
+        // UNION ALL + 합계 줄(GROUP BY 없는 집계): 정렬 번호가 가리키는 컬럼을 남기고 두 갈래 모두 줄인다
+        r = trace("select 1 dv, a.dt, sum(a.amt) amt, sum(a.qty) qty from tb_ord a group by a.dt union all select 2, 'T', sum(b.amt), sum(b.qty) from tb_ord b order by 1, 2", "amt", null);
+        ex = r.executable;
+        check("UNION ALL \ud569\uacc4 \uc904\ub3c4 \uc904\uc784", ex != null && !ex.contains("QTY") && ex.contains("SUM(B.AMT)") && ex.contains("ORDER BY 1") && reparseOk(ex));
         // $치환$ 정렬·정렬 식 안의 뺀 별칭은 무엇을 가리킬지 확신할 수 없어 뺀다
         r = trace("select a.cust_no, a.amt from tb_ord a order by $sortCol$", "amt", null);
         ex = r.executable;
