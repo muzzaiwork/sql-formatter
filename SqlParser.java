@@ -1468,6 +1468,10 @@ public class SqlParser {
                     items.add(it);
                     break;
                 }
+                if (fragmentMode && t == null && items.isEmpty()) {
+                    // 조각이 키워드로 끝남 ('ORDER BY <isNotEmpty>$sortCol$,</isNotEmpty> P.PAY_NO'): 첫 항목이 태그 안에 있다
+                    break;
+                }
                 error(t == null ? lastTok() : t, "\uD56D\uBAA9\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4.");
                 if (t == null || !curType(SqlTokenizer.Type.COMMA)) {
                     throw new ParseFail("\uBE48 \uD56D\uBAA9", t);

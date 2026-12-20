@@ -946,20 +946,25 @@ public class IbatisFormatter {
         SqlTokenizer.Issue issue; // 원문 위치로 옮긴 첫 오류 (없으면 null)
         boolean clean;            // 오류 없이 문장 하나로 해석됨
 
+        /** dynamic 안에서 아직 prepend 를 뺄 태그를 못 만남. iBatis 처럼 prepend 없는 태그(isParameterPresent 등) 안쪽까지 본다 */
+        boolean skipNext;
+
         void children(XNode parent) {
             String prepend = attr(parent, "prepend");
             boolean dyn = "dynamic".equals(parent.name) && prepend != null;
-            boolean firstDone = false;
+            boolean saved = skipNext;
+            if (dyn) {
+                skipNext = true;
+            }
             for (XNode c : parent.children) {
                 if (c.kind == Kind.ELEMENT && !c.name.equals("include") && !c.name.equals("selectKey")
                         && (only != null ? !only.contains(c) : hasPositiveTwin(parent, c))) {
                     continue;
                 }
-                boolean skip = dyn && !firstDone && c.kind == Kind.ELEMENT && attr(c, "prepend") != null;
-                if (c.kind == Kind.ELEMENT && attr(c, "prepend") != null) {
-                    firstDone = true;
-                }
-                emit(c, skip);
+                emit(c);
+            }
+            if (dyn) {
+                skipNext = saved;
             }
         }
 
@@ -970,7 +975,7 @@ public class IbatisFormatter {
             sb.append('\n');
         }
 
-        void emit(XNode c, boolean skipPrepend) {
+        void emit(XNode c) {
             if (fail) {
                 return;
             }
@@ -1006,7 +1011,11 @@ public class IbatisFormatter {
             }
             int mark = sb.length(), markSpans = spans.size();
             String prepend = attr(c, "prepend");
-            if (prepend != null && !skipPrepend && !prepend.trim().isEmpty()) {
+            boolean skipped = false;
+            if (prepend != null && skipNext) {
+                skipped = true;
+                skipNext = false;
+            } else if (prepend != null && !prepend.trim().isEmpty()) {
                 put(prepend, c.start, true);
             }
             String open = attr(c, "open");
@@ -1020,6 +1029,9 @@ public class IbatisFormatter {
                 sb.setLength(mark);
                 while (spans.size() > markSpans) {
                     spans.remove(spans.size() - 1);
+                }
+                if (skipped) {
+                    skipNext = true; // 빈 태그는 첫 태그가 아니다
                 }
                 return;
             }
@@ -1373,19 +1385,28 @@ public class IbatisFormatter {
             return true;
         }
 
+        /** dynamic 안에서 아직 prepend 를 뺄 태그를 못 만남. iBatis 처럼 prepend 없는 태그(isParameterPresent 등) 안쪽까지 본다 */
+        boolean skipNext;
+
         void children(XNode parent) {
             String prepend = attr(parent, "prepend");
             boolean dyn = parent.name != null && parent.name.equals("dynamic") && prepend != null;
-            boolean firstDone = false;
+            boolean saved = skipNext;
+            if (dyn) {
+                skipNext = true;
+            }
             for (XNode c : parent.children) {
                 if (deferTwin(parent, c)) {
                     continue;
                 }
-                boolean skip = dyn && !firstDone && c.kind == Kind.ELEMENT && attr(c, "prepend") != null;
-                if (c.kind == Kind.ELEMENT && attr(c, "prepend") != null) {
-                    firstDone = true;
+                boolean skip = skipNext && c.kind == Kind.ELEMENT && attr(c, "prepend") != null;
+                if (skip) {
+                    skipNext = false;
                 }
                 emit(c, skip);
+            }
+            if (dyn) {
+                skipNext = saved;
             }
         }
 
@@ -2484,6 +2505,11 @@ public class IbatisFormatter {
     }
 
     private static void expand(XNode n, StringBuilder sb, Map<String, XNode> sqls, boolean skipPrepend, int guard) {
+        expand(n, sb, sqls, new boolean[]{skipPrepend}, guard);
+    }
+
+    /** skipNext[0]: dynamic 안에서 아직 prepend 를 뺄 태그를 못 만남 (iBatis 처럼 prepend 없는 태그 안쪽까지 본다) */
+    private static void expand(XNode n, StringBuilder sb, Map<String, XNode> sqls, boolean[] skipNext, int guard) {
         if (guard > 50) {
             return;
         }
@@ -2499,29 +2525,35 @@ public class IbatisFormatter {
                 if (n.name.equals("include")) {
                     XNode s = sqls.get(attr(n, "refid"));
                     if (s != null) {
-                        expand(s, sb, sqls, false, guard + 1);
+                        expand(s, sb, sqls, skipNext, guard + 1);
                     }
                     return;
                 }
                 String prepend = attr(n, "prepend");
-                if (prepend != null && !skipPrepend && !STATEMENT_TAGS.contains(n.name)) {
-                    sb.append(' ').append(prepend).append(' ');
+                if (prepend != null && !STATEMENT_TAGS.contains(n.name)) {
+                    if (skipNext[0]) {
+                        skipNext[0] = false;
+                    } else {
+                        sb.append(' ').append(prepend).append(' ');
+                    }
                 }
                 String open = attr(n, "open");
                 if (open != null && !STATEMENT_TAGS.contains(n.name)) {
                     sb.append(' ').append(open).append(' ');
                 }
-                boolean firstDone = false;
                 boolean dyn = n.name.equals("dynamic") && prepend != null; // dynamic 의 prepend 가 첫 조건의 prepend 를 대신함
+                boolean saved = skipNext[0];
+                if (dyn) {
+                    skipNext[0] = true;
+                }
                 for (XNode c : n.children) {
                     if (hasPositiveTwin(n, c)) {
                         continue; // isEmpty 와 isNotEmpty 가 나란히 있으면 값이 있는 쪽만 넣는다 (둘 다 넣으면 SQL 이 깨짐)
                     }
-                    boolean skip = dyn && !firstDone && c.kind == Kind.ELEMENT && attr(c, "prepend") != null;
-                    if (c.kind == Kind.ELEMENT && attr(c, "prepend") != null) {
-                        firstDone = true;
-                    }
-                    expand(c, sb, sqls, skip, guard + 1);
+                    expand(c, sb, sqls, skipNext, guard + 1);
+                }
+                if (dyn) {
+                    skipNext[0] = saved;
                 }
                 String close = attr(n, "close");
                 if (close != null && !STATEMENT_TAGS.contains(n.name)) {
@@ -2530,7 +2562,7 @@ public class IbatisFormatter {
                 return;
             case ROOT:
                 for (XNode c : n.children) {
-                    expand(c, sb, sqls, false, guard + 1);
+                    expand(c, sb, sqls, new boolean[1], guard + 1);
                 }
                 return;
             default:

@@ -537,3 +537,9 @@
 - 원인: `renderStatementText`(iBatis 문장 전체 정렬)는 주석 자리표(`commentStarts`)를 채우지 않아 `hoistItem` 의 keepTail(항목 안쪽에 주석이 있으면 끝 토큰 뒤 주석은 그 자리) 판단이 늘 거짓. `FROM (SELECT ... -- 하나 ...) V -- 뒤` 의 `-- 뒤` 가 FROM 위로 올라가 주석 순서 검증 실패 → 경고("문장 전체를 해석하지 못해…")와 함께 원문 그대로.
 - 🧑‍💻 개발: `renderStatementText` 에서 원문을 토큰으로 나눠 자리표를 채우고 끝나면 되돌림. 주석 위로를 끈 경우와 일반 SQL 정렬 결과는 변화 없음. IbatisTest 1건 추가(66, 고치기 전 실패 확인). `bash build.sh` 10종 통과.
 - 결과: 커밋 + 푸시 (사람 요청)
+
+### codetrail SQL 도구 PO 사이클 1에서 온 엔진 수정: 태그 안 정렬 첫 항목·중첩 태그 첫 AND·UNION ALL 고른 컬럼
+- 👤 (codetrail 쪽 PO 사이클): 멀쩡한 쿼리가 오류로 막힘(`ORDER BY <isNotEmpty>$sortCol$ $sortDir$,</isNotEmpty> P.PAY_NO`, dynamic 안 `isParameterPresent` 로 감싼 첫 AND), UNION ALL + `ORDER BY 1, 2` 쿼리에서 컬럼을 하나도 못 줄임 → "진행해줘"
+- 🧑‍💻 개발: `SqlParser.parseItemList` — 조각이 키워드로 끝나고 첫 항목이 태그 안이면 오류로 보지 않음. `IbatisFormatter` Probe·Emitter·expand — dynamic 의 첫 prepend 빼기를 prepend 없는 태그 안쪽까지 이어감(iBatis 와 같게). `SqlLineage.pruneTop` — UNION 의 ORDER BY 가 가리키는 컬럼은 "정렬용으로 남김" 으로 함께 남김(이전: ORDER BY 를 뺌), GROUP BY 없는 집계 갈래는 집계 항목이 하나라도 남으면 줄임(이전: 모두 집계여야). LineageTest 기대값 1건 수정 + 1건 추가(73), IbatisTest 1건 추가(67). `bash build.sh` 10종 통과.
+- 👤 확인 ②·③: 바뀌는 기존 결과 두 가지를 보고 "커밋 푸쉬 다해줘"
+- 결과: 커밋 + 작업 브랜치 푸시, PR
