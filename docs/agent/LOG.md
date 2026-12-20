@@ -543,3 +543,10 @@
 - 🧑‍💻 개발: `SqlParser.parseItemList` — 조각이 키워드로 끝나고 첫 항목이 태그 안이면 오류로 보지 않음. `IbatisFormatter` Probe·Emitter·expand — dynamic 의 첫 prepend 빼기를 prepend 없는 태그 안쪽까지 이어감(iBatis 와 같게). `SqlLineage.pruneTop` — UNION 의 ORDER BY 가 가리키는 컬럼은 "정렬용으로 남김" 으로 함께 남김(이전: ORDER BY 를 뺌), GROUP BY 없는 집계 갈래는 집계 항목이 하나라도 남으면 줄임(이전: 모두 집계여야). LineageTest 기대값 1건 수정 + 1건 추가(73), IbatisTest 1건 추가(67). `bash build.sh` 10종 통과.
 - 👤 확인 ②·③: 바뀌는 기존 결과 두 가지를 보고 "커밋 푸쉬 다해줘"
 - 결과: 커밋 + 작업 브랜치 푸시, PR
+
+### codetrail SQL 도구 PO 사이클 2에서 온 엔진 수정: 페이징 껍데기 안 $치환$ 안내
+- 👤 (codetrail 쪽 PO 사이클 2): 페이징 쿼리(`SELECT * FROM (SELECT ROWNUM AS RNUM, A.* FROM (... ORDER BY $sortCol$) A ...)`)에서 고른 컬럼만이 거의 못 줄이는데 이유가 안 나옴 → "수정하고 푸쉬해줘"
+- 원인: `pruneRel` 이 SELECT * 로 넘기는 인라인 뷰(starRels)를 만나면 $치환$ 검사 전에 그냥 돌아가 `dollarBlocked` 가 안 켜짐 → 안내 주석이 없음.
+- 🧑‍💻 개발: starRels 에서 돌아갈 때도 $치환$ 이 있으면 `dollarBlocked`, 없으면 `starBlocked` 를 켜고 안내 주석("SELECT * 로 넘기는 인라인 뷰(페이징 껍데기 등)는 컬럼을 줄이지 않았습니다.")을 붙임. 줄이는 결과는 그대로, 안내 주석만 늘어남. LineageTest 1건 추가(74). `bash build.sh` 10종 통과.
+- 👤 확인 ③: "수정하고 푸쉬해줘"
+- 결과: 커밋 + 작업 브랜치 푸시, PR

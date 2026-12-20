@@ -434,6 +434,7 @@ public class SqlLineage {
         }
         pruneTop(q, idx, notes);
         dollarBlocked = false;
+        starBlocked = false;
         droppedDupFree.clear();
         List<String> droppedJoins = new ArrayList<String>();
         for (int round = 0; round < 100; round++) {
@@ -464,6 +465,9 @@ public class SqlLineage {
             notes.add("\uacb0\uacfc\uc5d0 \uc4f0\uc774\uc9c0 \uc54a\uace0 \ud589\uc774 \ub298\uc5b4\ub3c4 \uac12\uc774 \uac19\uc740 LEFT JOIN \uc740 \ube90\uc2b5\ub2c8\ub2e4: "
                     + join(droppedDupFree, ", ")
                     + " (GROUP BY\u00b7DISTINCT \uc5d0 MAX/MIN \ub9cc \uc788\uc5b4, \uba87 \uac74\uc774 \ubd99\ub4e0 \uacb0\uacfc\uac00 \uac19\uc74c).");
+        }
+        if (starBlocked && !dollarBlocked) {
+            notes.add("SELECT * \ub85c \ub118\uae30\ub294 \uc778\ub77c\uc778 \ubdf0(\ud398\uc774\uc9d5 \uaecd\ub370\uae30 \ub4f1)\ub294 \uceec\ub7fc\uc744 \uc904\uc774\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4.");
         }
         if (dollarBlocked) {
             notes.add("$\uce58\ud658$ \uc774 \uc788\uc5b4 \uc778\ub77c\uc778 \ubdf0\u00b7WITH \uc758 \uceec\ub7fc\uc740 \uc904\uc774\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4($\uce58\ud658$ \uc774 \uc5b4\ub290 \uceec\ub7fc\uc744 \uac00\ub9ac\ud0ac\uc9c0 \uc54c \uc218 \uc5c6\uc74c).");
@@ -1789,6 +1793,8 @@ public class SqlLineage {
 
     /** $치환$ 때문에 인라인 뷰·WITH 컬럼을 줄이지 못했으면 true (설명 주석용) */
     private boolean dollarBlocked;
+    /** SELECT * 로 넘기는 인라인 뷰라 컬럼을 줄이지 않은 곳이 있음 (페이징 껍데기 등) */
+    private boolean starBlocked;
 
     /** 관계 하나를 정리했으면 true */
     private boolean pruneRel(SqlParser.QueryNode root, Rel r) {
@@ -1840,6 +1846,11 @@ public class SqlLineage {
                 return false;
             }
         } else if (starRels.contains(r.q)) {
+            if (words.contains("$")) {
+                dollarBlocked = true;
+            } else {
+                starBlocked = true;
+            }
             return false;
         }
         if (words.contains("$")) {
