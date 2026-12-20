@@ -268,6 +268,40 @@ public class LineageTest {
             }
         }
 
+        // executable slice: drop more LEFT JOINs only when the result is provably the same
+        String sv = "SELECT V.MBR_NM, R.NO_CTAT_YN\n"
+                + "FROM (SELECT M.MBR_NO AS MBR_NO, MAX(M.MBR_NM) AS MBR_NM FROM TB_MBR M GROUP BY M.MBR_NO) V\n"
+                + "LEFT OUTER JOIN (SELECT K.MBR_NO   -- key\n"
+                + "                      , MAX(K.NO_CTAT_YN) AS NO_CTAT_YN\n"
+                + "                 FROM TB_RISK K GROUP BY K.MBR_NO) R ON V.MBR_NO = R.MBR_NO\n"
+                + "WHERE V.MBR_NO NOT IN (SELECT MBR_NO FROM TB_BLOCK B WHERE B.USE_YN = 'Y')\n";
+        r = trace(sv, "MBR_NM", null);
+        check("\ucd95\uc57d \uc870\uc778: \uc548 \uc4f0\ub294 \ud55c \uac74\uc9dc\ub9ac \ubdf0\ub294 \uc8fc\uc11d\u00b7\uac19\uc740 \uc774\ub984\uc774 \uc788\uc5b4\ub3c4 \ube80\ub2e4", r.executable != null && !r.executable.contains("TB_RISK") && r.executable.contains("TB_BLOCK"));
+        check("\ucd95\uc57d \uc870\uc778: \uace0\ub978 \uceec\ub7fc\uc774 \uadf8 \ubdf0\uc5d0\uc11c \uc624\uba74 \ub0a8\uae34\ub2e4", trace(sv, "NO_CTAT_YN", null).executable.contains("TB_RISK"));
+        check("\ucd95\uc57d \uc870\uc778: \ubcc4\uce6d \uc5c6\ub294 \uc774\ub984\uc774 \uadf8 \ubdf0\ub9cc\uc758 \uceec\ub7fc\uc774\uba74 \ub0a8\uae34\ub2e4", trace(sv.replace("WHERE V.MBR_NO NOT IN (SELECT MBR_NO FROM", "WHERE V.MBR_NM NOT IN (SELECT NO_CTAT_YN FROM"), "MBR_NM", null).executable.contains("TB_RISK"));
+        String stb = "SELECT V.MBR_NM, V.AMT, V.AREA\n"
+                + "FROM (SELECT M.MBR_NO AS MBR_NO, MAX(M.MBR_NM) AS MBR_NM, SUM(C.RENT_AMT) AS AMT, MAX(A.AREA_CD) AS AREA\n"
+                + "           , (SELECT COUNT(*) FROM TB_SEND S WHERE S.MBR_NO = M.MBR_NO AND SEND_RSLT <> 1) AS SEND_CNT\n"
+                + "      FROM TB_MBR M\n"
+                + "      INNER JOIN TB_CNTR C ON C.MBR_NO = M.MBR_NO\n"
+                + "      LEFT OUTER JOIN TB_MKTG K ON K.MBR_NO = M.MBR_NO\n"
+                + "      LEFT OUTER JOIN TB_ADDR A ON A.MBR_NO = M.MBR_NO\n"
+                + "      WHERE C.STTS_CD = '1'\n"
+                + "      GROUP BY M.MBR_NO) V\n"
+                + "WHERE V.SEND_CNT <= 5\n";
+        TableSpec jspec = TableSpec.fromString("TB_SEND,MBR_NO,k\nTB_SEND,SEND_RSLT,r\nTB_MBR,MBR_NO,k\nTB_MKTG,MBR_NO,k\nTB_ADDR,AREA_CD,a\n");
+        String jx = trace(stb, "MBR_NM", null).executable;
+        check("\ucd95\uc57d \uc870\uc778: \uba85\uc138\uac00 \uc5c6\uc73c\uba74 \ud14c\uc774\ube14 LEFT JOIN \uc740 \ub0a8\uae34\ub2e4", jx.contains("TB_MKTG") && jx.contains("TB_ADDR"));
+        r = trace(stb, "MBR_NM", jspec);
+        jx = r.executable;
+        check("\ucd95\uc57d \uc870\uc778: MAX \ub9cc \ub0a8\uc73c\uba74 \ud14c\uc774\ube14 LEFT JOIN \uc744 \ube80\ub2e4", !jx.contains("TB_MKTG") && !jx.contains("TB_ADDR") && jx.contains("TB_CNTR") && reparseOk(jx));
+        check("\ucd95\uc57d \uc870\uc778: \ube80 \uc774\uc720\ub97c \uc124\uba85\uc5d0 \uc801\ub294\ub2e4", r.executableNotes.toString().contains("\ud589\uc774 \ub298\uc5b4\ub3c4 \uac12\uc774 \uac19\uc740 LEFT JOIN"));
+        jx = trace(stb, "AMT", jspec).executable;
+        check("\ucd95\uc57d \uc870\uc778: SUM \uc774 \uc788\uc73c\uba74 \ub0a8\uae34\ub2e4", jx.contains("TB_MKTG") && jx.contains("TB_ADDR"));
+        jx = trace(stb, "AREA", jspec).executable;
+        check("\ucd95\uc57d \uc870\uc778: \uace0\ub978 \uceec\ub7fc\uc774 \uc4f0\ub294 \ud14c\uc774\ube14\ub9cc \ub0a8\uae34\ub2e4", jx.contains("TB_ADDR") && !jx.contains("TB_MKTG"));
+        check("\ucd95\uc57d \uc870\uc778: \ubaa8\ub974\ub294 \ud568\uc218\uac00 \uc788\uc73c\uba74 \ub0a8\uae34\ub2e4", trace(stb.replace("MAX(M.MBR_NM)", "MY_AGG(M.MBR_NM)"), "MBR_NM", jspec).executable.contains("TB_MKTG"));
+        check("\ucd95\uc57d \uc870\uc778: \ubcc4\uce6d \uc5c6\ub294 \uc774\ub984\uc774 \ube84 \ud14c\uc774\ube14 \uac83\uc77c \uc218 \uc788\uc73c\uba74 \ub0a8\uae34\ub2e4", trace(stb.replace("WHERE C.STTS_CD = '1'", "WHERE C.STTS_CD = '1' AND AGR_YN IS NULL"), "MBR_NM", jspec).executable.contains("TB_MKTG"));
         System.out.println("LineageTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);

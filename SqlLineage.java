@@ -434,6 +434,7 @@ public class SqlLineage {
         }
         pruneTop(q, idx, notes);
         dollarBlocked = false;
+        droppedDupFree.clear();
         List<String> droppedJoins = new ArrayList<String>();
         for (int round = 0; round < 100; round++) {
             List<Rel> rels = new ArrayList<Rel>();
@@ -457,6 +458,12 @@ public class SqlLineage {
             notes.add("\uacb0\uacfc\uc5d0 \uc4f0\uc774\uc9c0 \uc54a\uace0 \ud589 \uc218\ub3c4 \ubc14\uafb8\uc9c0 \uc54a\ub294 LEFT JOIN \uc740 \ube90\uc2b5\ub2c8\ub2e4: "
                     + join(droppedJoins, ", ")
                     + " (\uc870\uc778 \ud0a4\ub85c \ud55c \uac74\ub9cc \ub098\uc624\ub294 \uc778\ub77c\uc778 \ubdf0\u00b7WITH: GROUP BY \ud0a4 \ub610\ub294 DISTINCT \uac00 ON \uc870\uac74\uacfc \uac19\uac70\ub098, \uc9d1\uacc4\ub85c \ud55c \uac74).");
+        }
+        if (!droppedDupFree.isEmpty()) {
+            notes.set(0, notes.get(0).replace("\uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4.", "\uadf8\ub300\ub85c \ub450\uc5c8\uc2b5\ub2c8\ub2e4(\uc544\ub798 LEFT JOIN \uc740 \uc608\uc678)."));
+            notes.add("\uacb0\uacfc\uc5d0 \uc4f0\uc774\uc9c0 \uc54a\uace0 \ud589\uc774 \ub298\uc5b4\ub3c4 \uac12\uc774 \uac19\uc740 LEFT JOIN \uc740 \ube90\uc2b5\ub2c8\ub2e4: "
+                    + join(droppedDupFree, ", ")
+                    + " (GROUP BY\u00b7DISTINCT \uc5d0 MAX/MIN \ub9cc \uc788\uc5b4, \uba87 \uac74\uc774 \ubd99\ub4e0 \uacb0\uacfc\uac00 \uac19\uc74c).");
         }
         if (dollarBlocked) {
             notes.add("$\uce58\ud658$ \uc774 \uc788\uc5b4 \uc778\ub77c\uc778 \ubdf0\u00b7WITH \uc758 \uceec\ub7fc\uc740 \uc904\uc774\uc9c0 \uc54a\uc558\uc2b5\ub2c8\ub2e4($\uce58\ud658$ \uc774 \uc5b4\ub290 \uceec\ub7fc\uc744 \uac00\ub9ac\ud0ac\uc9c0 \uc54c \uc218 \uc5c6\uc74c).");
@@ -580,18 +587,27 @@ public class SqlLineage {
                 String alias = fi.refName();
                 SqlParser.QueryNode view = fi.kind == SqlParser.FromKind.SUBQUERY ? fi.subquery
                         : fi.kind == SqlParser.FromKind.TABLE ? cteBody(root, fi.tableName) : null;
-                if (alias == null || view == null) {
+                if (alias == null) {
                     continue;
                 }
                 List<String> outs = new ArrayList<String>();
-                if (!atMostOneRow(view, fi.on, alias, outs)) {
+                boolean dupFree = false;
+                if (view == null) {
+                    // 테이블: 몇 건이 붙는지 알 수 없다. 행이 늘어도 결과가 같은 블록(GROUP BY·DISTINCT 에 MAX/MIN 만)이고
+                    // 별칭 없이 이 테이블을 가리킬 수 있는 컬럼이 하나도 없을 때만 뺀다
+                    if (fi.kind != SqlParser.FromKind.TABLE || fi.alias == null
+                            || !dupInsensitive(blk) || !noBareRefTo(root, blk, fi)) {
+                        continue;
+                    }
+                    dupFree = true;
+                } else if (!atMostOneRow(view, fi.on, alias, outs)) {
                     continue;
                 }
                 // 빼 보고, 남은 문장 어디에도 별칭·뷰 컬럼 이름이 없을 때만 확정한다
                 from.from.remove(i);
                 // WITH 항목이면 그 정의는 빼고 센다 (다른 곳에서 안 쓰이면 나중에 WITH 정리에서 빠진다)
                 SqlParser.Cte def = null;
-                if (fi.kind == SqlParser.FromKind.TABLE) {
+                if (fi.kind == SqlParser.FromKind.TABLE && view != null) {
                     for (SqlParser.Cte c : root.with.ctes) {
                         if (c.body != null && c.body.query == view) {
                             def = c;
@@ -617,13 +633,409 @@ public class SqlLineage {
                 }
                 boolean used = words.contains(alias) || words.contains("$");
                 for (String o : outs) {
-                    used |= words.contains(o);
+                    // 같은 FROM 의 앞쪽 항목도 같은 이름의 컬럼을 내놓으면, 별칭 없는 그 이름은 이 뷰를 가리킬 수 없다
+                    // (가리킨다면 원문이 '열의 정의가 애매합니다' 오류). 다른 범위에 나온 같은 이름 때문에 못 빼는 일을 막는다
+                    used |= words.contains(o) && !exposedBefore(root, from, i, o);
                 }
                 if (used) {
                     from.from.add(i, fi);
                     continue;
                 }
-                dropped.add(fi.joinText().toUpperCase(Locale.ROOT) + " " + alias);
+                (dupFree ? droppedDupFree : dropped).add(fi.joinText().toUpperCase(Locale.ROOT) + " " + alias);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // --- 더 줄이기: 이름이 겹쳐 못 빼던 뷰, 행이 늘어도 결과가 같은 테이블 LEFT JOIN ---
+
+    /** 행이 늘어도 결과가 같아 뺀 테이블 LEFT JOIN (executableSliceInner 가 비우고 설명에 쓴다) */
+    private final List<String> droppedDupFree = new ArrayList<String>();
+
+    /** 집계·분석이 아닌 것이 분명한 함수 (여기에 없는 함수가 SELECT 에 있으면 판단하지 않는다) */
+    private static final Set<String> SCALAR_FN = new HashSet<String>(Arrays.asList(
+            "NVL", "NVL2", "DECODE", "COALESCE", "NULLIF", "GREATEST", "LEAST", "LNNVL", "NANVL",
+            "SUBSTR", "SUBSTRB", "INSTR", "INSTRB", "LENGTH", "LENGTHB", "LPAD", "RPAD", "TRIM", "LTRIM", "RTRIM",
+            "UPPER", "LOWER", "INITCAP", "REPLACE", "TRANSLATE", "CONCAT", "CHR", "ASCII",
+            "REGEXP_REPLACE", "REGEXP_SUBSTR", "REGEXP_INSTR", "REGEXP_COUNT",
+            "TO_CHAR", "TO_NUMBER", "TO_DATE", "TO_TIMESTAMP", "CAST", "EXTRACT",
+            "ROUND", "TRUNC", "CEIL", "FLOOR", "ABS", "MOD", "SIGN", "POWER", "SQRT",
+            "ADD_MONTHS", "MONTHS_BETWEEN", "LAST_DAY", "NEXT_DAY"));
+
+    /** 같은 FROM 에서 i 번째보다 앞에 있는 항목이 col 을 확실히 내놓는지 (USING·NATURAL 조인이 있으면 판단하지 않음) */
+    private boolean exposedBefore(SqlParser.QueryNode root, SqlParser.Clause from, int i, String col) {
+        for (SqlParser.FromItem f : from.from) {
+            if (f.usingTok != null || natural(f)) {
+                return false;
+            }
+        }
+        for (int k = 0; k < i && k < from.from.size(); k++) {
+            if (surelyHas(root, from.from.get(k), col, 0)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean natural(SqlParser.FromItem f) {
+        for (SqlTokenizer.Token t : f.joinWords) {
+            if (t.is("NATURAL")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * fi 가 col 이라는 컬럼을 내놓는 것이 확실한지: 명세에 그 컬럼이 있는 테이블, 결과 이름이 col 인 인라인 뷰·WITH.
+     * 뷰가 * 로 넘기면 그 원천을 따라간다. 모르면 false.
+     */
+    private boolean surelyHas(SqlParser.QueryNode root, SqlParser.FromItem fi, String col, int depth) {
+        if (fi == null || col == null || depth > 20) {
+            return false;
+        }
+        SqlParser.QueryNode view = null;
+        if (fi.kind == SqlParser.FromKind.SUBQUERY) {
+            view = fi.subquery;
+        } else if (fi.kind == SqlParser.FromKind.TABLE) {
+            view = cteBody(root, fi.tableName);
+            if (view == null) {
+                // 안쪽 WITH 의 이름일 수도 있으면(맨 위 WITH 가 아닌 곳에 같은 이름) 판단하지 않는다
+                return spec != null && !innerCteNames(root).contains(fi.tableName) && spec.hasColumn(fi.tableName, col);
+            }
+        }
+        if (view == null) {
+            return false;
+        }
+        SqlParser.SelectBlock fb = view.firstBlock();
+        if (fb == null) {
+            return false;
+        }
+        SqlParser.Clause f = fb.get(SqlParser.ClauseKind.FROM);
+        for (SqlParser.Item it : fb.items) {
+            if (col.equals(it.outputName())) {
+                return true;
+            }
+            if (f == null) {
+                continue;
+            }
+            if (isBareStar(it)) {
+                for (SqlParser.FromItem s : f.from) {
+                    if (surelyHas(root, s, col, depth + 1)) {
+                        return true;
+                    }
+                }
+            } else if (starQualifier(it) != null
+                    && surelyHas(root, findSource(fb, starQualifier(it).toUpperCase(Locale.ROOT)), col, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 맨 위가 아닌 곳의 WITH 에 정의된 이름들 */
+    private Set<String> innerCteNames(SqlParser.QueryNode root) {
+        if (cteNamesOf != root) {
+            cteNames = new HashSet<String>();
+            collectCteNames(root, true, cteNames, 0);
+            cteNamesOf = root;
+        }
+        return cteNames;
+    }
+
+    private SqlParser.QueryNode cteNamesOf;
+    private Set<String> cteNames;
+
+    private void collectCteNames(SqlParser.QueryNode q, boolean top, Set<String> out, int depth) {
+        if (q == null || depth > 60) {
+            return;
+        }
+        if (q.with != null) {
+            for (SqlParser.Cte c : q.with.ctes) {
+                if (!top) {
+                    out.add(SqlParser.identName(c.name));
+                }
+                if (c.body != null) {
+                    collectCteNames(c.body.query, false, out, depth + 1);
+                }
+            }
+        }
+        for (Object b : q.branches) {
+            if (b instanceof SqlParser.GroupNode) {
+                collectCteNames(((SqlParser.GroupNode) b).query, false, out, depth + 1);
+                continue;
+            }
+            SqlParser.SelectBlock blk = (SqlParser.SelectBlock) b;
+            List<SqlParser.QueryNode> subs = new ArrayList<SqlParser.QueryNode>();
+            for (Object[] e : ownExprs(blk)) {
+                SqlParser.findSubqueries((SqlParser.Expr) e[0], subs);
+            }
+            SqlParser.Clause f = blk.get(SqlParser.ClauseKind.FROM);
+            if (f != null) {
+                for (SqlParser.FromItem fi : f.from) {
+                    if (fi.subquery != null) {
+                        subs.add(fi.subquery);
+                    }
+                }
+            }
+            for (SqlParser.QueryNode s : subs) {
+                collectCteNames(s, false, out, depth + 1);
+            }
+        }
+    }
+
+    /** 블록 자신의 식들: {식, 그 식에서 보이는 FROM 항목 수(ON 은 자기까지, 나머지는 전부)}. FROM 의 인라인 뷰 본문은 넣지 않는다 */
+    private static List<Object[]> ownExprs(SqlParser.SelectBlock b) {
+        List<Object[]> out = new ArrayList<Object[]>();
+        SqlParser.Clause f = b.get(SqlParser.ClauseKind.FROM);
+        int all = f == null ? 0 : f.from.size();
+        for (SqlParser.Item it : b.items) {
+            out.add(new Object[] { it.expr, all });
+        }
+        for (SqlParser.Clause c : b.clauses) {
+            if (c.kind == SqlParser.ClauseKind.FROM) {
+                for (int k = 0; k < c.from.size(); k++) {
+                    if (c.from.get(k).on != null) {
+                        out.add(new Object[] { c.from.get(k).on, k + 1 });
+                    }
+                }
+                continue;
+            }
+            if (c.cond != null) {
+                out.add(new Object[] { c.cond, all });
+            }
+            for (SqlParser.Item it : c.items) {
+                out.add(new Object[] { it.expr, all });
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 행이 몇 배로 늘어도 결과가 같은 블록인지: GROUP BY·DISTINCT·집계만 있는 한 건이고,
+     * SELECT·HAVING·ORDER BY 의 집계가 MAX/MIN 뿐이며 분석 함수·ROWNUM·모르는 함수가 없다.
+     */
+    private boolean dupInsensitive(SqlParser.SelectBlock b) {
+        SqlParser.Clause gb = null;
+        for (SqlParser.Clause c : b.clauses) {
+            switch (c.kind) {
+                case FROM: case WHERE: case HAVING: case ORDER_BY:
+                    break;
+                case GROUP_BY:
+                    gb = c;
+                    break;
+                default:
+                    return false; // CONNECT BY·MODEL·FETCH 등은 판단하지 않는다
+            }
+        }
+        if (gb != null) {
+            if (gb.items.isEmpty()) {
+                return false;
+            }
+            for (SqlParser.Item g : gb.items) {
+                if (exprFmt.renderExprText(g.expr).matches("(?is).*\\b(ROLLUP|CUBE|GROUPING)\\b.*")) {
+                    return false;
+                }
+            }
+        } else if (!hasDistinct(b) && !anyAgg(b.items)) {
+            return false;
+        }
+        for (SqlParser.Item it : b.items) {
+            if (it.expr == null || isBareStar(it) || starQualifier(it) != null || !calm(it.expr, false, true)) {
+                return false;
+            }
+        }
+        for (SqlParser.Clause c : b.clauses) {
+            boolean agg = c.kind == SqlParser.ClauseKind.HAVING || c.kind == SqlParser.ClauseKind.ORDER_BY;
+            if (c.kind == SqlParser.ClauseKind.FROM) {
+                for (SqlParser.FromItem fi : c.from) {
+                    if (fi.kind == SqlParser.FromKind.OTHER || fi.usingTok != null || natural(fi)
+                            || (fi.on != null && !calm(fi.on, false, false))) {
+                        return false;
+                    }
+                }
+                continue;
+            }
+            if (c.cond != null && !calm(c.cond, false, agg)) {
+                return false;
+            }
+            for (SqlParser.Item it : c.items) {
+                if (!calm(it.expr, false, agg)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 식(서브쿼리 안 제외)에 행 수에 따라 값이 달라질 것이 없는지.
+     * strict 면 함수는 MAX/MIN 과 SCALAR_FN 만 허용한다(집계가 올 수 있는 자리). 아니면 ROWNUM 같은 것만 막는다.
+     */
+    private static boolean calm(SqlParser.Expr e, boolean insideAgg, boolean strict) {
+        if (e == null) {
+            return true;
+        }
+        List<SqlParser.Node> ps = e.parts;
+        for (int i = 0; i < ps.size(); i++) {
+            SqlParser.Node n = ps.get(i);
+            if (n instanceof SqlParser.TokNode) {
+                SqlTokenizer.Token t = ((SqlParser.TokNode) n).tok;
+                if (t.type == SqlTokenizer.Type.WORD && (t.is("OVER") || t.is("KEEP") || t.is("WITHIN") || t.is("ROWNUM")
+                        || t.is("LEVEL") || t.is("PRIOR") || t.is("NEXTVAL") || t.is("CURRVAL"))) {
+                    return false;
+                }
+            } else if (n instanceof SqlParser.GroupNode) {
+                SqlParser.GroupNode g = (SqlParser.GroupNode) n;
+                if (g.query != null) {
+                    continue; // 서브쿼리는 제 범위
+                }
+                boolean in = insideAgg;
+                if (g.functionCall && strict) {
+                    String fn = g.functionName == null ? "" : g.functionName.toUpperCase(Locale.ROOT);
+                    boolean qualified = i >= 2 && ps.get(i - 2) instanceof SqlParser.TokNode
+                            && ((SqlParser.TokNode) ps.get(i - 2)).tok.type == SqlTokenizer.Type.DOT;
+                    if (qualified) {
+                        return false; // 패키지.함수: 무엇인지 모른다
+                    }
+                    if (fn.equals("MAX") || fn.equals("MIN")) {
+                        if (insideAgg) {
+                            return false; // 집계 안의 집계
+                        }
+                        in = true;
+                    } else if (!SCALAR_FN.contains(fn)) {
+                        return false; // SUM·COUNT 등, 또는 모르는 함수
+                    }
+                }
+                for (SqlParser.Expr a : g.args) {
+                    if (!calm(a, in, strict)) {
+                        return false;
+                    }
+                }
+            } else if (n instanceof SqlParser.CaseNode) {
+                SqlParser.CaseNode c = (SqlParser.CaseNode) n;
+                if (!calm(c.subject, insideAgg, strict) || !calm(c.elseExpr, insideAgg, strict)) {
+                    return false;
+                }
+                for (SqlParser.When w : c.whens) {
+                    if (!calm(w.cond, insideAgg, strict) || !calm(w.result, insideAgg, strict)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 블록 b 와 그 안의 서브쿼리 어디에도, 별칭 없이 테이블 d 의 컬럼을 가리킬 수 있는 이름이 없는지.
+     * 별칭 없는 이름마다 "d 가 아닌 다른 곳의 컬럼" 임이 확실해야 한다:
+     *  - 더 안쪽 범위의 FROM 항목이 그 컬럼을 확실히 갖고 있거나(안쪽이 먼저 잡힌다)
+     *  - b 의 다른 FROM 항목이 확실히 갖고 있다(d 도 갖고 있다면 원문이 애매함 오류).
+     * 하나라도 확실하지 않으면 false (명세가 없으면 대개 여기서 멈춘다).
+     */
+    private boolean noBareRefTo(SqlParser.QueryNode root, SqlParser.SelectBlock b, SqlParser.FromItem d) {
+        return scanBare(root, b, d, b, new ArrayList<Object[]>(), 0);
+    }
+
+    /** scopes: n 바깥의 범위들 {블록, 보이는 FROM 항목 수}, 안쪽부터. b 자신은 넣지 않고 bLimit 으로 넘긴다 */
+    private boolean scanBare(SqlParser.QueryNode root, SqlParser.SelectBlock b, SqlParser.FromItem d,
+            SqlParser.SelectBlock n, List<Object[]> scopes, int depth) {
+        return scanBare(root, b, d, n, scopes, -1, depth);
+    }
+
+    private boolean scanBare(SqlParser.QueryNode root, SqlParser.SelectBlock b, SqlParser.FromItem d,
+            SqlParser.SelectBlock n, List<Object[]> scopes, int bLimit, int depth) {
+        if (depth > 60) {
+            return false;
+        }
+        SqlParser.Clause nf = n.get(SqlParser.ClauseKind.FROM);
+        if (nf != null) {
+            for (SqlParser.FromItem fi : nf.from) {
+                if (fi.kind == SqlParser.FromKind.OTHER || fi.usingTok != null || natural(fi)) {
+                    return false; // TABLE(...)·LATERAL·USING 은 판단하지 않는다
+                }
+            }
+        }
+        for (Object[] oe : ownExprs(n)) {
+            SqlParser.Expr e = (SqlParser.Expr) oe[0];
+            int limit = (Integer) oe[1];
+            int bl = n == b ? limit : bLimit;
+            List<SqlParser.ColumnRef> refs = new ArrayList<SqlParser.ColumnRef>();
+            SqlParser.findColumnRefs(e, refs);
+            for (SqlParser.ColumnRef r : refs) {
+                if (r.qualifier != null) {
+                    continue; // 별칭이 붙은 것은 별칭 검사로 본다
+                }
+                boolean sure = false;
+                if (n != b) {
+                    sure = hasIn(root, n, limit, r.column, null);
+                    for (int k = 0; !sure && k < scopes.size(); k++) {
+                        sure = hasIn(root, (SqlParser.SelectBlock) scopes.get(k)[0], (Integer) scopes.get(k)[1], r.column, null);
+                    }
+                }
+                if (!sure && !hasIn(root, b, bl, r.column, d)) {
+                    return false;
+                }
+            }
+            List<SqlParser.QueryNode> subs = new ArrayList<SqlParser.QueryNode>();
+            SqlParser.findSubqueries(e, subs);
+            List<Object[]> inner = new ArrayList<Object[]>();
+            if (n != b) {
+                inner.add(new Object[] { n, limit });
+                inner.addAll(scopes);
+            }
+            for (SqlParser.QueryNode s : subs) {
+                if (!scanBareQuery(root, b, d, s, inner, bl, depth + 1)) {
+                    return false;
+                }
+            }
+        }
+        // n 의 FROM 인라인 뷰: b 자신의 것은 d 를 볼 수 없다. 서브쿼리 안의 것은 바깥을 볼 수 있어(12c~) n 을 뺀 범위로 본다
+        if (n != b && nf != null) {
+            for (SqlParser.FromItem fi : nf.from) {
+                if (fi.kind == SqlParser.FromKind.SUBQUERY && fi.subquery != null
+                        && !scanBareQuery(root, b, d, fi.subquery, scopes, bLimit, depth + 1)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean scanBareQuery(SqlParser.QueryNode root, SqlParser.SelectBlock b, SqlParser.FromItem d,
+            SqlParser.QueryNode q, List<Object[]> scopes, int bLimit, int depth) {
+        if (q == null || depth > 60) {
+            return q == null;
+        }
+        if (q.with != null) {
+            for (SqlParser.Cte c : q.with.ctes) {
+                if (c.body != null && !scanBareQuery(root, b, d, c.body.query, scopes, bLimit, depth + 1)) {
+                    return false;
+                }
+            }
+        }
+        for (Object br : q.branches) {
+            if (br instanceof SqlParser.GroupNode) {
+                if (!scanBareQuery(root, b, d, ((SqlParser.GroupNode) br).query, scopes, bLimit, depth + 1)) {
+                    return false;
+                }
+            } else if (!scanBare(root, b, d, (SqlParser.SelectBlock) br, scopes, bLimit, depth + 1)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** blk 의 FROM 앞쪽 limit 개 항목(except 제외) 중 col 을 확실히 가진 것이 있는지 */
+    private boolean hasIn(SqlParser.QueryNode root, SqlParser.SelectBlock blk, int limit, String col, SqlParser.FromItem except) {
+        SqlParser.Clause f = blk.get(SqlParser.ClauseKind.FROM);
+        if (f == null) {
+            return false;
+        }
+        for (int k = 0; k < f.from.size() && k < limit; k++) {
+            if (f.from.get(k) != except && surelyHas(root, f.from.get(k), col, 0)) {
                 return true;
             }
         }
@@ -681,13 +1093,13 @@ public class SqlLineage {
                 return false;
             }
             outs.add(n);
-            exprToName.put(exprFmt.renderExprText(it.expr).trim(), n);
+            exprToName.put(bare(exprFmt.renderExprText(it.expr)), n);
         }
         // ON 의 "별칭.컬럼 = 별칭을 안 쓰는 식" 으로 묶인 뷰 컬럼들
         Set<String> bound = new HashSet<String>();
         java.util.regex.Pattern self = java.util.regex.Pattern.compile("(^|[^A-Z0-9_$#\"])" + java.util.regex.Pattern.quote(alias) + "\\s*\\.");
         for (SqlParser.Expr c : topLevelAnd(stripParens(on))) {
-            String t = exprFmt.renderExprText(c).trim();
+            String t = bare(exprFmt.renderExprText(c));
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("^" + java.util.regex.Pattern.quote(alias)
                     + "\\.([A-Z0-9_$#]+) = (.+)$").matcher(t);
             java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("^(.+) = " + java.util.regex.Pattern.quote(alias)
@@ -706,7 +1118,7 @@ public class SqlLineage {
         SqlParser.Clause gb = vb.get(SqlParser.ClauseKind.GROUP_BY);
         if (gb != null) {
             for (SqlParser.Item g : gb.items) {
-                String gt = exprFmt.renderExprText(g.expr).trim();
+                String gt = bare(exprFmt.renderExprText(g.expr));
                 if (gt.matches("(?i).*\\b(ROLLUP|CUBE|GROUPING)\\b.*")) {
                     return false;
                 }
@@ -730,6 +1142,11 @@ public class SqlLineage {
             }
         }
         return true;
+    }
+
+    /** 식을 글로 그린 것에서 주석을 떼고 공백을 하나로 (줄 끝 주석이 붙은 컬럼도 같은 식으로 알아보게) */
+    private static String bare(String text) {
+        return text.replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("--[^\n]*", " ").replaceAll("\\s+", " ").trim();
     }
 
     /** 식 전체를 감싼 괄호 하나를 벗긴다: (A = B AND C = D) */
