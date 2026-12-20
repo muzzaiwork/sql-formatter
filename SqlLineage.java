@@ -2670,6 +2670,9 @@ public class SqlLineage {
                     if (used && nullable) {
                         note = "\uC870\uC778 \uC870\uAC74\uC5D0 \uB9DE\uB294 " + name + " \uD589\uC774 \uC5C6\uC73C\uBA74 " + name + " \uCABD \uAC12\uC774 NULL\uC774 \uB429\uB2C8\uB2E4."
                                 + nvlNote(v, fi.refName());
+                    } else if (!used && jt.startsWith("LEFT")) {
+                        // \uAC12\uC5D0 \uC4F0\uC774\uC9C0 \uC54A\uB294 LEFT JOIN: \uD589\uC744 \uBE7C\uC9C0 \uC54A\uB294\uB2E4. \uC9DD\uC774 \uC5EC\uB7EC \uAC74\uC774\uBA74 \uD589\uC774 \uB298 \uBFD0\uC774\uB2E4
+                        note = "\uC774 \uAC12\uC5D0\uB294 \uC4F0\uC774\uC9C0 \uC54A\uB294 \uC544\uC6B0\uD130 \uC870\uC778\uC785\uB2C8\uB2E4. \uD589\uC744 \uBE7C\uC9C0\uB294 \uC54A\uC9C0\uB9CC, \uC9DD\uC774 \uC5EC\uB7EC \uAC74\uC774\uBA74 \uD589\uC774 \uB298\uC5B4 \uD569\uACC4\u00B7\uAC74\uC218\uAC00 \uB2EC\uB77C\uC9C8 \uC218 \uC788\uC2B5\uB2C8\uB2E4.";
                     } else {
                         note = "\uC544\uC6B0\uD130 \uC870\uC778: \uC870\uC778 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uD589\uC774 \uC5C6\uC5B4\uB3C4 \uAE30\uC900 \uCABD \uD589\uC740 \uC720\uC9C0\uB429\uB2C8\uB2E4.";
                     }
@@ -2857,6 +2860,22 @@ public class SqlLineage {
             return "\uC870\uC778 \uC870\uAC74: \uC9DD\uC774 \uB9DE\uB294 \uD589\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4.";
         }
         if (sub) {
+            // NOT IN \u00B7 NOT EXISTS \uB294 \uBC18\uB300\uB2E4: \uC11C\uBE0C\uCFFC\uB9AC\uC5D0 \uB098\uC624\uB294 \uD589\uC774 \uBE60\uC9C4\uB2E4
+            int at = 0;
+            while (at < ts.size() && !ts.get(at).is("SELECT")) {
+                at++;
+            }
+            int k = at - 1;
+            while (k >= 0 && "(".equals(ts.get(k).text)) {
+                k--;
+            }
+            boolean not = k >= 1 && ts.get(k - 1).is("NOT");
+            if (k >= 0 && ts.get(k).is("IN")) {
+                return not ? "\uC11C\uBE0C\uCFFC\uB9AC \uACB0\uACFC\uC5D0 \uC5C6\uB294 \uD589\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4." : "\uC11C\uBE0C\uCFFC\uB9AC \uACB0\uACFC\uC5D0 \uC788\uB294 \uD589\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4.";
+            }
+            if (k >= 0 && ts.get(k).is("EXISTS")) {
+                return not ? "\uC11C\uBE0C\uCFFC\uB9AC\uC5D0 \uB9DE\uB294 \uD589\uC774 \uC5C6\uC744 \uB54C\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4." : "\uC11C\uBE0C\uCFFC\uB9AC\uC5D0 \uB9DE\uB294 \uD589\uC774 \uC788\uC744 \uB54C\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4.";
+            }
             return "\uC11C\uBE0C\uCFFC\uB9AC \uC870\uAC74\uC744 \uB9CC\uC871\uD558\uB294 \uD589\uB9CC \uB300\uC0C1\uC785\uB2C8\uB2E4.";
         }
         return "\uC774 \uC870\uAC74\uC744 \uB9CC\uC871\uD558\uB294 \uD589\uB9CC \uB300\uC0C1\uC785\uB2C8\uB2E4.";
