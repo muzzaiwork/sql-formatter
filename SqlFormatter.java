@@ -222,12 +222,17 @@ public class SqlFormatter {
      */
     public String renderStatementText(SqlParser.Statement st, int base, String source, List<String> annosOut, boolean header) {
         String saveSrc = src;
+        int[] saveStarts = commentStarts;
         src = source;
+        // 주석 자리표: 항목 안쪽에 주석이 있는지(hoistItem 의 keepTail) 판단에 쓴다.
+        // 없으면 인라인 뷰를 닫는 줄 끝 주석(") V -- 설명")까지 위로 올려 주석 순서가 바뀌고 검증에서 떨어진다
+        commentStarts = source == null ? new int[0] : commentStarts(new SqlTokenizer(source).run());
         Out o = new Out(base);
         startHeaders(header);
         renderStatement(o, st, base);
         applyHeaders(o, 0, base);
         src = saveSrc;
+        commentStarts = saveStarts;
         String text = o.finish();
         if (annosOut != null) {
             annosOut.addAll(o.annos);

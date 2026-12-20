@@ -377,6 +377,25 @@ public class IbatisTest {
         expectNoErr("<select id=\"q\">SELECT A FROM T WHERE B = '/*' AND C <![CDATA[ < ]]> 1 AND D = '*/'</select>");
         expectNoErr("<select id=\"q\">SELECT A FROM T -- 메모 /*\nWHERE C <![CDATA[ < ]]> 1 -- */\n</select>");
 
+        // 주석을 위 줄로(hoistComments): 인라인 뷰를 닫는 줄 끝 주석(") V -- 뒤")은 안쪽 주석보다 앞으로 올리지 않는다.
+        // 문장 전체 정렬(renderStatementText)에 주석 자리표가 없어 위로 올리고, 주석 순서 검증에 떨어져 원문 그대로 두던 문제
+        {
+            boolean hoist0 = SqlFormatter.defaultHoistComments;
+            try {
+                SqlFormatter.defaultHoistComments = true;
+                String iv = "<select id=\"iv\">\nSELECT V.X\nFROM  (SELECT A.X AS X    -- 하나\n             , A.NM AS Y          -- 둘\n"
+                        + "       FROM   TA A\n       GROUP BY A.X, A.NM) V      -- 뒤\n</select>";
+                IbatisFormatter.Result rv = new IbatisFormatter().format(iv);
+                boolean raw = IbatisFormatter.rawKeptCount(rv.issues) > 0;
+                check("주석 위로: 인라인 뷰 닫는 줄 끝 주석은 그 자리 (원문 그대로 두지 않음)", !rv.hasErrors && !raw
+                        && rv.output.contains(") V  -- 뒤") && rv.output.indexOf("-- 하나") < rv.output.indexOf("-- 뒤"));
+                if (raw || !rv.output.contains(") V  -- 뒤")) {
+                    System.out.println("   실제:\n" + rv.output + "\n   " + rv.issues);
+                }
+            } finally {
+                SqlFormatter.defaultHoistComments = hoist0;
+            }
+        }
         System.out.println("IbatisTest: \uC131\uACF5 " + pass + " / \uC2E4\uD328 " + fail);
         if (fail > 0) {
             System.exit(1);
