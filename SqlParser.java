@@ -2119,6 +2119,8 @@ public class SqlParser {
      * 조건 사이 AND/OR 누락 (C14): 최상위 AND/OR 로 나눈 조각 하나에
      *  - 비교가 두 개 이상이고 그 사이에 값 두 개가 연산자 없이 붙어 있으면 (a = 1 b = 2)
      *  - 비교가 하나도 없는데 값 두 개가 연산자 없이 붙어 있으면 (b 2)
+     *  - 비교 앞에 값 두 개가 연산자 없이 붙어 있으면 (1 b = 2)
+     *  - 비교 없이 값 하나뿐이면 (WHERE 1, AND b)
      * 오류로 본다. 괄호·CASE 는 한 덩어리로 보고, 함수 호출 괄호는 앞 이름과 붙은 것으로 본다.
      * $치환$ 은 무엇으로든 바뀔 수 있어 값으로 보지 않는다(오탐 방지).
      */
@@ -2166,10 +2168,15 @@ public class SqlParser {
             lo = from + 1;
             hi = to;
         } else {
-            return false;
+            // 비교가 하나: 비교 앞의 값 두 개 (1 T.A = 2) 는 그 사이에 AND/OR 가 빠진 것
+            lo = from + 1;
+            hi = ops.get(0);
         }
         for (int j = lo; j < hi; j++) {
             Node a = ps.get(j - 1), b = ps.get(j);
+            if (ops.size() == 1 && !(a instanceof TokNode && b instanceof TokNode)) {
+                continue; // COUNT(*) OVER (…) = 1, MAX(…) KEEP (…) = 1
+            }
             if (operandEnd(a) && operandStart(b)) {
                 SqlTokenizer.Token at = b.first();
                 String shown = b instanceof TokNode ? ((TokNode) b).tok.display() : "(";
@@ -2183,7 +2190,42 @@ public class SqlParser {
                 return true;
             }
         }
+        if (ops.isEmpty() && !fragmentMode && loneValue(ps, from, to)) {
+            StringBuilder shown = new StringBuilder();
+            for (int i = from; i < to; i++) {
+                shown.append(((TokNode) ps.get(i)).tok.display());
+            }
+            error(ps.get(from).first(), "조건에 비교 연산자가 없습니다: '" + shown + "' 뒤에 = 값 같은 비교가 필요합니다.");
+            return true;
+        }
         return false;
+    }
+
+    /**
+     * 비교 없이 값 하나만 있는 조건인지 (WHERE 1, AND T.USE_YN). 확실한 것만: 이름(A.B)·숫자·문자열·바인드 하나.
+     * $치환$ 이 섞이면 조건 전체가 들어올 수 있어 보지 않는다.
+     */
+    private static boolean loneValue(List<Node> ps, int from, int to) {
+        if (from >= to || (to - from) % 2 == 0) {
+            return false;
+        }
+        for (int i = from; i < to; i++) {
+            if (!(ps.get(i) instanceof TokNode)) {
+                return false;
+            }
+            SqlTokenizer.Token t = ((TokNode) ps.get(i)).tok;
+            if (t.text.indexOf('$') >= 0) {
+                return false;
+            }
+            if ((i - from) % 2 == 1) {
+                if (t.type != SqlTokenizer.Type.DOT) {
+                    return false;
+                }
+            } else if (!operandEnd(ps.get(i)) || t.type == SqlTokenizer.Type.OUTER_JOIN) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void checkCondition0(Expr e, SqlTokenizer.Token kw) {
