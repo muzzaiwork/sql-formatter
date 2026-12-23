@@ -115,6 +115,8 @@ public class IbatisTest {
         expectError("<select id=\"a\">select 1 from dual where a in (1, 2</select>", "\uAD04\uD638 \uBD88\uC77C\uCE58");
         expectError("<select id=\"a\">select a,, b from dual</select>", "\uC27C\uD45C \uC911\uBCF5");
         expectError("<select id=\"a\" resultClass=emp>select 1 from dual</select>", "\uB530\uC634\uD45C");
+        // 속성을 쓰다 만 글: 여는 따옴표가 맨 끝 글자여도 오류로 알리고 멈추지 않는다
+        expectError("<select id=\"a\">select 1 from dual <isNotEmpty property=\"", "닫히지 않았습니다");
 
         // ---- $치환$ 이 이어져 있어도(ORDER BY $col$ $dir$) 쉼표 누락으로 보지 않는다
         IbatisFormatter.Result rs = new IbatisFormatter().format(

@@ -600,7 +600,7 @@ public class IbatisFormatter {
                 int ve = src.indexOf(q, p + 1);
                 if (ve < 0) {
                     err(as, "\uC18D\uC131 '" + a.name + "' \uC758 \uB530\uC634\uD45C\uAC00 \uB2EB\uD788\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.");
-                    ve = src.length() - 1;
+                    ve = Math.max(p + 1, src.length() - 1);   // \uB530\uC634\uD45C\uAC00 \uB9E8 \uB05D \uAE00\uC790\uC5EC\uB3C4
                 }
                 a.value = src.substring(p + 1, ve);
                 java.util.regex.Matcher um = UNCLOSED_VALUE.matcher(a.value);
