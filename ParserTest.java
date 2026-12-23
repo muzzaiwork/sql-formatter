@@ -122,6 +122,18 @@ public class ParserTest {
         expectNoError("select a from t where (a, b) in ((1, 2)) and case when a = 1 then 1 else 0 end = 1 and t.x(+) = 1");
         expectNoError("select a from t where a not in (1) and b not like 'x' and c is null and d = - 1 and e = $f$");
 
+        // 비교 없이 값 하나뿐인 조건, 비교 앞에서 AND/OR 가 빠진 조건
+        expectError("select a from t where 1", 1, 23, "비교 연산자가 없습니다: '1'");
+        expectError("select a from t where t.a = 1 and t.b", 1, 35, "비교 연산자가 없습니다: 'T.B'");
+        expectError("select a from t where t.a and t.b = 1", 1, 23, "비교 연산자가 없습니다: 'T.A'");
+        expectError("delete from t where #x#", 1, 21, "비교 연산자가 없습니다: '#x#'");
+        expectError("select a from t where 1 t.c = 2", 1, 25, "AND/OR");
+        expectNoError("select a from t where $w$ and t.$c$ and exists (select 1 from u) and regexp_like(a, 'x')");
+        expectNoError("select a from t start with p is null connect by nocycle prior a = p and level <= 3");
+        expectNoError("select a from t where interval '1' day = b and a at time zone 'UTC' = c and - 1 = d");
+        expectNoError("select a from t where count(*) over (partition by a) = 1 and max(a) keep (dense_rank last order by b) = 1");
+        expectNoError("select case a when 1 then 2 when 3 then 4 end from t where a member of b and c is json");
+
         // 오류 검출 검증 1: 없는 별칭·인라인 뷰/WITH 에 없는 컬럼
         expectError("select x.emp_xx from (select emp_nm from emp) x", 1, 10, "EMP_XX 컬럼이 없습니다");
         expectError("with c as (select id, nm from cust) select c.tel from c", 1, 46, "TEL 컬럼이 없습니다");
